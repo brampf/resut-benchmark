@@ -36,3 +36,7 @@
 - Inputs were the existing candidate and repository instructions, published
   provider help and API contracts, pinned Hub model inventories, and direct
   black-box observations. No research handoff or fixture was consumed.
+- The continuation crossed midnight in Europe/Berlin. Runtime and evidence
+  timestamps are stored in UTC. Public diagnostics emitted incidental warning
+  and traceback lines, retained in raw logs. Provider source files were not
+  opened, and those lines were not used to derive implementation behavior.

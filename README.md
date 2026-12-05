@@ -7,8 +7,9 @@ installed.
 
 ## Status
 
-Pre-development. G2 is blocked by restricted Metal and host inspection access.
-See the [provider validation report](docs/validation/G2-providers.md) and [PLAN.md](PLAN.md).
+Pre-development. G2 measured MFLUX and Diffusers on the reference Mac and is
+ready for independent review. See the [provider validation
+report](docs/validation/G2-providers.md) and [PLAN.md](PLAN.md).
 
 ## Documents
 
