@@ -7,8 +7,8 @@ installed.
 
 ## Status
 
-Pre-development. Feasibility gate G2 (external providers) is open — see [PLAN.md](PLAN.md).
-No buildable code yet.
+Pre-development. G2 is blocked by restricted Metal and host inspection access.
+See the [provider validation report](docs/validation/G2-providers.md) and [PLAN.md](PLAN.md).
 
 ## Documents
 

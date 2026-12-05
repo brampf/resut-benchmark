@@ -8,8 +8,9 @@ Status values: `todo` · `in-progress` · `review` · `needs-user` · `done` · 
 
 ## G2 — External provider feasibility
 
-- **Status:** todo · **Role:** Codex implementation session (black-box use only, no
-  provider source reading) · **Branch:** `spike/g2`
+- **Status:** blocked (Metal and host inspection unavailable in the session)
+- **Role:** Codex implementation session (black-box use only, no provider source
+  reading) · **Branch:** `spike/g2`
 - **Outcome:** a capability matrix of real installed providers and one honest comparison
   of two eligible providers on a common workload.
 - **Candidates:** Siliconed (`/Applications/Siliconed.app`, installed), MFLUX (install with
@@ -35,3 +36,11 @@ Status values: `todo` · `in-progress` · `review` · `needs-user` · `done` · 
   documented gate stop explaining why not; no invented compatibility; unsupported
   capabilities recorded as such.
 - **Stop:** no Rust benchmark core yet; no reading of provider source code.
+
+- **Gate finding:** [G2 provider validation](docs/validation/G2-providers.md).
+  The reference host and installed provider interfaces were probed. No images or
+  measured trials were produced. Candidate review covers the gate stop and its
+  evidence.
+- **Next action:** rerun the documented preflight on the reference Mac from a
+  session with Metal and host inspection access, then resume G2 provisioning and
+  the comparison if those checks pass.

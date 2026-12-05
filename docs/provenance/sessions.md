@@ -1,0 +1,26 @@
+# Session provenance
+
+## 2026-12-05 — G2 implementation
+
+- Role: Codex implementer/tester. G2 black-box feasibility on the reference Mac.
+- Project inputs: `AGENTS.md`, `PLAN.md`, `README.md`, `.gitignore` and
+  requirements revision 1.0 at base commit `8c3ea96`. Workflow input:
+  `brampf-develop-project/SKILL.md`.
+- Public interface inputs: installed application Info.plists, executable identity,
+  `silicontrol` help and contracts, installed package help and public runtime APIs,
+  Hugging Face model metadata at the revisions in the [G2 validation
+  report](../validation/G2-providers.md), PyPI distribution metadata, and vendor
+  documentation and release notes. Siliconed documentation was read at
+  `9570379d2924803dc10d0b9a1c28832d7260a669`. MFLUX 0.24.0 public model
+  READMEs were read at tag `v.0.24.0` pointing to
+  `8a7fd0a486635f670ef90e02efe1c051ed3f133c`. Diffusers public pipeline
+  docs were used as interface descriptions, with package 0.43.0 tracked to
+  `423ab90580b2847998591669b8326f47b6d14d8b` and local probes to establish
+  the installed API. Draw Things release articles were accessed on
+  2026-12-05 and are linked in the validation report.
+- Handoffs and hashes: no research handoff or fixture consumed. There are no
+  handoff hashes. Raw local evidence has its own manifest.
+- The session did not access the research workspace or open provider source
+  files. An MFLUX failure traceback exposed incidental import lines from the
+  package. Those lines were not used to derive implementation behavior or
+  copied into the candidate. Independent provenance review is pending.
