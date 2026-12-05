@@ -1,20 +1,18 @@
 # G2 — External provider feasibility
 
-**Gate stop, 2026-12-05.** The session ran on the reference Mac mini (Apple M5
-Pro, 64 GB, native arm64, macOS 27.2.1 build 26B131). System Profiler reported
-the 16-core Apple GPU and Metal support. The shell's public Metal device
-probe returned no device. The shell also denied process enumeration and swap
-inspection, which prevented the isolation and recovery checks in §9.3.
-The automatic approval service rejected the requests to run the Metal probe
-outside the sandbox and to query Siliconed through its app-launching helper.
-Neither escalated command ran. MLX 0.32.5 rejected import with no Metal
-device. Both MFLUX entry points failed before printing help. PyTorch 2.15.0
-reported MPS built and unavailable, while both Diffusers pipeline APIs
-imported successfully.
+## Session chronology
 
-No model weights were downloaded. There were zero generation attempts,
-zero images and zero warmup or measured trials. There are no timings, memory
-peaks, output-quality results or comparison claims.
+The initial sandboxed run on the reference Mac mini could not see a Metal
+device. Process enumeration and swap inspection were also denied. It ended
+before weight provisioning. The candidate preserving that gate stop is
+`a705dc07dc793c5da11f507e6c64eb8d163d83a3`.
+
+The decision owner enabled an unsandboxed continuation on the same Apple M5
+Pro, 64 GB, native arm64 host with macOS 27.2.1 (26B131). Swift Metal saw the
+16-core Apple GPU. MLX 0.32.5 and PyTorch 2.15.0 each ran a BF16 sum on the
+GPU. Both MFLUX CLI help commands, both Diffusers pipeline imports, and the
+Hugging Face CLI version probe succeeded. The before/after probe logs are
+retained under `artifacts/g2/`.
 
 ## Capability matrix
 
@@ -23,9 +21,9 @@ API signatures. Generation and effective settings remain unverified.
 
 | Provider | Identity and model availability | Precision | Lifecycle and output | Scheduler, RNG and initial noise |
 |---|---|---|---|---|
-| Siliconed | Installed 0.34 (567). The bundled helper lists Z-Image Turbo in its supported catalog and does not list FLUX.2 Klein 4B. Model readiness and license state could not be queried. | Public docs describe Standard (publisher BF16 weights) and Compact (8-bit weights). Arithmetic also depends on the Neural Engine setting. The installed model variant is unknown. | Bundled `silicontrol` documents a resident GUI app, a single queue, JSON Lines with a final verdict, and blocking PNG export through `add --wait --out`. Documented automation after model provisioning and any interactive license acceptance. App connection untested. | Explicit seed and steps, Euler default and a gated solver override. RNG implementation and noise-tensor injection are unverified. Documented image input is img2img. |
-| MFLUX | Installed 0.24.0. Published interfaces describe both `flux2-klein-4b` and Z-Image Turbo. Both local commands failed before help because MLX cannot access Metal. | Published CLI docs describe quantization and compute-precision controls. Effective settings were not exercised. | Documented per-invocation generation, image output and metadata. The published Z-Image interface also documents a caller-owned resident Python model. Runtime automation unverified. | Published generation options include seed and scheduler control. RNG parity is unverified. No initial-noise injection contract was identified in the two CLI interfaces. |
-| Diffusers | Installed 0.43.0. `Flux2KleinPipeline` and `ZImagePipeline` imported locally. MPS was unavailable. The pinned model bundles were not loaded. | Public pipeline loading accepts requested dtype. The proposed reference uses BF16 on MPS. Effective component arithmetic was not measured. | Caller owns model lifetime and can use one process or reuse the loaded pipeline. The image result is structured in Python. A benchmark wrapper would own PNG and JSON output. | Both pipeline calls expose a generator, explicit sigmas and latents. Cross-provider RNG and effective scheduler parity are unverified. |
+| Siliconed | Installed 0.34 (567). The bundled helper lists Z-Image Turbo in its supported catalog and does not list FLUX.2 Klein 4B. Model readiness and license state were unverified. Querying the helper can launch the GUI and write to the user's application state, outside this run's authorized write scope. | Public docs describe Standard (publisher BF16 weights) and Compact (8-bit weights). Arithmetic also depends on the Neural Engine setting. The installed model variant is unknown. | Bundled `silicontrol` documents a resident GUI app, a single queue, JSON Lines with a final verdict, and blocking PNG export through `add --wait --out`. Documented automation after model provisioning and any interactive license acceptance. App connection was untested. | Explicit seed and steps, Euler default and a gated solver override. RNG implementation and noise-tensor injection are unverified. Documented image input is img2img. |
+| MFLUX | Installed 0.24.0. Published interfaces describe both `flux2-klein-4b` and Z-Image Turbo. Both local commands exposed help in the unsandboxed session. | Published CLI docs describe quantization and compute-precision controls. Effective settings were not exercised. | Documented per-invocation generation, image output and metadata. The published Z-Image interface also documents a caller-owned resident Python model. Runtime automation unverified. | Published generation options include seed and scheduler control. RNG parity is unverified. No initial-noise injection contract was identified in the two CLI interfaces. |
+| Diffusers | Installed 0.43.0. `Flux2KleinPipeline` and `ZImagePipeline` imported locally. MPS was available in the unsandboxed session. | Public pipeline loading accepts requested dtype. The proposed reference uses BF16 on MPS. Effective component arithmetic was not measured. | Caller owns model lifetime and can use one process or reuse the loaded pipeline. The image result is structured in Python. A benchmark wrapper would own PNG and JSON output. | Both pipeline calls expose a generator, explicit sigmas and latents. Cross-provider RNG and effective scheduler parity are unverified. |
 | Draw Things | Installed 26.1123.0 (261123.0), universal executable. The vendor release announcement describes both models. Local model availability was not checked. | Vendor offers multiple weight variants. Installed precision and effective arithmetic are unknown. | Vendor documents a separately distributed CLI/gRPC server. The installed app was identified from its bundle. No separate CLI was installed or connection attempted. Capability only for G2. | Scheduler/RNG controls, initial-noise injection and machine-readable output were not assessed for this installed app. |
 
 The provider documentation describes these interfaces. [Siliconed 0.34 release](https://github.com/gwenn-ha-dev/Siliconed/releases/tag/v0.34),
@@ -55,6 +53,31 @@ tokenizer, transformer and VAE directories. The full FLUX repo also contains a
 separate single-file checkpoint. Verify each loader's requirements before choosing
 the snapshot filters. Metadata records are in `artifacts/g2/`. Hashes describe
 the remote files until local provisioning can verify them.
+
+Provisioning uses the local Hub CLI and the user's normal Hub cache. The
+pinned revision and includes are explicit. The first Klein attempt used
+default Xet. A second attempt set `HF_XET_FIXED_DOWNLOAD_CONCURRENCY=24`.
+The Klein retry used standard HTTP with `HF_HUB_DISABLE_XET=1` after extended
+cache lock waits and low transfer activity. No shared lock or partial download
+was removed. Z-Image uses default Xet. The transfer logs are retained.
+[Hugging Face Xet transfer settings](https://huggingface.co/docs/hub/xet/using-xet-storage).
+
+```sh
+hf=build/venvs/diffusers/bin/hf
+hub="$HOME/.cache/huggingface/hub"
+model=black-forest-labs/FLUX.2-klein-4B
+revision=e7b7dc27f91deacad38e78976d1f2b499d76a294
+HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_XET=1 HF_HUB_DOWNLOAD_TIMEOUT=60 \
+  "$hf" download "$model" --revision "$revision" --cache-dir "$hub" --max-workers 4 \
+    --include 'model_index.json' --include 'scheduler/*' --include 'text_encoder/*' \
+    --include 'tokenizer/*' --include 'transformer/*' --include 'vae/*'
+model=Tongyi-MAI/Z-Image-Turbo
+revision=f332072aa78be7aecdf3ee76d5c247082da564a6
+HF_HUB_DISABLE_IMPLICIT_TOKEN=1 \
+  "$hf" download "$model" --revision "$revision" --cache-dir "$hub" --max-workers 4 \
+    --include 'model_index.json' --include 'scheduler/*' --include 'text_encoder/*' \
+    --include 'tokenizer/*' --include 'transformer/*' --include 'vae/*'
+```
 
 ## Reproduction and evidence
 
@@ -112,40 +135,52 @@ versions belong to the probe evidence. The raw local bundle has a SHA-256 manife
 under `artifacts/g2/`. Files there are excluded from Git.
 
 The shell syntax checks (`bash -n`), host and provider probes, and environment
-dependency checks ran on the reference Mac. The probe scripts exit after
-capturing individual command statuses. Consult `host/exit-codes.tsv` and
-`providers/exit-codes.tsv` for the expected failures above. Python tracebacks
-for the MFLUX failures include incidental import lines. The report uses the
-failure message and public interfaces to establish the observation.
+dependency checks ran on the reference Mac. The scripts save individual command
+statuses. Consult `host-unsandboxed/exit-codes.tsv` and
+`providers-unsandboxed/exit-codes.tsv` for the continuation. The sandboxed MFLUX
+tracebacks included incidental import lines. The report relies on the failure
+message and public interfaces.
 
-## Recommendation
+## Workload and measurement protocol
 
-Keep G2 blocked until a permitted session on the reference Mac can see Metal,
-enumerate competing processes and inspect swap. Rerun the probes before
-provisioning any weights. Query Siliconed's live model availability and local
-compute destination only in a session authorized to open the app. A model
-installation that would download an app-specific bundle is outside the present
-setup authorization.
+The candidate common workload is the pinned distilled FLUX.2 Klein 4B
+snapshot, one 512 × 512 PNG, four steps, seed 42, prompt “A blue ceramic mug on
+a wooden table in morning light.” The two paths are MFLUX on MLX and Diffusers
+on MPS. MFLUX uses its model's default arithmetic without a quantizer or
+attention precision override. Diffusers requests BF16 and guidance 1.0, with
+CPU torch RNG for initial sampling and MPS for inference. Both read the same
+verified local snapshot. Seed equality does not align RNG or initial latents.
 
-Use MFLUX and Diffusers as the first common-model candidate. Provision the pinned
-FLUX.2 Klein 4B snapshot, verify that both resolve the local files offline
-(MFLUX documents a local path via `--model`), then request one 512 × 512 image per trial with four
-steps, seed 42, and the same prompt, “A blue ceramic mug on a wooden table in
-morning light.” Record effective settings, including MFLUX quantization and
-compute precision, Diffusers component dtypes, and both scheduler recipes.
-Use §9.2 **practical performance/quality** if each engine uses its own recommended
-settings and matched computation cannot be shown. Upgrade to **controlled
-performance** only if model variant and generation settings match and remaining
-differences are recorded. Neither classification implies numerical equivalence.
+The protocol uses one excluded warmup followed by five observations per
+provider, in provider blocks. All six invocations per provider start a fresh
+process. OS filesystem-cache state is uncontrolled. The harness records the
+monotonic duration through provider exit and PNG creation, then independently
+decodes the PNG and verifies its dimensions and content hash. It collects the
+macOS `/usr/bin/time -lp` maximum RSS and peak footprint independently in bytes.
+There is no polling sampler and no calibration of collector overhead. These
+process resource counters do not measure device-only memory.
 
-After separate smoke generation on both authorized models where supported,
-run the common workload in provider blocks, one provider at a time. Use one
-excluded warmup followed by five measured repetitions per provider.
-For the per-invocation path, each trial starts a fresh process, with OS file
-cache state uncontrolled. Record monotonic wall time from launch through
-verified PNG and process exit, and external process high-water RSS or explicitly
-sampled RSS with its interval and process scope. Retain all six observations,
-output hashes, per-trial timestamps and any failures. Check competing work,
-pressure, thermal and swap before, between and after blocks. Record any residual
-confounders and recovery criteria before measurement. Do not start the Rust core
-until the gate finding is reviewed and the decision owner approves continuing.
+A cooperating lock prevents overlapping harness runs. The harness records
+matching process names, memory free percentage, swap and thermal notifications
+around every trial. The run is exploratory and uses a 15% free-memory display
+floor, a 512 MiB maximum swap increase over the run baseline and no reported
+thermal or performance throttling. These are screening and recovery criteria
+for G2, with no change to G3's authority to freeze tolerances. Process-name
+screening and macOS thermal notifications have limited coverage.
+
+For Z-Image Turbo smoke runs, MFLUX requests eight steps and Diffusers requests
+nine with guidance 0.0. These are separate generation checks. No Z-Image
+performance comparison is specified.
+
+```sh
+reference=build/venvs/diffusers/bin/python
+hub="$HOME/.cache/huggingface/hub"
+klein="$hub/models--black-forest-labs--FLUX.2-klein-4B/snapshots/e7b7dc27f91deacad38e78976d1f2b499d76a294"
+z_image="$hub/models--Tongyi-MAI--Z-Image-Turbo/snapshots/f332072aa78be7aecdf3ee76d5c247082da564a6"
+
+"$reference" drafts/g2/check-snapshot.py artifacts/g2/FLUX.2-klein-4B.metadata.json "$klein"
+"$reference" drafts/g2/check-snapshot.py artifacts/g2/Z-Image-Turbo.metadata.json "$z_image"
+"$reference" drafts/g2/run-workload.py klein "$klein" artifacts/g2/smoke-klein mflux diffusers
+"$reference" drafts/g2/run-workload.py klein "$klein" artifacts/g2/compare-klein mflux diffusers --compare
+"$reference" drafts/g2/run-workload.py z-image "$z_image" artifacts/g2/smoke-z-image mflux diffusers
+```

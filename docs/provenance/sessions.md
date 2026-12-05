@@ -24,3 +24,15 @@
   files. An MFLUX failure traceback exposed incidental import lines from the
   package. Those lines were not used to derive implementation behavior or
   copied into the candidate. Independent provenance review is pending.
+
+## 2026-12-05 — G2 unsandboxed continuation
+
+- The decision owner disabled the Codex sandbox for this run to allow Metal
+  and host inspection. The role remained Codex implementer/tester.
+- The previous gate-stop candidate `a705dc07dc793c5da11f507e6c64eb8d163d83a3`
+  was fetched from the verified local bundle into this checkout's `spike/g2`.
+- The authorized write scope was the benchmark workspace and the Cargo and
+  Hugging Face caches. The run did not change system settings.
+- Inputs were the existing candidate and repository instructions, published
+  provider help and API contracts, pinned Hub model inventories, and direct
+  black-box observations. No research handoff or fixture was consumed.

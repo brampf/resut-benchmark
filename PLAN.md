@@ -8,7 +8,7 @@ Status values: `todo` · `in-progress` · `review` · `needs-user` · `done` · 
 
 ## G2 — External provider feasibility
 
-- **Status:** blocked (Metal and host inspection unavailable in the session)
+- **Status:** in-progress (Metal and host inspection verified in the unsandboxed session)
 - **Role:** Codex implementation session (black-box use only, no provider source
   reading) · **Branch:** `spike/g2`
 - **Outcome:** a capability matrix of real installed providers and one honest comparison
