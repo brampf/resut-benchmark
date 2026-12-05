@@ -8,7 +8,7 @@ Status values: `todo` · `in-progress` · `review` · `needs-user` · `done` · 
 
 ## G2 — External provider feasibility
 
-- **Status:** review
+- **Status:** done (Claude review 2026-12-06: approve, no blocking findings; merged to `main`)
 - **Role:** Codex implementation session (black-box use only, no provider source
   reading) · **Branch:** `spike/g2`
 - **Outcome:** a capability matrix of real installed providers and one honest comparison
@@ -50,3 +50,18 @@ Status values: `todo` · `in-progress` · `review` · `needs-user` · `done` · 
   generation remain unverified.
 - **Next action:** Claude reviews the candidate against G2 acceptance and the
   decision owner decides whether to approve starting the headless runner.
+- **Review:** candidate `fce52bc` (+ status commit `f44b3a9`). Reviewer verified all 243
+  entries of `artifacts/g2/SHA256SUMS`, matched the summary JSON to the report, and
+  inspected the Klein and Z-Image output images (valid, on-prompt). Acceptance met: MFLUX
+  and Diffusers measured on the pinned Klein 4B workload (practical-performance category).
+  Follow-ups for the benchmark core (not blocking the spike):
+  1. BEN-008 needs counterbalanced provider order across rounds; G2 used one order.
+  2. Report RSS and peak footprint as distinct metrics everywhere (Diffusers RSS 0.68 GiB
+     vs. footprint 17.5 GiB on MPS).
+  3. Z-Image runs exceeded the swap-recovery screen; establish repeatable recovery before
+     any Z-Image timing baseline.
+  4. Siliconed generation is unverified (querying its helper writes app state); qualify it
+     as a resident provider with explicit authorization later. Draw Things untouched.
+  5. Incidental MFLUX traceback lines were seen in the sandboxed run; keep adapters strictly
+     interface-based.
+
