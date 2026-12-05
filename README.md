@@ -7,8 +7,9 @@ installed.
 
 ## Status
 
-Pre-development. Feasibility gate G2 (external providers) is open — see [PLAN.md](PLAN.md).
-No buildable code yet.
+Pre-development. G2 measured MFLUX and Diffusers on the reference Mac and is
+ready for independent review. See the [provider validation
+report](docs/validation/G2-providers.md) and [PLAN.md](PLAN.md).
 
 ## Documents
 
