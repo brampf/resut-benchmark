@@ -14,6 +14,10 @@ GPU. Both MFLUX CLI help commands, both Diffusers pipeline imports, and the
 Hugging Face CLI version probe succeeded. The before/after probe logs are
 retained under `artifacts/g2/`.
 
+Provisioning completed on the reference host. The host preflight deferred
+generation while separate oracle processes were active. The harness keeps
+provider trials out of these known periods of contention.
+
 ## Capability matrix
 
 “Documented” indicates a vendor claim or a surface exposed by public help or
@@ -51,8 +55,15 @@ Both repos advertised Apache-2.0 and were ungated.
 The subset includes `model_index.json` and the scheduler, text encoder,
 tokenizer, transformer and VAE directories. The full FLUX repo also contains a
 separate single-file checkpoint. Verify each loader's requirements before choosing
-the snapshot filters. Metadata records are in `artifacts/g2/`. Hashes describe
-the remote files until local provisioning can verify them.
+the snapshot filters. Hub inventories and local verification records are
+in `artifacts/g2/`.
+
+Both snapshots were later verified from their standard Hub cache paths. All
+18 Klein inference files and all 19 Z-Image inference files matched the pinned
+sizes and content digests. The cache reused files completed by separate work
+on the same host. The G2-owned transfers were stopped once
+each complete snapshot had passed verification. Transfer timing is excluded
+from provider observations.
 
 Provisioning uses the local Hub CLI and the user's normal Hub cache. The
 pinned revision and includes are explicit. The first Klein attempt used
