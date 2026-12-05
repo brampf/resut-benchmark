@@ -8,7 +8,7 @@ Status values: `todo` · `in-progress` · `review` · `needs-user` · `done` · 
 
 ## G2 — External provider feasibility
 
-- **Status:** in-progress (Metal and host inspection verified in the unsandboxed session)
+- **Status:** review
 - **Role:** Codex implementation session (black-box use only, no provider source
   reading) · **Branch:** `spike/g2`
 - **Outcome:** a capability matrix of real installed providers and one honest comparison
@@ -38,9 +38,15 @@ Status values: `todo` · `in-progress` · `review` · `needs-user` · `done` · 
 - **Stop:** no Rust benchmark core yet; no reading of provider source code.
 
 - **Gate finding:** [G2 provider validation](docs/validation/G2-providers.md).
-  The reference host and installed provider interfaces were probed. No images or
-  measured trials were produced. Candidate review covers the gate stop and its
-  evidence.
-- **Next action:** rerun the documented preflight on the reference Mac from a
-  session with Metal and host inspection access, then resume G2 provisioning and
-  the comparison if those checks pass.
+  MFLUX and Diffusers completed five measured Klein 4B trials each on the
+  reference Mac. Each provider also produced a valid Z-Image Turbo smoke image.
+- **Candidate:** `fce52bce7a37a0247899c1e7e2f62979cdebcfe8`
+- **Checks:** reference Mac real-provider tier (four smoke images, two Klein
+  warmups and ten measured trials, with host boundary checks). Local evidence
+  tier (pinned snapshots, PNG decode and hashes, 243 manifest entries, shell and
+  Python syntax checks, and Git whitespace checks).
+- **Limits:** one provider order and one measured workload. Z-Image exceeded
+  the post-run swap limit for both providers. Siliconed and Draw Things
+  generation remain unverified.
+- **Next action:** Claude reviews the candidate against G2 acceptance and the
+  decision owner decides whether to approve starting the headless runner.
