@@ -294,7 +294,7 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M2 — Suites, run store, schedule and resume (G4 contracts)
 
-- **Status:** review (go-ahead 2026-12-07)
+- **Status:** done (Claude review 2026-12-07: approve after B1 fix; merged to `main`)
 - **Role:** Codex implementation session (sandboxed) · **Branch:**
   `m/M2-suites-runs`
 - **Candidate:** `71ac92e2c5549008f6f4eef6da5ef9da13cec406`
@@ -305,6 +305,13 @@ infeasible records the evidence and stops instead of substituting another.
   statistics by default, and reruns the full block under fresh trial IDs.
   Review follow-ups N1 (direct worker SIGKILL) and N2 (stop on first failed
   trial) retain their current behavior. N1 is tracked for M4.
+  Re-review of `71ac92e` (+ `035fbb2`): B1 resolved. Resident resume now marks
+  the earlier attempt interrupted and excluded, and reruns the whole block as
+  attempt 2 with fresh IDs above every planned ID. It no longer replays work or
+  needs identical output bytes. A SIGKILL by the worker before the status update
+  is covered because `begin_block` marks the earlier attempt interrupted in the
+  same transaction. The reviewer ran fmt, locked Clippy and the full suite three
+  times (16 tests, no flakes). Approved.
 - **Checks (pure tier, sandboxed arm64 macOS 27.2.1, Rust 1.99.1):**
   `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
   and `cargo test --locked --workspace` passed. Sixteen tests passed (eleven M2
@@ -642,6 +649,8 @@ the decision.
 
 ### Next action
 
-Claude independently reviews the revised M2 candidate on `m/M2-suites-runs`.
-The milestone branch waits for review before merge. M3 waits for the decision
-owner's go-ahead.
+M2 is done. M3 (external measurement and host controls) waits for the decision
+owner's go-ahead. It then runs in a fresh Codex implementation session:
+sandboxed for the pure tier, plus one short unsandboxed counter check on the
+reference Mac. Carry M1 follow-up 3 (deadline semantics with timing) into M3,
+and M1 follow-up 2 and M2 N1 (escaped or orphaned providers) into M4.
