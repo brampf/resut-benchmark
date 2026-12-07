@@ -663,26 +663,33 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M6 — MFLUX and Diffusers adapters and the cross-provider Klein baseline
 
-- **Status:** review (user go-ahead 2026-12-07; pure-tier acceptance passed)
+- **Status:** review (round 1 changes ready for re-review)
 - **Role:** Codex implementation session (sandboxed, pure tier) · **Branch:**
   `m/M6-mflux-diffusers`
-- **Candidate:** `c4a48dc9e6044b3bb58b6b7511d6780f65a635e2`
+- **Candidate:** `4c2b6276da30a934db55cc3dbb85bedc0c9671cf`
+- **Round 1 review:** Claude requested changes on `c4a48dc` after passing
+  the pure tier. B1: the presence-based screen would reject an idle aerial
+  wallpaper helper. N1: replace the unverified constraint suggestion with
+  the verified `uv pip sync` commands. The reviewer recreated both G2 venvs
+  with user approval and confirmed their live freezes, interpreter and
+  launcher hashes, and the historical G2 summary values.
 - **Checks (pure tier, sandboxed arm64 macOS 27.2.1, Rust 1.99.1):**
   `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
-  and `cargo test --locked --workspace` passed (56 tests). The full locked
+  and `cargo test --locked --workspace` passed (59 tests). The full locked
   dependency tree has no Engine crate. Neither `resut` nor `resutd` was on
-  PATH. Stand-ins verified stored ABBA and Latin-square schedules, separated
-  memory observations, PNG decoding and SHA-256, preflight pin refusals,
-  freeze changes at teardown, and AT-11. Both checked-in suites validated
-  through the CLI. A CLI run with a temporary missing-venv path refused
-  with `incompatible_version`, pointed to setup and created no run.
-  System Python 3.9.6 passed `py_compile` on the entry point.
-- **Pending reference tier:** The reviewer must obtain the user's direct
-  confirmation before recreating the G2 environments, reading the Hub
-  snapshot or running either Klein suite on the reference Mac. The two
-  real schedules, real-provider behavior and timings, host recovery and
-  observed deltas from G2 remain pending.
-  [Reviewer command sequence](README.md#run-the-real-klein-tier)
+  PATH. The CLI validated all three Klein suites. Stand-ins verified that
+  a matching idle process passes, a busy process refuses with its CPU
+  percentage stored, and the presence screen still refuses on presence.
+  Tests cover activity policy validation, owned-process exclusion, and
+  unreadable CPU observations. The original candidate also passed
+  entry-point syntax compilation and a CLI missing-venv refusal. The full
+  suite still exercises ABBA and Latin-square schedules, verified PNGs,
+  memory metrics, pin refusals and AT-11.
+- **Pending reference tier:** The reviewer has recreated the G2 environments.
+  Obtain the user's direct confirmation in the reviewer session before
+  reading the Hub snapshot or running either Klein suite on the reference
+  Mac. Real-provider behavior, host recovery and observed deltas from G2
+  remain pending. [Reviewer command sequence](README.md#run-the-real-klein-tier)
 - **Known limits:** MFLUX's qualified CLI exports neither resolved timesteps
   nor RNG identity. Diffusers reports timesteps and uses a CPU Torch generator
   for initial sampling. The comparison establishes practical performance
@@ -690,6 +697,9 @@ infeasible records the evidence and stops instead of substituting another.
   affect filesystem-cache state. Live venv metadata verifies the G2 freeze;
   installed module contents are outside that digest. The MFLUX launcher
   pin assumes the G2-generated launcher at its original checkout path.
+  The activity threshold is 10% of one logical CPU over 250 ms. CPU is
+  a proxy for competing work because macOS exposes no public per-process GPU
+  counter. A process visible at only one sample boundary has unavailable CPU.
   [Adapter contracts](docs/adapters/klein.md) ·
   [Fixture provenance](docs/provenance/m6-g2-inputs.md)
 - **Outcome:** `resut-bench` runs the pinned Klein 4B workload on MFLUX and
@@ -864,8 +874,8 @@ the decision.
 
 ### Next action
 
-Claude reviews M6 candidate `c4a48dc` against the pure-tier evidence.
-The G2 project-local environments (`build/venvs/` and `build/g2/tools/uv`)
-need recreation. Obtain the user's direct confirmation in the reviewer session
-before provisioning, reading the Hub cache or running the reference tier.
+Claude re-reviews M6 candidate `4c2b627` for the CPU activity screen and
+environment recreation instructions. The G2 environments have been recreated
+by the reviewer. Obtain the user's direct confirmation in the reviewer
+session before reading the Hub cache or running the reference tier.
 The review records the reference results and any findings before merge.
