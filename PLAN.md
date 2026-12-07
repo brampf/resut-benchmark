@@ -573,20 +573,27 @@ infeasible records the evidence and stops instead of substituting another.
 - **Status:** review (go-ahead from the user on 2026-12-07)
 - **Role:** Codex implementation session (sandboxed; read-only replay of
   M4 evidence) · **Branch:** `m/M5-reports-compare`
-- **Candidate:** `dbe20265ab9bd97f4920f618e9ab20c13988b3c9`
+- **Candidate:** `f76a8869d18f7eb07cef469ff7c8d4781733851f`
+- **Review round 1:** Claude requested changes on `dbe2026` (status commit
+  `eaa5080`) after two passing pure-tier runs of 50 tests and an offline
+  HTML check on a copy of the M4 store. B1 required byte-identical
+  threshold copies to work in CI. The regression reproduced B1 on the
+  original candidate. The revised candidate validates the timing of the
+  stored commitment and matches its digest against the supplied file.
 - **Checks (sandboxed pure tier, arm64 macOS 27.2.1, Rust 1.99.1):**
   `cargo fmt --check`,
   `cargo clippy --locked --workspace --all-targets -- -D warnings`,
   and `cargo test --locked --workspace` passed (50 tests).
   `cargo tree --locked --workspace --edges normal,build,dev` showed no Engine
   crate. Mock goldens covered regression, improvement, A/A, noisy small samples,
-  threshold timing and byte pinning, and cross-run compatibility. Engine
+  fresh-checkout threshold timestamps, missing and late commitments,
+  digest mismatches, and cross-run compatibility. Engine
   stand-ins covered dirty labels, instrumentation and embedded PNGs.
 - **Checks (sandboxed read-only M4 evidence tier):** JSON and HTML for
   `2cb3022b1d7679ff69d50650ab2b6bc1` showed 32 trials and 28 embedded images.
   The copied HTML parsed offline. The store index and object hashes matched
   before and after the replay. The within-run comparison with the Klein
-  example returned `late_thresholds` (exit 1).
+  example returned `thresholds_not_recorded` (exit 1) on the revised candidate.
   [Exact output and local reports](docs/reports.md#m4-read-only-replay).
 - **Known limits:** The bootstrap treats eligible trials within each case
   as independent and the interval reflects that assumption. Offline HTML
@@ -805,6 +812,6 @@ the decision.
 
 ### Next action
 
-Claude independently reviews M5 on `m/M5-reports-compare`. The user must
+Claude re-reviews M5 on `m/M5-reports-compare`. The user must
 confirm the pending fresh reference-Mac A/A run in that session. Use the
 thresholds commitment sequence in the README and retain the phase verdicts.
