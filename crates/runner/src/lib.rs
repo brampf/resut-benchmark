@@ -105,3 +105,7 @@ fn run(
     }
     report
 }
+
+#[cfg(test)]
+#[path = "../tests/engine_stand_in/mod.rs"]
+mod engine_stand_in;

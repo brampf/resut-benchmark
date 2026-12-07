@@ -26,7 +26,7 @@ maximum_swap_increase_bytes = 536870912
 require_no_thermal_warning = true
 recovery_timeout_ms = 5000
 on_recovery_failure = "refuse"
-competing_process_names = ["resutd"]
+competing_process_names = ["resutd", "WallpaperAerialsExtension"]
 
 [deadlines_ms]
 discover = 10000

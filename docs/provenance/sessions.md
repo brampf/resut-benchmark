@@ -1,5 +1,43 @@
 # Session provenance
 
+## 2026-12-07 — M6 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed pure tier on
+  `m/M6-mflux-diffusers` from `1326c60`. The user authorized M6 on 2026-12-07.
+- Project inputs read: supplied `AGENTS.md`, `PLAN.md` in full, README,
+  CHANGELOG, the requirement baseline, this session ledger, the G2 validation
+  document, the Engine adapter document and the existing Engine Klein suite.
+  Code inputs were the Cargo workspace manifests and dependency names in the
+  lockfile, the Rust toolchain file, adapter lifecycle, process, measurement,
+  mock and Engine code, runner lifecycle, suite, store, CLI, record, host,
+  environment and reporting code, the schema generator, reporting types,
+  statistics and HTML renderer, and the M3–M5 test and Engine stand-in code
+  relevant to the changed paths. Engine contract data was consumed through
+  the checked-in schemas and fixtures under `schemas/engine/v1/`.
+- Local workflow inputs read: the `SKILL.md` files for
+  `brampf-develop-project`, `brampf-develop-rust` and `brampf-toolchain-cargo`.
+- G2 raw inputs read under `artifacts/g2/`: `klein-verified-files.json`,
+  `klein-summary.json`, `mflux.freeze.txt`, `diffusers.freeze.txt`,
+  `uv.sha256.txt`, `observations.txt`, a lookup in `SHA256SUMS`,
+  `providers-unsandboxed/mflux-generate-flux2-help.stdout` (selected options),
+  `providers-unsandboxed/mflux-versions.stdout`,
+  `providers-unsandboxed/diffusers-api.stdout`,
+  `compare-klein/mflux-trial-1/image.metadata.json`, and
+  `compare-klein/diffusers-trial-1/{stdout.txt,image.png}`.
+  Directory listings established evidence locations.
+- Draft input excerpts were limited to G2 CLI arguments and offline environment
+  in `drafts/g2/run-workload.py` and `probe-providers.sh`, Diffusers call and result
+  shape in `drafts/g2/reference-image.py`, and digest formats in
+  `drafts/g2/check-snapshot.py`. Production adapters and the Python entry point
+  were written in M6 and have no runtime dependency on drafts.
+- No separate research handoff. No research workspace, Engine checkout,
+  installed provider source, model cache or real model store was opened.
+  No providers, setup tools or GPU workloads executed. Pure-tier evidence
+  came from Benchmark-owned stand-ins, temporary locks and temporary data
+  roots. No accidental exposure observed.
+- Source paths, hashes and sanitization are recorded in the
+  [M6 G2 input ledger](m6-g2-inputs.md).
+
 ## 2026-12-07 — M5 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed and CPU-only on

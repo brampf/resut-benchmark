@@ -2,7 +2,9 @@ use crate::{
     Deadlines,
     bench_error::{Error, Result},
 };
-use resut_bench_adapters::{Mode, Phase};
+use resut_bench_adapters::{
+    KLEIN_MODEL, KLEIN_REVISION, KleinKind, KleinPaths, KleinPins, Mode, Phase,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -143,6 +145,44 @@ pub struct Instance {
 }
 
 impl Instance {
+    pub(crate) fn klein_paths(&self) -> KleinPaths {
+        KleinPaths {
+            python: self
+                .settings
+                .python
+                .clone()
+                .unwrap_or_else(|| self.executable.clone()),
+            entry_point: self
+                .settings
+                .entry_point
+                .clone()
+                .expect("validated entry_point"),
+            mflux_cli: (self.adapter == AdapterKind::Mflux).then(|| self.executable.clone()),
+            snapshot: self.settings.snapshot.clone().expect("validated snapshot"),
+        }
+    }
+
+    pub(crate) fn klein_pins(&self, kind: KleinKind) -> KleinPins {
+        #[cfg(test)]
+        if let Some(pins) = &self.settings.test_pins {
+            return pins.clone();
+        }
+        KleinPins::published(kind)
+    }
+
+    pub(crate) fn request(
+        &self,
+        workload: &Workload,
+        slot: &TrialSlot,
+    ) -> BTreeMap<String, serde_json::Value> {
+        let mut request = workload.request(slot);
+        if let Some(kind) = self.adapter.klein() {
+            request.insert("scheduler".into(), serde_json::json!(kind.scheduler()));
+            request.insert("profile".into(), serde_json::Value::Null);
+        }
+        request
+    }
+
     pub(crate) fn mode(&self) -> Mode {
         if self.adapter == AdapterKind::ResutEngine {
             Mode::Resident
@@ -161,6 +201,16 @@ pub enum AdapterKind {
     Diffusers,
 }
 
+impl AdapterKind {
+    pub(crate) fn klein(self) -> Option<KleinKind> {
+        match self {
+            Self::Mflux => Some(KleinKind::Mflux),
+            Self::Diffusers => Some(KleinKind::Diffusers),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct InstanceSettings {
@@ -169,6 +219,16 @@ pub struct InstanceSettings {
     pub scenario: Option<PathBuf>,
     pub daemon: Option<PathBuf>,
     pub model_store: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub python: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry_point: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<PathBuf>,
+    #[cfg(test)]
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) test_pins: Option<KleinPins>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, JsonSchema)]
@@ -264,22 +324,21 @@ impl LoadedSuite {
             resolve(lock);
         }
         for provider in &mut self.suite.providers {
-            if provider.adapter == AdapterKind::ResutEngine {
+            if provider.adapter != AdapterKind::Mock {
                 resolve(&mut provider.executable);
-                resolve(
-                    provider
-                        .settings
-                        .daemon
-                        .as_mut()
-                        .expect("validated daemon path"),
-                );
-                resolve(
-                    provider
-                        .settings
-                        .model_store
-                        .as_mut()
-                        .expect("validated model store path"),
-                );
+                let settings = &mut provider.settings;
+                for path in [
+                    &mut settings.daemon,
+                    &mut settings.model_store,
+                    &mut settings.python,
+                    &mut settings.entry_point,
+                    &mut settings.snapshot,
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    resolve(path);
+                }
             }
         }
         Ok(())
@@ -415,7 +474,7 @@ impl Suite {
                     provider.id
                 )));
             }
-            if (provider.adapter != AdapterKind::ResutEngine && !provider.executable.is_absolute())
+            if (provider.adapter == AdapterKind::Mock && !provider.executable.is_absolute())
                 || provider.executable.as_os_str().is_empty()
                 || provider
                     .settings
@@ -454,12 +513,60 @@ impl Suite {
             } else if provider.settings.daemon.is_some() || provider.settings.model_store.is_some()
             {
                 return Err(Error::invalid("daemon and model_store are Engine settings"));
-            } else if provider.adapter != AdapterKind::Mock
-                && (provider.settings.scenario.is_some()
-                    || !matches!(provider.settings.mode, Lifecycle::PerInvocation))
+            }
+            let settings = &provider.settings;
+            if provider.adapter.klein().is_some() {
+                let present = |path: &Option<PathBuf>| {
+                    path.as_ref().is_some_and(|p| !p.as_os_str().is_empty())
+                };
+                if !present(&settings.entry_point)
+                    || !present(&settings.snapshot)
+                    || (if provider.adapter == AdapterKind::Mflux {
+                        !present(&settings.python)
+                    } else {
+                        settings.python.is_some()
+                    })
+                    || settings.scenario.is_some()
+                    || !matches!(settings.mode, Lifecycle::PerInvocation)
+                    || self.cooperating_lock.is_none()
+                {
+                    return Err(Error::invalid(
+                        "Klein adapters require entry_point, snapshot, cooperating_lock, and a Python path (MFLUX settings.python or Diffusers executable)",
+                    ));
+                }
+                if !matches!(self.comparison_category, Category::PracticalPerformance) {
+                    return Err(Error {
+                        code: 3,
+                        ..Error::new(
+                            "unsupported",
+                            "Klein adapters require practical_performance; RNG and scheduler equivalence are not established",
+                        )
+                    });
+                }
+                if workload.model != KLEIN_MODEL
+                    || workload.model_revision != KLEIN_REVISION
+                    || workload.precision != "bf16"
+                    || workload.guidance != Some(1.0)
+                    || !matches!(
+                        workload.scheduler.as_str(),
+                        "flux2_euler" | "provider_default"
+                    )
+                    || workload.seeds.iter().any(|seed| *seed > i64::MAX as u64)
+                {
+                    return Err(Error {
+                        code: 3,
+                        ..Error::new(
+                            "unsupported",
+                            "Klein adapters require the G2 model revision, BF16, guidance 1.0, provider-default schedulers and signed 64-bit seeds",
+                        )
+                    });
+                }
+            } else if settings.python.is_some()
+                || settings.entry_point.is_some()
+                || settings.snapshot.is_some()
             {
                 return Err(Error::invalid(
-                    "revision 1 currently defines settings for mock instances only",
+                    "python, entry_point and snapshot are Klein adapter settings",
                 ));
             }
         }

@@ -785,22 +785,13 @@ fn verify_png(directory: &Path, artifact: &Value) -> Result<Vec<u8>, Fault> {
             "Engine PNG length or SHA-256 differs from its descriptor",
         ));
     }
-    let header = bytes
-        .get(..24)
-        .ok_or_else(|| malformed("Engine PNG is truncated"))?;
-    if &header[..16] != b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR" {
-        return Err(malformed("Engine artifact lacks a PNG IHDR"));
-    }
-    for (offset, field) in [(16, "width"), (20, "height")] {
-        let dimension = u32::from_be_bytes(
-            header[offset..offset + 4]
-                .try_into()
-                .expect("PNG header length"),
-        );
-        if artifact["image"][field] != dimension {
-            return Err(malformed("PNG dimensions differ from its descriptor"));
-        }
-    }
+    let dimension = |field: &str| {
+        artifact["image"][field]
+            .as_u64()
+            .and_then(|value| u32::try_from(value).ok())
+            .ok_or_else(|| malformed("invalid PNG dimension"))
+    };
+    crate::png::decode(&bytes, dimension("width")?, dimension("height")?)?;
     Ok(bytes)
 }
 

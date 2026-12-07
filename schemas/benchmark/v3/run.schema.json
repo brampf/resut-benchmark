@@ -991,7 +991,8 @@
       "type": "string",
       "enum": [
         "mock_verified_generated_file",
-        "engine_verified_artifact"
+        "engine_verified_artifact",
+        "klein_decoded_png"
       ]
     },
     "Phase": {
@@ -1060,6 +1061,7 @@
         "instance_id": {
           "type": "string"
         },
+        "klein_pins": true,
         "mode": {
           "$ref": "#/$defs/Mode"
         },

@@ -1,4 +1,5 @@
 mod compare;
+mod g2;
 mod samples;
 
 pub(crate) use compare::{Selection, compare};
@@ -85,6 +86,16 @@ impl Run {
                 suite_category.as_str().unwrap()
             ));
         }
+        if self
+            .record
+            .providers
+            .iter()
+            .any(|provider| provider.adapter.klein().is_some())
+        {
+            labels.push(
+                "Practical performance · RNG and scheduler equivalence not established".into(),
+            );
+        }
         if self.suite.suite.aa_control {
             labels.push("A/A control declared by suite".into());
         }
@@ -143,12 +154,19 @@ pub(crate) fn report(store: &Store, id: &str, html: bool, mut out: impl Write) -
             instances.entry(provider.instance_id.clone()).or_default();
         }
     }
+    let workload = serde_json::to_value(&run.suite.suite.workload)?;
+    let summaries: Vec<_> = evidence
+        .groups
+        .into_iter()
+        .map(|((instance, key), samples)| samples.summarize(instance, key))
+        .collect();
+    let g2_comparison = g2::comparisons(&run.record, &workload, &summaries);
     let document = Report {
         report_revision: 1,
         p95_min_samples: Distribution::P95_MIN_SAMPLES,
         threshold_commitment: serde_json::to_value(store.threshold_commitment(id)?)?,
         comparability: run.labels(),
-        workload: serde_json::to_value(&run.suite.suite.workload)?,
+        workload,
         identities: run.record.providers.iter().map(identity).collect(),
         counts: [
             ("recorded_trials", run.record.trials.len()),
@@ -197,11 +215,11 @@ pub(crate) fn report(store: &Store, id: &str, html: bool, mut out: impl Write) -
             ),
         ]
         .into(),
-        summaries: evidence
-            .groups
-            .into_iter()
-            .map(|((instance, key), samples)| samples.summarize(instance, key))
-            .collect(),
+        summaries,
+        g2_comparison_context: (!g2_comparison.is_empty()).then_some(
+            "G2 ran MFLUX first and Diffusers second with five measured trials per provider. This suite rotates block order. G2 timed through provider exit and PNG creation. The Benchmark also decodes the PNG inside the wall-time measurement. Host conditions and filesystem-cache state can contribute to differences. The deltas are descriptive.",
+        ),
+        g2_comparison,
         cases: cases
             .into_iter()
             .map(|(case, instances)| CaseReport { case, instances })
@@ -245,7 +263,7 @@ fn trial_view(
         .filter(|_| {
             matches!(
                 trial.provenance.output_source,
-                Some(OutputSource::EngineVerifiedArtifact)
+                Some(OutputSource::EngineVerifiedArtifact | OutputSource::KleinDecodedPng)
             )
         })
         .map(|output| resut_bench_reporting::Image {

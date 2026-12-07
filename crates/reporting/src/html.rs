@@ -102,10 +102,38 @@ pub fn write_html(
         number(&mut out, row.distribution.p95)?;
         write!(out, "</td></tr>")?;
     }
-    write!(
-        out,
-        "</tbody></table></div><h2>Aligned trials and images</h2>"
-    )?;
+    write!(out, "</tbody></table></div>")?;
+    if let Some(context) = report.g2_comparison_context {
+        write!(out, "<h2>G2 Klein observations</h2><p>")?;
+        escape(&mut out, context)?;
+        write!(
+            out,
+            "</p><div class=\"scroll\"><table><thead><tr><th>Instance</th><th>Metric</th><th>Unit</th><th>G2 median (min–max), n=5</th><th>Run median (min–max)</th><th>Run n</th><th>Median delta</th></tr></thead><tbody>"
+        )?;
+        for row in &report.g2_comparison {
+            write!(out, "<tr><td>")?;
+            escape(&mut out, &row.instance_id)?;
+            write!(out, "</td><td>")?;
+            serialized_value(&mut out, row.metric)?;
+            write!(
+                out,
+                "</td><td>{}</td><td>{:.3} ({:.3}–{:.3})</td><td>",
+                row.unit, row.g2.median, row.g2.min, row.g2.max
+            )?;
+            if let Some(run) = &row.observed {
+                write!(out, "{:.3} ({:.3}–{:.3})", run.median, run.min, run.max)?;
+            } else {
+                write!(out, "Unavailable")?;
+            }
+            write!(out, "</td><td>{}</td><td>", row.measured_samples)?;
+            if let Some(delta) = row.median_delta_percent {
+                write!(out, "{delta:+.2}%")?;
+            }
+            write!(out, "</td></tr>")?;
+        }
+        write!(out, "</tbody></table></div>")?;
+    }
+    write!(out, "<h2>Aligned trials and images</h2>")?;
     for case in &report.cases {
         write!(out, "<h3>")?;
         case_label(&mut out, &case.case)?;

@@ -55,8 +55,30 @@ pub struct Report {
     pub identities: Vec<Identity>,
     pub counts: BTreeMap<&'static str, usize>,
     pub summaries: Vec<Summary>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub g2_comparison: Vec<G2Comparison>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub g2_comparison_context: Option<&'static str>,
     pub cases: Vec<CaseReport>,
     pub run: Value,
+}
+
+#[derive(Debug, Serialize)]
+pub struct G2Comparison {
+    pub instance_id: String,
+    pub metric: Metric,
+    pub unit: &'static str,
+    pub g2: Range,
+    pub measured_samples: usize,
+    pub observed: Option<Range>,
+    pub median_delta_percent: Option<f64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Range {
+    pub median: f64,
+    pub min: f64,
+    pub max: f64,
 }
 
 #[derive(Debug, Serialize)]

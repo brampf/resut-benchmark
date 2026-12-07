@@ -45,7 +45,7 @@ impl Case {
                 "require_no_thermal_warning = false",
             )
             .replace(
-                "competing_process_names = [\"resutd\"]",
+                "competing_process_names = [\"resutd\", \"WallpaperAerialsExtension\"]",
                 "competing_process_names = []",
             )
             .replace("recovery_timeout_ms = 5000", "recovery_timeout_ms = 0")

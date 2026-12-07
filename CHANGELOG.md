@@ -37,3 +37,9 @@
 - Add within-run and cross-run comparison verdicts, including dirty labels
   and same-commit instrumentation pairs. Commit threshold hashes and file
   timestamps at run creation and report deterministic bootstrap intervals.
+- Add offline MFLUX 0.24.0 and Diffusers 0.43.0 Klein adapters with
+  verified G2 snapshot files, environment and executable pins, and decoded
+  PNG artifacts. Record provider-specific scheduler, RNG and noise evidence.
+- Add position-balanced Klein suites for the two external providers and the
+  three-provider baseline with Engine. Add descriptive G2 median and range
+  comparisons to offline reports and screen aerial wallpaper in real Klein suites.

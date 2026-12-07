@@ -6,8 +6,8 @@ use crate::{
     suite::{AdapterKind, Instance, TrialKind},
 };
 use resut_bench_adapters::{
-    DaemonIdentification, EngineProvider, Fault, MemoryCounters, MockProvider, Mode, Outcome,
-    OwnedProcess, Phase, PhaseContext, Provider,
+    DaemonIdentification, EngineProvider, Fault, KleinProvider, MemoryCounters, MockProvider, Mode,
+    Outcome, OwnedProcess, Phase, PhaseContext, Provider,
 };
 use serde_json::Value;
 use std::{collections::BTreeMap, path::Path, time::Duration};
@@ -16,6 +16,7 @@ use tempfile::{Builder, TempDir};
 pub(crate) enum RunProvider {
     Mock(Box<MockProvider>),
     Engine(Box<EngineProvider>),
+    Klein(Box<KleinProvider>),
 }
 
 pub(crate) struct Evidence {
@@ -63,6 +64,13 @@ impl RunProvider {
             )
             .map_err(crate::execute::provider_fault)?;
             Ok(Self::Engine(Box::new(provider)))
+        } else if let Some(kind) = instance.adapter.klein() {
+            Ok(Self::Klein(Box::new(KleinProvider::new(
+                kind,
+                instance.klein_paths(),
+                instance.klein_pins(kind),
+                scratch.into(),
+            ))))
         } else {
             let mut provider = MockProvider::new(
                 instance.executable.clone(),
@@ -83,6 +91,7 @@ impl RunProvider {
     ) {
         match self {
             Self::Mock(provider) => provider.configure_trial(scratch.into(), requested),
+            Self::Klein(provider) => provider.configure_trial(scratch.into(), requested),
             Self::Engine(provider) if kind != TrialKind::ProcessCold => {
                 provider.configure_trial(scratch.into(), requested, kind == TrialKind::ModelCold);
             }
@@ -108,6 +117,13 @@ impl RunProvider {
                 output: provider.take_verified_output(),
                 source: OutputSource::MockVerifiedGeneratedFile,
                 metrics: TrialMetrics::new(provider.take_generation_measurements(), mode, interval),
+                engine_phase: None,
+            },
+            Self::Klein(provider) => Evidence {
+                job_id: None,
+                output: provider.take_output(),
+                source: OutputSource::KleinDecodedPng,
+                metrics: TrialMetrics::new(provider.take_measurement(), mode, interval),
                 engine_phase: None,
             },
             Self::Engine(provider) => Evidence {
@@ -146,12 +162,13 @@ impl RunProvider {
         match self {
             Self::Mock(provider) => provider.take_block_high_water(),
             Self::Engine(provider) => provider.take_lifetime(),
+            Self::Klein(_) => None,
         }
     }
 
     pub fn daemon_identification(&self) -> Option<DaemonIdentification> {
         match self {
-            Self::Mock(_) => None,
+            Self::Mock(_) | Self::Klein(_) => None,
             Self::Engine(provider) => provider.daemon_identification(),
         }
     }
@@ -160,6 +177,7 @@ impl RunProvider {
         match self {
             Self::Mock(provider) => provider.unverified_owned_processes(),
             Self::Engine(provider) => provider.unverified_owned(),
+            Self::Klein(provider) => provider.unverified_owned(),
         }
     }
 }
@@ -173,6 +191,7 @@ impl Provider for RunProvider {
         match self {
             Self::Mock(provider) => provider.phase(phase, context),
             Self::Engine(provider) => provider.phase(phase, context),
+            Self::Klein(provider) => provider.phase(phase, context),
         }
     }
 
@@ -180,6 +199,7 @@ impl Provider for RunProvider {
         match self {
             Self::Mock(provider) => provider.cleanup(),
             Self::Engine(provider) => provider.cleanup(),
+            Self::Klein(provider) => provider.cleanup(),
         }
     }
 
@@ -187,6 +207,7 @@ impl Provider for RunProvider {
         match self {
             Self::Mock(provider) => provider.take_stderr(),
             Self::Engine(provider) => provider.take_stderr(),
+            Self::Klein(provider) => provider.take_stderr(),
         }
     }
 }

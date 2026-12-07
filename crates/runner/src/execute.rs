@@ -195,38 +195,57 @@ fn identities(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<ProviderIdentity>> {
     let deadlines = suite.phase_deadlines();
+    for instance in &suite.providers {
+        #[cfg(test)]
+        if instance.settings.test_pins.is_some() {
+            continue;
+        }
+        if instance.adapter != AdapterKind::Mock
+            && std::env::var("RESUT_BENCH_REAL").as_deref() != Ok("1")
+        {
+            return Err(Error {
+                code: 3,
+                ..Error::new(
+                    "unsupported",
+                    "real provider runs require RESUT_BENCH_REAL=1",
+                )
+            });
+        }
+    }
+    let mut verified_snapshots = BTreeSet::new();
+    let mut klein_identities = BTreeMap::new();
+    for instance in &suite.providers {
+        if let Some(kind) = instance.adapter.klein() {
+            let paths = instance.klein_paths();
+            let pins = instance.klein_pins(kind);
+            let context = deadlines.context(Phase::Preflight, cancelled);
+            pins.verify_files(&paths, context).map_err(provider_fault)?;
+            if verified_snapshots.insert((paths.snapshot.clone(), pins.inventory)) {
+                pins.verify_snapshot(&paths.snapshot, context)
+                    .map_err(provider_fault)?;
+            }
+            klein_identities.insert(
+                &instance.id,
+                discover_klein(store, instance, &deadlines, cancelled)?,
+            );
+        }
+    }
     let configured_pins = suite
         .providers
         .iter()
         .map(|instance| {
-            if !matches!(
-                instance.adapter,
-                AdapterKind::Mock | AdapterKind::ResutEngine
-            ) {
-                return Err(Error {
-                    code: 3,
-                    ..Error::new(
-                        "unsupported",
-                        format!("adapter for {} is unavailable", instance.id),
-                    )
-                });
+            if klein_identities.contains_key(&instance.id) {
+                Ok(None)
+            } else {
+                pins(instance).map(Some)
             }
-            if instance.adapter == AdapterKind::ResutEngine
-                && std::env::var("RESUT_BENCH_REAL").as_deref() != Ok("1")
-            {
-                return Err(Error {
-                    code: 3,
-                    ..Error::new("unsupported", "Engine runs require RESUT_BENCH_REAL=1")
-                });
-            }
-            pins(instance)
         })
         .collect::<Result<Vec<_>>>()?;
     let mut daemons = BTreeSet::new();
     if !suite.aa_control
         && configured_pins
             .iter()
-            .filter_map(|pins| pins.daemon.as_ref())
+            .filter_map(|pins| pins.as_ref()?.daemon.as_ref())
             .any(|digest| !daemons.insert(digest))
     {
         return Err(Error::invalid(
@@ -237,82 +256,128 @@ fn identities(
         .providers
         .iter()
         .zip(configured_pins)
-        .map(
-            |(
+        .map(|(instance, pins)| {
+            let Some(Pins {
+                executable,
+                scenario,
+                daemon,
+            }) = pins
+            else {
+                return Ok(klein_identities
+                    .remove(&instance.id)
+                    .expect("Klein preflight identity"));
+            };
+            let mut scratch = RunProvider::engine_scratch(store, instance)?;
+            let mut provider = RunProvider::new(
                 instance,
-                Pins {
-                    executable,
-                    scenario,
-                    daemon,
-                },
-            )| {
-                let mut scratch = RunProvider::engine_scratch(store, instance)?;
-                let mut provider = RunProvider::new(
-                    instance,
-                    scratch.path(),
-                    daemon.as_deref(),
-                    suite.sample_interval_ms,
-                )?;
-                let outcome = phase(&mut provider, Phase::Discover, &deadlines, cancelled)
-                    .map_err(|failure| provider_error(&failure))?;
-                let Outcome::Supported(PhaseData::Discovery { mut build_id, mode }) = outcome
-                else {
-                    return Err(Error::new(
-                        "provider_failure",
-                        "discovery did not report a build identity",
+                scratch.path(),
+                daemon.as_deref(),
+                suite.sample_interval_ms,
+            )?;
+            let outcome = phase(&mut provider, Phase::Discover, &deadlines, cancelled)
+                .map_err(|failure| provider_error(&failure))?;
+            let Outcome::Supported(PhaseData::Discovery { mut build_id, mode }) = outcome else {
+                return Err(Error::new(
+                    "provider_failure",
+                    "discovery did not report a build identity",
+                ));
+            };
+            let mut engine_build = None;
+            let mut admission_failure = None;
+            if let RunProvider::Engine(engine) = &mut provider {
+                let info = engine.build().expect("discovered Engine identity").clone();
+                if info["binary_sha256"] != executable {
+                    return Err(incompatible(
+                        "reported CLI digest differs from the configured executable",
                     ));
-                };
-                let mut engine_build = None;
-                let mut admission_failure = None;
-                if let RunProvider::Engine(engine) = &mut provider {
-                    let info = engine.build().expect("discovered Engine identity").clone();
-                    if info["binary_sha256"] != executable {
-                        return Err(incompatible(
-                            "reported CLI digest differs from the configured executable",
-                        ));
-                    }
-                    build_id = format!(
-                        "{} {} {} {} features={} resut={} resutd={}{}",
-                        info["engine_version"].as_str().unwrap_or_default(),
-                        build_id,
-                        info["variant"].as_str().unwrap_or_default(),
-                        info["profile"].as_str().unwrap_or_default(),
-                        info["features"],
-                        executable,
-                        daemon.as_deref().expect("daemon digest"),
-                        if info["dirty"] == true {
-                            " (dirty, not reproducible)"
-                        } else {
-                            ""
-                        },
-                    );
-                    engine_build = Some(info);
-                    engine.set_workload(suite.workload.engine_settings());
-                    admission_failure = probe_engine(
-                        engine.as_mut(),
-                        store,
-                        instance,
-                        &mut scratch,
-                        &deadlines,
-                        cancelled,
-                    )?;
                 }
-                let identity = ProviderIdentity {
-                    instance_id: instance.id.clone(),
-                    adapter: instance.adapter,
+                build_id = format!(
+                    "{} {} {} {} features={} resut={} resutd={}{}",
+                    info["engine_version"].as_str().unwrap_or_default(),
                     build_id,
-                    mode,
-                    executable_sha256: executable,
-                    scenario_sha256: scenario,
-                    daemon_sha256: daemon,
-                    engine_build,
-                    admission_failure,
-                };
-                check_pins(instance, &identity)?;
-                Ok(identity)
-            },
-        )
+                    info["variant"].as_str().unwrap_or_default(),
+                    info["profile"].as_str().unwrap_or_default(),
+                    info["features"],
+                    executable,
+                    daemon.as_deref().expect("daemon digest"),
+                    if info["dirty"] == true {
+                        " (dirty, not reproducible)"
+                    } else {
+                        ""
+                    },
+                );
+                engine_build = Some(info);
+                engine.set_workload(suite.workload.engine_settings());
+                admission_failure = probe_engine(
+                    engine.as_mut(),
+                    store,
+                    instance,
+                    &mut scratch,
+                    &deadlines,
+                    cancelled,
+                )?;
+            }
+            let identity = ProviderIdentity {
+                instance_id: instance.id.clone(),
+                adapter: instance.adapter,
+                build_id,
+                mode,
+                executable_sha256: executable,
+                scenario_sha256: scenario,
+                daemon_sha256: daemon,
+                engine_build,
+                klein_pins: None,
+                admission_failure,
+            };
+            check_pins(instance, &identity)?;
+            Ok(identity)
+        })
         .collect()
+}
+
+fn discover_klein(
+    store: &Store,
+    instance: &Instance,
+    deadlines: &Deadlines,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<ProviderIdentity> {
+    let kind = instance.adapter.klein().expect("Klein adapter kind");
+    let pins = instance.klein_pins(kind);
+    let mut scratch = store.scratch()?;
+    let mut provider = RunProvider::new(instance, scratch.path(), None, 10)?;
+    store.mark_provider(&PendingProvider::Probe {
+        instance_id: instance.id.clone(),
+        scratch: scratch.path().to_owned(),
+    })?;
+    let discovery = phase(&mut provider, Phase::Discover, deadlines, cancelled);
+    if let Err(fault) = provider.cleanup() {
+        scratch.disable_cleanup(true);
+        return Err(provider_fault(fault));
+    }
+    store.clear_provider()?;
+    let Outcome::Supported(PhaseData::Discovery { build_id, mode }) =
+        discovery.map_err(|failure| provider_error(&failure))?
+    else {
+        return Err(Error::new(
+            "provider_failure",
+            "Klein discovery did not report an identity",
+        ));
+    };
+    Ok(ProviderIdentity {
+        instance_id: instance.id.clone(),
+        adapter: instance.adapter,
+        build_id,
+        mode,
+        executable_sha256: pins
+            .mflux_cli
+            .clone()
+            .unwrap_or_else(|| pins.python.clone()),
+        scenario_sha256: None,
+        daemon_sha256: None,
+        engine_build: None,
+        klein_pins: Some(pins.identity()),
+        admission_failure: None,
+    })
 }
 
 fn probe_engine(
@@ -397,6 +462,13 @@ fn check_pins(instance: &Instance, expected: &ProviderIdentity) -> Result<()> {
         |reason: &str| incompatible(format!("provider instance {}: {reason}", instance.id));
     if instance.id != expected.instance_id || instance.adapter != expected.adapter {
         return Err(mismatch("instance identity differs"));
+    }
+    if let Some(kind) = instance.adapter.klein() {
+        let pins = instance.klein_pins(kind);
+        if expected.klein_pins.as_ref() != Some(&pins.identity()) {
+            return Err(mismatch("Klein installation or snapshot pins differ"));
+        }
+        return Ok(());
     }
     let pins = pins(instance).map_err(|error| mismatch(&error.detail))?;
     if pins.executable != expected.executable_sha256 || pins.scenario != expected.scenario_sha256 {
@@ -511,6 +583,7 @@ fn execute(
             suite.sample_interval_ms,
         )?;
         let engine = instance.adapter == AdapterKind::ResutEngine;
+        let klein = instance.adapter.klein().is_some();
         if engine {
             provider.prepare_engine(identity);
         }
@@ -543,12 +616,12 @@ fn execute(
                     continue;
                 }
 
-                let trial_scratch = if engine {
+                let mut trial_scratch = if engine || klein {
                     tempfile::tempdir_in(scratch.path())?
                 } else {
                     store.scratch()?
                 };
-                let requested = suite.workload.request(slot);
+                let requested = instance.request(&suite.workload, slot);
                 provider.configure_trial(trial_scratch.path(), requested.clone(), slot.kind);
                 let started = now()?;
                 // Persist admission before sending any trial request. A killed
@@ -590,7 +663,7 @@ fn execute(
                 }
                 let mismatches = effective
                     .as_ref()
-                    .map(|effective| differences(&requested, effective, engine))
+                    .map(|effective| differences(&requested, effective, engine, klein))
                     .unwrap_or_default();
                 let mut failure = result.err().or_else(|| {
                     (!mismatches.is_empty()).then(|| {
@@ -604,6 +677,9 @@ fn execute(
                 if failure.is_some()
                     && let Err(fault) = provider.cleanup()
                 {
+                    if klein {
+                        trial_scratch.disable_cleanup(true);
+                    }
                     failure = Some(trial_failure(None, fault.status, fault.detail));
                 }
                 let stderr = provider.take_stderr();
@@ -660,13 +736,25 @@ fn execute(
             }
             Ok(phases(
                 &mut provider,
-                &[Phase::Unload, Phase::Stop, Phase::VerifyTermination],
+                if klein {
+                    &[Phase::Unload, Phase::Stop]
+                } else {
+                    &[Phase::Unload, Phase::Stop, Phase::VerifyTermination]
+                },
                 &deadlines,
                 cancelled,
             )
             .err())
         })();
 
+        let klein_attestation = if klein && provider.cleanup().is_ok() {
+            phase(&mut provider, Phase::VerifyTermination, &deadlines, &|| {
+                false
+            })
+            .err()
+        } else {
+            None
+        };
         let cleanup = provider.cleanup();
         if cleanup.is_ok() {
             store.clear_provider()?;
@@ -697,9 +785,14 @@ fn execute(
         if let Err(error) = check_pins(instance, identity) {
             return invalidate(store, run, &mut attempt, error, &stderr);
         }
+        if let Some(failure) = &klein_attestation
+            && failure.status == Status::IncompatibleVersion
+        {
+            return invalidate(store, run, &mut attempt, provider_error(failure), &stderr);
+        }
         let failure = match (cleanup, result) {
             (Err(fault), _) => Some(trial_failure(None, fault.status, fault.detail)),
-            (Ok(()), Ok(failure)) => failure,
+            (Ok(()), Ok(failure)) => klein_attestation.or(failure),
             (Ok(()), Err(error)) => {
                 store.save_attempt(run, &attempt)?;
                 return Err(error);
@@ -823,13 +916,16 @@ fn differences(
     requested: &BTreeMap<String, Value>,
     effective: &BTreeMap<String, Value>,
     engine: bool,
+    klein: bool,
 ) -> Vec<SettingMismatch> {
     requested
         .keys()
         .chain(effective.keys())
         .collect::<BTreeSet<_>>()
         .into_iter()
-        .filter(|key| !engine || !matches!(key.as_str(), "prompt" | "reported"))
+        .filter(|key| {
+            !(engine && key.as_str() == "prompt" || (engine || klein) && key.as_str() == "reported")
+        })
         .filter_map(|key| {
             let (requested, effective) = (requested.get(key), effective.get(key));
             (requested != effective).then(|| SettingMismatch {
@@ -933,3 +1029,7 @@ fn summary(id: &str, status: RunStatus, failure: Option<&TrialFailure>) -> RunSu
 #[cfg(test)]
 #[path = "host_tests.rs"]
 mod host_tests;
+
+#[cfg(test)]
+#[path = "klein_tests.rs"]
+mod klein_tests;
