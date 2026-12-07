@@ -666,30 +666,39 @@ infeasible records the evidence and stops instead of substituting another.
 - **Status:** review (round 1 changes ready for re-review)
 - **Role:** Codex implementation session (sandboxed, pure tier) · **Branch:**
   `m/M6-mflux-diffusers`
-- **Candidate:** `4c2b6276da30a934db55cc3dbb85bedc0c9671cf`
+- **Candidate:** `aeb60bd1d5f1d9443dda856e0a0a47a6beab7952`
 - **Round 1 review:** Claude requested changes on `c4a48dc` after passing
   the pure tier. B1: the presence-based screen would reject an idle aerial
   wallpaper helper. N1: replace the unverified constraint suggestion with
   the verified `uv pip sync` commands. The reviewer recreated both G2 venvs
   with user approval and confirmed their live freezes, interpreter and
   launcher hashes, and the historical G2 summary values.
+- **Round 1 addendum A1:** On 2026-12-07 the decision owner selected
+  temporary display and system idle-sleep assertions. The real Klein suites
+  enable `keep_awake`. The worker acquires both IOKit assertions before
+  provider discovery and releases them when the run ends. Baseline and
+  block-boundary records include the system display and both worker
+  observations. An absent or unreadable baseline assertion is a recorded
+  `host_refused` before provider discovery.
 - **Checks (pure tier, sandboxed arm64 macOS 27.2.1, Rust 1.99.1):**
   `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
-  and `cargo test --locked --workspace` passed (59 tests). The full locked
+  and `cargo test --locked --workspace` passed (63 tests). The full locked
   dependency tree has no Engine crate. Neither `resut` nor `resutd` was on
   PATH. The CLI validated all three Klein suites. Stand-ins verified that
   a matching idle process passes, a busy process refuses with its CPU
   percentage stored, and the presence screen still refuses on presence.
   Tests cover activity policy validation, owned-process exclusion, and
-  unreadable CPU observations. The original candidate also passed
+  unreadable CPU observations. Injected power tests cover acquisition,
+  recorded states, a boundary violation, and release after success,
+  baseline refusal and partial acquisition. The original candidate also passed
   entry-point syntax compilation and a CLI missing-venv refusal. The full
   suite still exercises ABBA and Latin-square schedules, verified PNGs,
   memory metrics, pin refusals and AT-11.
 - **Pending reference tier:** The reviewer has recreated the G2 environments.
   Obtain the user's direct confirmation in the reviewer session before
   reading the Hub snapshot or running either Klein suite on the reference
-  Mac. Real-provider behavior, host recovery and observed deltas from G2
-  remain pending. [Reviewer command sequence](README.md#run-the-real-klein-tier)
+  Mac. Real IOKit assertion behavior, provider timings, host recovery and
+  observed deltas from G2 remain pending. [Reviewer command sequence](README.md#run-the-real-klein-tier)
 - **Known limits:** MFLUX's qualified CLI exports neither resolved timesteps
   nor RNG identity. Diffusers reports timesteps and uses a CPU Torch generator
   for initial sampling. The comparison establishes practical performance
@@ -874,8 +883,9 @@ the decision.
 
 ### Next action
 
-Claude re-reviews M6 candidate `4c2b627` for the CPU activity screen and
-environment recreation instructions. The G2 environments have been recreated
-by the reviewer. Obtain the user's direct confirmation in the reviewer
-session before reading the Hub cache or running the reference tier.
-The review records the reference results and any findings before merge.
+Claude re-reviews M6 candidate `aeb60bd` for the CPU activity screen,
+environment instructions and temporary IOKit assertions. The G2
+environments have been recreated by the reviewer. Obtain the user's direct
+confirmation in the reviewer session before reading the Hub cache or running
+the reference tier. The review records reference results and any findings
+before merge.
