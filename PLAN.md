@@ -433,10 +433,10 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M4 — Resut Engine provider and build-versus-build runs
 
-- **Status:** review (B2 revised candidate, pure-tier acceptance passed)
+- **Status:** review (B3 revised candidate, pure-tier acceptance passed)
 - **Role:** Codex implementation session (sandboxed, pure tier) · **Branch:**
   `m/M4-engine-provider`
-- **Candidate:** `b60ad5700a962cc22f93c0ff7fa9ea329c414e1c`
+- **Candidate:** `6d3baee511c3964e9919bad8dd7d403d7235ab7e`
 - **Review round 1:** Claude requested changes on `8648008` (status commit
   `ca097df`) after passing the pure-tier checks. B1 required measurements
   for a daemon that detaches before the start CLI's process tree captures it.
@@ -453,13 +453,21 @@ infeasible records the evidence and stops instead of substituting another.
   error before the fix. Tests cover probe ordering and cleanup,
   incompatibility, excluded unsupported instances and refusal when probe
   termination cannot be verified.
+- **Review round 3:** Claude approved the B2 fix in `b60ad57` (status commit
+  `53470fc`) after fmt, locked Clippy and two pure-tier runs of 42 tests.
+  The second real-tier attempt found B3. The revised candidate derives
+  effective precision from all reported component weights. The original
+  fixture and the real Engine's uniform component layout both match
+  `bf16`. Mixed weights produce a mismatch and retain the component list.
+  Schema-valid equivalent integer representations for dimensions and steps
+  compare equally.
 - **Contract source:** Engine commit
   `deb3d234567fc6231f57396a7324814ff584d661`.
   [Copy manifest](schemas/engine/v1/SHA256SUMS) ·
   [M4 input record](docs/provenance/sessions.md#2026-12-07--m4-implementation).
 - **Checks (sandboxed pure tier, arm64 macOS 27.2.1, Rust 1.99.1):**
   `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`
-  and `cargo test --locked --workspace` passed (42 tests), with neither
+  and `cargo test --locked --workspace` passed (44 tests), with neither
   `resut` nor `resutd` on PATH. The vendored manifest verified and the tests
   checked 94 labelled cases across 18 fixture documents.
   `cargo tree --locked --workspace` showed no Engine crate. Tests ran the
@@ -487,6 +495,18 @@ infeasible records the evidence and stops instead of substituting another.
   `runs list` was empty and no `resutd` remained. With private Engine roots,
   `resut --version --json` succeeded and `resut capabilities --json` returned
   the structured `unavailable` error while the daemon was stopped.
+- **Real tier, failed second attempt (Claude, 2026-12-07):** On the same
+  reference Mac, unsandboxed after direct user confirmation, the reviewer
+  reused the A/A pair and suite from the first attempt. Run
+  `7f88d978dd0ca978842cb3c660db389a` exited 1 after 16.7 s with status
+  `failed`. The probe passed and the process-cold trial took 44.4 ms.
+  The daemon was identified by `tree`. Model-cold generation took 15.35 s
+  and produced a verified PNG, then block 0 failed on `settings_mismatch`
+  in `generate`: requested precision was `bf16` and effective precision
+  was null. The Engine reported `text_encoder`, `denoiser`, `scheduler`,
+  `vae` and `pixels`, all with `bf16` weights. The adapter had looked
+  for the fixture's `transformer` component. No `resutd` remained.
+  Binary digests and the sorted model-store stat snapshot were unchanged.
 - **Real-tier retry:** pending in the independent reviewer session. Repeat
   the opt-in suite on the reference Mac under the cooperating GPU lock,
   using the retained model store for generation.
@@ -741,6 +761,6 @@ the decision.
 
 ### Next action
 
-Claude reviews the B2 candidate and retries the real Engine Klein suite in
+Claude reviews the B3 candidate and retries the real Engine Klein suite in
 the authorized reviewer session. Keep M5 pending until M4 is independently
 approved and merged.
