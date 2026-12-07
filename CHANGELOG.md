@@ -2,6 +2,8 @@
 
 ## Unreleased
 
-No user-visible changes yet. The G2 feasibility findings formerly listed here
-are gate results, not features; they live in
-[G2 provider validation](docs/validation/G2-providers.md).
+- Add the macOS Rust workspace and `resut-bench engines discover --json` and
+  `resut-bench probe --provider mock`.
+- Exercise per-invocation and resident provider lifecycles with an external
+  development mock, per-phase deadlines, structured failures, and verified
+  cleanup after failure or runner interruption.
