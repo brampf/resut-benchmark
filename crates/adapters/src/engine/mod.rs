@@ -441,8 +441,10 @@ impl EngineProvider {
                 "artifact inspect differs from the terminal result",
             ));
         }
-        if artifact["image"]["width"] != outcome["effective_settings"]["width"]
-            || artifact["image"]["height"] != outcome["effective_settings"]["height"]
+        let reported = &outcome["effective_settings"];
+        if ["width", "height"]
+            .into_iter()
+            .any(|axis| artifact["image"][axis].as_f64() != reported[axis].as_f64())
         {
             return Err(malformed(
                 "artifact dimensions differ from effective settings",
@@ -468,7 +470,7 @@ impl EngineProvider {
             })
             .cloned()
             .collect();
-        let effective = effective_settings(&outcome["effective_settings"]);
+        let effective = effective_settings(reported);
         Ok(PhaseData::TrialSettings {
             bytes: count,
             effective,
@@ -719,8 +721,14 @@ fn generation_request(settings: &Settings) -> Result<Value, Fault> {
 
 fn effective_settings(report: &Value) -> Settings {
     let mut effective = Settings::new();
-    for field in ["model", "width", "height", "profile", "scheduler", "steps"] {
+    for field in ["model", "profile", "scheduler"] {
         effective.insert(field.into(), report[field].clone());
+    }
+    // The schema bounds these mathematical integers to the exact f64 range,
+    // including equivalent JSON representations such as 512.0.
+    for field in ["width", "height", "steps"] {
+        let value = report[field].as_f64().expect("validated positive integer") as u64;
+        effective.insert(field.into(), json!(value));
     }
     effective.insert("model_revision".into(), report["revision"].clone());
     let seed = report["seed"]
@@ -729,12 +737,18 @@ fn effective_settings(report: &Value) -> Settings {
     effective.insert("seed".into(), json!(seed));
     let guidance = report["guidance"].as_f64();
     effective.insert("guidance".into(), json!(guidance));
-    if let Some(transformer) = array(&report["precision"])
-        .iter()
-        .find(|entry| entry["component"] == "transformer")
-    {
-        effective.insert("precision".into(), transformer["weights"].clone());
-    }
+    let precision = &report["precision"];
+    let weights = match array(precision) {
+        [first, rest @ ..]
+            if rest
+                .iter()
+                .all(|entry| entry["weights"] == first["weights"]) =>
+        {
+            &first["weights"]
+        }
+        _ => precision,
+    };
+    effective.insert("precision".into(), weights.clone());
     effective.insert("reported".into(), report.clone());
     effective
 }

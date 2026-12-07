@@ -56,8 +56,12 @@ lists the exact permitted inputs.
   before the first generate and resident before each warm generate.
   `generate --request FILE --json` blocks until a terminal result. The
   model-cold trial includes first model load. The runner records the job
-  ID and the full reported effective settings. Prompt is retained as immutable
-  requested input because the result does not echo it.
+  ID and the full reported effective settings. Effective precision uses
+  the shared `weights` value when every reported component agrees. Mixed
+  or empty lists are retained as the effective value and produce a mismatch
+  against a requested precision label. Dimensions and steps compare as
+  mathematical integers. Prompt is retained as immutable requested input
+  because the result does not echo it.
 - Successful trials match the result descriptor against
   `artifact inspect ID --json`. The runner reads the managed PNG below
   the private object's directory, verifies its byte count, SHA-256 and

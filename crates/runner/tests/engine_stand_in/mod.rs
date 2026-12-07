@@ -86,7 +86,7 @@ fn artifact() -> Value {
     })
 }
 
-fn result(request: Value, daemon: &Path) -> Value {
+fn result(request: Value, daemon: &Path, scenario: &str) -> Value {
     let mut document = example("generation-result", "succeeded");
     document["engine"] = build(daemon);
     let outcome = &mut document["outcome"];
@@ -97,6 +97,26 @@ fn result(request: Value, daemon: &Path) -> Value {
     }
     for field in ["steps", "guidance", "scheduler"] {
         settings[field] = request["parameters"][field].clone();
+    }
+    let component = |name: &str, weights: &str| json!({"component": name, "weights": weights, "arithmetic": "bf16", "accumulator": "f32"});
+    match scenario {
+        "engine_precision" => {
+            settings["precision"] = json!(
+                ["text_encoder", "denoiser", "scheduler", "vae", "pixels"]
+                    .map(|name| component(name, "bf16"))
+            );
+        }
+        "mixed_precision" => {
+            settings["precision"] =
+                json!([component("transformer", "bf16"), component("vae", "f16")]);
+        }
+        "numeric_settings" => {
+            for field in ["width", "height", "steps"] {
+                settings[field] = json!(settings[field].as_f64().unwrap());
+            }
+            settings["guidance"] = json!(1);
+        }
+        _ => {}
     }
     let measurement = |metric: &str, observation| {
         json!({
@@ -312,7 +332,7 @@ fn fixture_cli() {
                 },
             )
             .unwrap();
-            result(request, &daemon)
+            result(request, &daemon, &scenario)
         }
         "artifact" if subcommand == "inspect" => {
             assert_eq!(operand, "image-fixture");

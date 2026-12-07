@@ -44,6 +44,11 @@
   requiring a live daemon reproduced the reported stopped-daemon error
   against the earlier adapter. Probe lifecycle and refusal were then
   verified with stand-ins. The real-tier evidence came from the reviewer.
+- The same implementation session used Claude's B3 finding and the vendored
+  generation-result schema to check the effective-settings mapping.
+  Stand-ins reproduced both rejection of uniform weights under the reported
+  component names and acceptance of a mixed list with a matching first component.
+  No additional Engine files were read.
 
 ## 2026-12-07 — M3 implementation
 

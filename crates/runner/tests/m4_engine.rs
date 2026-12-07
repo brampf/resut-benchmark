@@ -518,6 +518,66 @@ fn refusal_codes_are_structured_without_retry_and_tampering_is_rejected() {
 }
 
 #[test]
+fn uniform_weight_precision_and_mathematical_integers_match_the_request() {
+    let case = Case::new("engine_precision", "numeric_settings", false);
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+    let run = case.show(run_id(&summary));
+    let generated: Vec<_> = run["trials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|trial| trial["output"].is_object())
+        .collect();
+    assert_eq!(generated.len(), 8);
+    for trial in generated {
+        let effective = &trial["effective_settings"];
+        assert_eq!(effective["precision"], "bf16");
+        assert_eq!(effective["width"], 512);
+        assert_eq!(effective["height"], 512);
+        assert_eq!(effective["steps"], 4);
+        assert_eq!(effective["guidance"], 1.0);
+        assert_eq!(trial["setting_mismatches"].as_array().unwrap().len(), 0);
+        if trial["instance_id"] == "baseline" {
+            let components = effective["reported"]["precision"].as_array().unwrap();
+            let ids: Vec<_> = components
+                .iter()
+                .map(|component| component["component"].as_str().unwrap())
+                .collect();
+            assert_eq!(
+                ids,
+                ["text_encoder", "denoiser", "scheduler", "vae", "pixels"]
+            );
+        } else {
+            assert!(effective["reported"]["width"].is_f64());
+            assert!(effective["reported"]["height"].is_f64());
+            assert!(effective["reported"]["steps"].is_f64());
+            assert!(effective["reported"]["guidance"].is_u64());
+        }
+    }
+}
+
+#[test]
+fn mixed_weight_precision_preserves_the_reported_mismatch() {
+    let case = Case::new("mixed_precision", "ok", false);
+    let (output, summary) = case.run();
+    assert_eq!(output.status.code(), Some(1), "{summary}");
+    assert_eq!(summary["failure"]["status"], "settings_mismatch");
+    let run = case.show(run_id(&summary));
+    let trial = &run["trials"][1];
+    let precision = &trial["effective_settings"]["reported"]["precision"];
+    assert_eq!(precision[0]["weights"], "bf16");
+    assert_eq!(precision[1]["weights"], "f16");
+    assert_eq!(trial["effective_settings"]["precision"], *precision);
+    assert_eq!(
+        trial["setting_mismatches"],
+        serde_json::json!([
+            {"key": "precision", "requested": "bf16", "effective": precision}
+        ])
+    );
+}
+
+#[test]
 fn warm_generation_requires_verified_residency() {
     let case = Case::new("lost_residency", "ok", false);
     let (output, summary) = case.run();
