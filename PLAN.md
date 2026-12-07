@@ -433,7 +433,7 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M4 — Resut Engine provider and build-versus-build runs
 
-- **Status:** todo (U3 and U5 decided)
+- **Status:** in progress (go-ahead from the user on 2026-12-07; U3 and U5 decided)
 - **Role:** Codex implementation session (unsandboxed on the reference Mac for
   the real tier) · **Branch:** `m/M4-engine-provider`
 - **Outcome:** the Engine runs as an optional resident provider through its
@@ -686,6 +686,9 @@ the decision.
 
 ### Next action
 
-M3 is done. M4 (Resut Engine provider and build-versus-build runs) waits for
-the decision owner's go-ahead. Carry M1 follow-up 2 and M2 N1 (escaped or
-orphaned providers, including `resutd`) into M4.
+M4 is in progress in a fresh sandboxed Codex implementation session on
+`m/M4-engine-provider`, using stand-in executables for the pure tier and
+carrying M1 follow-up 2 and M2 N1 (escaped or orphaned providers, including
+`resutd`). The real two-build Klein run on the reference Mac (unsandboxed, GPU,
+reading `resut-engine/build/g6a-model-store` only) runs only after the user
+confirms it directly in the reviewer session.
