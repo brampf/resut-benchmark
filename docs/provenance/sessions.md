@@ -1,5 +1,23 @@
 # Session provenance
 
+## 2026-12-07 — M1 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed, CPU-only, on
+  branch `m/M1-workspace-mock` from `b34e74b`.
+- Project inputs read: `AGENTS.md`, `PLAN.md`, `README.md`, `CHANGELOG.md`,
+  `.gitignore`, requirements revision 1.0, and this session log.
+- Workflow inputs read: `brampf-develop-project`, `brampf-develop-rust`,
+  `brampf-toolchain-cargo`, project repository-setup guidance, and Cargo command
+  guidance. Platform inputs were the installed macOS SDK declarations in
+  `libproc.h`, `sys/proc_info.h`, and `sys/event.h`, plus a local owned-process
+  probe of the public libproc and signal interfaces. Cargo resolved and built
+  the locked dependencies.
+- No research handoff or fixture consumed, so there are no handoff hashes.
+  The mock protocol and implementation were authored in this session.
+- No research workspace, Engine checkout, sibling worktree, provider source,
+  or third-party source was read. No external provider was run, queried, or
+  installed. No accidental exposure observed.
+
 ## 2026-12-05 — G2 implementation
 
 - Role: Codex implementer/tester. G2 black-box feasibility on the reference Mac.

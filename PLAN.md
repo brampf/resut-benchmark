@@ -28,8 +28,7 @@ Planned 2026-12-07 by Claude from the requirements, the G2 report and review, an
 the Resut Engine's public interface at `c5b8643`. Revised the same day for the
 user's priority: the Benchmark should measure the effect of Engine speed and
 memory optimizations between builds and compare progress with other providers.
-Nothing below is implemented yet. The decision owner decided U1–U6 as recommended
-on 2026-12-07 and approved M1.
+The decision owner decided U1–U6 as recommended on 2026-12-07 and approved M1.
 
 **Primary goal: Engine build-versus-build comparison.** One run can measure
 several Engine builds side by side. Separate runs can be compared across builds.
@@ -235,9 +234,41 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M1 — Workspace, provider lifecycle and mock provider
 
-- **Status:** in-progress (approved 2026-12-07, U1)
+- **Status:** done (Claude review 2026-12-07: approve, no blocking findings; merged to `main`)
 - **Role:** Codex implementation session (sandboxed; no GPU) · **Branch:**
   `m/M1-workspace-mock`
+- **Candidate:** `868fa582dc548016296a5d6544306b31c0e949a0`
+- **Checks (pure tier, sandboxed arm64 macOS 27.2.1, Rust 1.99.1):**
+  `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
+  and `cargo test --locked --workspace` passed with no `resut` or `resutd` on
+  `PATH`. Five integration tests passed, including 19 applicable phase
+  deadlines. The subprocess fixture runs under the interruption test.
+  `cargo tree --locked --workspace --edges normal,build,dev` showed no Engine
+  crate. The built CLI passed discovery and probes in both modes. Actual CLI
+  SIGINT and SIGTERM during generate returned 130 and 143 with the three owned
+  PIDs gone in each case.
+- **Known limits:** macOS process backend and external mock only. Verification
+  covers the observed owned tree and process group. A process that detaches and
+  reparents between observations can escape a snapshot. Real providers, GPU,
+  and other platforms were not tested.
+- **Review:** candidate `868fa58` (+ status commit `b33074a`). The reviewer read
+  the full diff and ran `cargo fmt --check`, locked Clippy, and
+  `cargo test --locked --workspace` three times (5 passed, 1 subprocess fixture,
+  about 7 s each, no flakes). `cargo tree` had no Engine crate, and the CLI
+  checks covered discovery, probes in both modes and usage exit code 2. No test
+  temporary directories were left behind. Acceptance met: every phase in both
+  modes, a hang per applicable phase at its deadline, distinct fault statuses,
+  stderr not affecting outcomes, no orphan after a hang or runner interruption,
+  and the unrelated same-name process survived. Follow-ups (not blocking):
+  1. `probe` creates its scratch directory beside the executable. M2 moves
+     scratch under the run store or a private temporary root (decision 5) so an
+     installed, read-only binary still works.
+  2. An escaped descendant (setsid or a daemon) is reported compromised, but no
+     test covers it. M4 must test this path. `resut start` launches `resutd`,
+     which is stopped only through `resut stop` (decision 4).
+  3. A phase that succeeds after its deadline has passed is reported as
+     `deadline_exceeded`. This is conservative and acceptable. Keep it
+     documented when M3 adds timing.
 - **Outcome:** a building Cargo workspace whose `resut-bench` binary drives the
   mock provider through every lifecycle phase as a real external process, with
   owned-process cleanup proven by tests.
@@ -583,5 +614,6 @@ the decision.
 
 ### Next action
 
-A fresh Codex implementation session runs M1 on `m/M1-workspace-mock`. Claude then
-reviews the candidate. M2 starts only after the decision owner's go-ahead.
+M1 is done. M2 (suites, run store, schedule and resume) waits for the decision
+owner's go-ahead. It then runs in a fresh, sandboxed Codex implementation
+session.
