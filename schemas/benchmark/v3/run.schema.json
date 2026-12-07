@@ -171,6 +171,16 @@
           "format": "uint",
           "minimum": 0
         },
+        "daemon_identification": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DaemonIdentification"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "excluded_from_statistics": {
           "type": "boolean"
         },
@@ -287,6 +297,13 @@
       "required": [
         "pid",
         "name"
+      ]
+    },
+    "DaemonIdentification": {
+      "type": "string",
+      "enum": [
+        "tree",
+        "census"
       ]
     },
     "EngineMeasurement": {

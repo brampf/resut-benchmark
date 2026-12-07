@@ -132,6 +132,25 @@ fn wait_until(mut condition: impl FnMut() -> bool) {
     }
 }
 
+pub(super) fn daemon_present(runtime: &Path) -> bool {
+    runtime.join("pid").exists() || runtime.join("pid-2").exists()
+}
+
+fn daemon_command(daemon: &Path) -> Command {
+    let mut command = Command::new(daemon);
+    command
+        .args([
+            "--ignored",
+            "--exact",
+            "engine_stand_in::fixture_daemon",
+            "--nocapture",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    command
+}
+
 #[test]
 #[ignore = "stand-in CLI, invoked by the paired Engine tests"]
 fn fixture_cli() {
@@ -198,17 +217,16 @@ fn fixture_cli() {
                 .unwrap();
             writeln!(starts, "{index}").unwrap();
             fs::create_dir(data.join("objects")).unwrap();
-            let mut command = Command::new(&daemon);
-            command
-                .args([
-                    "--ignored",
-                    "--exact",
-                    "engine_stand_in::fixture_daemon",
-                    "--nocapture",
-                ])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
+            if matches!(scenario.as_str(), "detached" | "detached_pair") {
+                let count = if scenario == "detached" { "1" } else { "2" };
+                fs::write(runtime.join("launch-detached"), count).unwrap();
+                wait_until(|| {
+                    runtime.join("pid").exists() && (count == "1" || runtime.join("pid-2").exists())
+                });
+                output(daemon_status("ready", &daemon));
+                return;
+            }
+            let mut command = daemon_command(&daemon);
             if ["escaped", "orphan"].contains(&scenario.as_str()) {
                 // SAFETY: setsid has no allocation or other non-async-safe operations.
                 unsafe {
@@ -283,7 +301,7 @@ fn fixture_cli() {
         "stop" => {
             if scenario != "escaped" {
                 fs::write(runtime.join("stop"), b"stop").unwrap();
-                wait_until(|| !runtime.join("pid").exists());
+                wait_until(|| !daemon_present(&runtime));
             }
             if scenario == "mutate" {
                 fs::OpenOptions::new()
@@ -305,7 +323,33 @@ fn fixture_cli() {
 fn fixture_daemon() {
     let runtime = required_path("RESUT_RUNTIME_ROOT");
     assert!(runtime.starts_with(required_path("FIXTURE_ROOT")));
-    fs::write(runtime.join("pid"), process::id().to_string()).unwrap();
+    let mut pid_file = runtime.join("pid");
+    if let Ok(slot) = env::var("FIXTURE_DETACHED_SLOT") {
+        // SAFETY: getppid is a read-only query on this fixture process.
+        wait_until(|| unsafe { libc::getppid() } == 1);
+        if slot == "2" {
+            pid_file = runtime.join("pid-2");
+        }
+    }
+    fs::write(&pid_file, process::id().to_string()).unwrap();
     wait_until(|| runtime.join("stop").exists());
-    fs::remove_file(runtime.join("pid")).unwrap();
+    fs::remove_file(pid_file).unwrap();
+}
+
+#[test]
+#[ignore = "fixture parent that exits so its daemon children reparent before CLI readiness"]
+fn fixture_detached_launcher() {
+    let daemon = required_path("FIXTURE_DAEMON_PATH");
+    let count = env::var("FIXTURE_DETACHED_COUNT")
+        .unwrap()
+        .parse::<u32>()
+        .unwrap();
+    for slot in 1..=count {
+        let mut child = daemon_command(&daemon)
+            .env("FIXTURE_DETACHED_SLOT", slot.to_string())
+            .spawn()
+            .unwrap();
+        assert!(child.try_wait().unwrap().is_none());
+    }
+    process::exit(0);
 }

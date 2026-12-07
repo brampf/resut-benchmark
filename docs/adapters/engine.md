@@ -69,16 +69,23 @@ lists the exact permitted inputs.
 
 ## Measurements and interruption
 
-For generation, the host monotonic interval starts at CLI spawn and ends at
-artifact verification. Residency checks precede this interval. The CLI
+For generation, the host monotonic interval starts at the generate CLI
+spawn and ends after the separate `artifact inspect` CLI invocation and
+local PNG verification. Residency checks precede this interval. The generate CLI
 lifetime RSS and footprint are recorded as `cli_memory`. The daemon's
 `memory` field uses M3's sampled peaks, including the sample count and target
 interval. The block records any available daemon lifetime footprint.
 Process-cold `memory` covers the start CLI. macOS wait4 lifetime RSS is
-unavailable for a daemon outside the Benchmark's direct children. A daemon
-that starts and reparents before the runner observes its ancestry can leave
-sampled counters unavailable. The pinned-executable census is a termination
-check and does not establish ownership for signalling or sampling.
+unavailable for a daemon outside the Benchmark's direct children.
+
+The block records `daemon_identification` as `tree` when the start CLI's
+observed process tree contains the pinned daemon. If the tree missed it,
+the runner uses `census` when exactly one PID and start-time identity at
+the pinned executable path is new since the pre-start census. That
+identity is used only for read-only sampling and lifetime footprint
+collection. A census with zero or multiple new identities leaves both
+daemon measurements unavailable with the count as the reason. Termination
+still uses `resut stop`, owned-tree verification and a final census.
 
 The `engine` measurement list retains allocator observations, including
 `mlx_peak_bytes`, `mlx_model_load_peak_bytes`, end-of-job active and cached

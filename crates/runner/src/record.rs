@@ -5,7 +5,7 @@ use crate::{
 };
 
 pub(crate) const RUN_REVISION: u32 = 3;
-use resut_bench_adapters::{Mode, Phase, Status};
+use resut_bench_adapters::{DaemonIdentification, Mode, Phase, Status};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -181,6 +181,8 @@ pub struct BlockResult {
     pub(crate) host_before: Vec<HostCheck>,
     pub(crate) host_after: Vec<HostCheck>,
     pub(crate) lifetime_memory: Option<ProcessMemory>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) daemon_identification: Option<DaemonIdentification>,
     pub(crate) failure: Option<TrialFailure>,
     pub(crate) stderr: Option<Artifact>,
 }

@@ -176,4 +176,4 @@ pub trait Provider {
 
     fn take_stderr(&mut self) -> Vec<u8>;
 }
-pub use engine::{EngineProvider, MAX_ENGINE_PNG_BYTES};
+pub use engine::{DaemonIdentification, EngineProvider, MAX_ENGINE_PNG_BYTES};

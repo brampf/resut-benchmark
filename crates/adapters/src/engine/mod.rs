@@ -8,13 +8,15 @@ use crate::{
 use contract::{
     BUILD, CAPABILITIES, DAEMON, ERROR, IPC, REQUEST, RESULT, document, malformed, validate,
 };
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     ffi::{CStr, CString},
     fs::{self, OpenOptions},
-    io::Read,
+    io::{self, Read},
     os::{
         fd::{AsRawFd, FromRawFd},
         unix::fs::{DirBuilderExt, OpenOptionsExt},
@@ -27,6 +29,13 @@ use std::{
 pub const MAX_ENGINE_PNG_BYTES: u64 = 20 * 1024 * 1024;
 type Settings = BTreeMap<String, Value>;
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DaemonIdentification {
+    Tree,
+    Census,
+}
+
 pub struct EngineProvider {
     executable: PathBuf,
     daemon_path: PathBuf,
@@ -36,7 +45,7 @@ pub struct EngineProvider {
     daemon_sha256: String,
     start_attempted: bool,
     starting: Option<Process>,
-    daemon: Option<OwnedProcess>,
+    daemon_observation: Result<(OwnedProcess, DaemonIdentification), String>,
     existing_daemons: Vec<OwnedProcess>,
     build: Option<Value>,
     workload: Option<Settings>,
@@ -74,7 +83,7 @@ impl EngineProvider {
             daemon_sha256,
             start_attempted: false,
             starting: None,
-            daemon: None,
+            daemon_observation: Err("Engine daemon was not identified".into()),
             existing_daemons: Vec::new(),
             build: None,
             workload: None,
@@ -130,6 +139,13 @@ impl EngineProvider {
         self.lifetime.take()
     }
 
+    pub fn daemon_identification(&self) -> Option<DaemonIdentification> {
+        self.daemon_observation
+            .as_ref()
+            .ok()
+            .map(|(_, method)| *method)
+    }
+
     pub fn unverified_owned(&self) -> Vec<OwnedProcess> {
         self.starting
             .iter()
@@ -166,7 +182,12 @@ impl EngineProvider {
     ) -> Result<(ExitStatus, Value), Fault> {
         context.check()?;
         let mut process = self.spawn(args, measure)?;
-        let reply = process.command_output(context, self.daemon.zip(sampler));
+        let daemon = self
+            .daemon_observation
+            .as_ref()
+            .ok()
+            .map(|(process, _)| *process);
+        let reply = process.command_output(context, daemon.zip(sampler));
         if measure {
             self.cli_finished_at = Some(Instant::now());
         }
@@ -231,14 +252,37 @@ impl EngineProvider {
                 MemoryCounters::unavailable("start CLI resource usage was not obtained")
             })),
         });
-        self.daemon = self
+        reply?;
+        let tree_daemon = self
             .starting
             .as_mut()
             .expect("start command")
             .observe_owned()?
             .into_iter()
             .find(|process| process.executable_is(&self.daemon_path));
-        reply
+        self.daemon_observation = if let Some(process) = tree_daemon {
+            Ok((process, DaemonIdentification::Tree))
+        } else {
+            // A census match is for observation only. The start CLI's tree
+            // remains the only source of identities eligible for signals.
+            match self.new_daemon_processes() {
+                Ok(processes) => match processes.as_slice() {
+                    [process] => Ok((*process, DaemonIdentification::Census)),
+                    _ => Err(format!(
+                        "Engine daemon census found {} new identities for the pinned executable; expected exactly one",
+                        processes.len()
+                    )),
+                },
+                Err(error) => Err(format!("Engine daemon census failed: {error}")),
+            }
+        };
+        Ok(())
+    }
+
+    fn new_daemon_processes(&self) -> io::Result<Vec<OwnedProcess>> {
+        let mut processes = executable_processes(&self.daemon_path)?;
+        processes.retain(|process| !self.existing_daemons.contains(process));
+        Ok(processes)
     }
 
     fn check_epoch(&self, identity: &Value) -> Result<(), Fault> {
@@ -339,9 +383,13 @@ impl EngineProvider {
         } else {
             exchange_finished
         };
+        let mut samples = sampler.finish();
+        if let Err(reason) = &self.daemon_observation {
+            samples.peaks = MemoryCounters::unavailable(reason);
+        }
         self.generation = Some(GenerationMeasurements {
             wall_time: end - started,
-            memory: TrialMemory::Sampled(sampler.finish()),
+            memory: TrialMemory::Sampled(samples),
         });
         result
     }
@@ -430,7 +478,12 @@ impl EngineProvider {
         if !self.start_attempted {
             return Ok(());
         }
-        self.lifetime = self.daemon.and_then(|daemon| daemon.lifetime_memory().ok());
+        self.lifetime = Some(match &self.daemon_observation {
+            Ok((process, _)) => process
+                .lifetime_memory()
+                .unwrap_or_else(|error| MemoryCounters::unavailable(&error.to_string())),
+            Err(reason) => MemoryCounters::unavailable(reason),
+        });
         let reply = self.response(&["stop"], &DAEMON, context);
         let stopped = reply.and_then(|value| {
             if value["state"] == "stopped" {
@@ -445,12 +498,7 @@ impl EngineProvider {
             self.retain_stderr(process);
             result
         });
-        let remaining = executable_processes(&self.daemon_path).map(|processes| {
-            processes
-                .into_iter()
-                .filter(|candidate| !self.existing_daemons.contains(candidate))
-                .collect::<Vec<_>>()
-        });
+        let remaining = self.new_daemon_processes();
         if terminated.is_err()
             || !matches!(&remaining, Ok(pids) if pids.is_empty())
             || stopped.is_err()
@@ -464,7 +512,6 @@ impl EngineProvider {
             ));
         }
         self.start_attempted = false;
-        self.daemon = None;
         Ok(())
     }
 }

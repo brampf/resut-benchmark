@@ -6,8 +6,8 @@ use crate::{
     suite::{AdapterKind, Instance, TrialKind},
 };
 use resut_bench_adapters::{
-    EngineProvider, Fault, MemoryCounters, MockProvider, Mode, Outcome, OwnedProcess, Phase,
-    PhaseContext, Provider,
+    DaemonIdentification, EngineProvider, Fault, MemoryCounters, MockProvider, Mode, Outcome,
+    OwnedProcess, Phase, PhaseContext, Provider,
 };
 use serde_json::Value;
 use std::{collections::BTreeMap, path::Path, time::Duration};
@@ -151,6 +151,13 @@ impl RunProvider {
         match self {
             Self::Mock(provider) => provider.take_block_high_water(),
             Self::Engine(provider) => provider.take_lifetime(),
+        }
+    }
+
+    pub fn daemon_identification(&self) -> Option<DaemonIdentification> {
+        match self {
+            Self::Mock(_) => None,
+            Self::Engine(provider) => provider.daemon_identification(),
         }
     }
 

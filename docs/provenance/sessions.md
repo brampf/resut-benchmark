@@ -33,6 +33,13 @@
 - No Engine source, research corpus or provider source was read. No Engine
   binary was executed. No GPU, Engine model store or shared GPU lock was used.
 
+### M4 review follow-up
+
+- The same implementation session used Claude's B1 finding and the existing
+  adapter, run records and stand-ins to add the census fallback for
+  read-only daemon measurements. No additional Engine files were read.
+  The detached fixture reproduced the missing identification before the fix.
+
 ## 2026-12-07 — M3 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed, CPU-only, on

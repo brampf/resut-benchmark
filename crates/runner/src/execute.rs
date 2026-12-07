@@ -340,6 +340,7 @@ fn begin_attempt(
         host_before: Vec::new(),
         host_after: Vec::new(),
         lifetime_memory: None,
+        daemon_identification: None,
         failure: None,
         stderr: None,
     };
@@ -468,6 +469,9 @@ fn execute(
                     Ok(())
                 })();
 
+                if slot.kind == TrialKind::ProcessCold {
+                    attempt.daemon_identification = provider.daemon_identification();
+                }
                 let mismatches = effective
                     .as_ref()
                     .map(|effective| differences(&requested, effective, engine))

@@ -623,7 +623,8 @@ fn executable_is(pid: Pid, path: &Path) -> bool {
             == path.as_os_str().as_bytes()
 }
 
-/// Census for termination verification only. Its entries are never signalled.
+/// Census for read-only observation and termination verification. Its entries
+/// are never used as signal targets.
 pub(crate) fn executable_processes(path: &Path) -> io::Result<Vec<OwnedProcess>> {
     let mut processes = Vec::new();
     for pid in list_pids(PROC_ALL_PIDS, 0)? {

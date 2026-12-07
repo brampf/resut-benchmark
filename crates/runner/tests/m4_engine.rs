@@ -110,11 +110,15 @@ impl Case {
     }
 
     fn runtime(&self) -> Option<PathBuf> {
+        self.find_runtime(engine_stand_in::daemon_present)
+    }
+
+    fn find_runtime(&self, matches: impl Fn(&Path) -> bool) -> Option<PathBuf> {
         fs::read_dir(self.temp.path())
             .unwrap()
             .filter_map(Result::ok)
             .map(|entry| entry.path().join("run"))
-            .find(|path| path.join("pid").exists())
+            .find(|path| matches(path))
     }
 }
 
@@ -123,7 +127,7 @@ impl Drop for Case {
         if let Some(runtime) = self.runtime() {
             let _ = fs::write(runtime.join("stop"), b"stop");
             let deadline = Instant::now() + Duration::from_secs(2);
-            while runtime.join("pid").exists() && Instant::now() < deadline {
+            while engine_stand_in::daemon_present(&runtime) && Instant::now() < deadline {
                 thread::sleep(Duration::from_millis(5));
             }
         }
@@ -131,7 +135,10 @@ impl Drop for Case {
 }
 
 fn json_output(command: &mut Command) -> (Output, Value) {
-    let output = command.output().unwrap();
+    read_json_output(command.output().unwrap())
+}
+
+fn read_json_output(output: Output) -> (Output, Value) {
     let value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
         panic!(
             "stdout {:?}, stderr {:?}",
@@ -140,6 +147,90 @@ fn json_output(command: &mut Command) -> (Output, Value) {
         )
     });
     (output, value)
+}
+
+#[test]
+fn census_samples_one_detached_daemon_and_refuses_ambiguous_measurements() {
+    let case = Case::new("detached", "detached_pair", false);
+    let worker = case
+        .cli()
+        .arg("run")
+        .arg("--suite")
+        .arg(&case.suite)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    for label in ["baseline", "candidate", "candidate", "baseline"] {
+        let runtime = wait_for(|| case.find_runtime(|path| path.join("launch-detached").exists()));
+        let request = runtime.join("launch-detached");
+        let count = fs::read_to_string(&request).unwrap();
+        fs::remove_file(request).unwrap();
+        // Launch outside the CLI's ancestry. The helper exits, and its
+        // daemon children wait for reparenting before reporting readiness.
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "engine_stand_in::fixture_detached_launcher",
+            ])
+            .env("FIXTURE_ROOT", case.temp.path())
+            .env("RESUT_RUNTIME_ROOT", runtime)
+            .env(
+                "FIXTURE_DAEMON_PATH",
+                case.temp.path().join("engines").join(label).join("resutd"),
+            )
+            .env("FIXTURE_DETACHED_COUNT", count)
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    let (output, summary) = read_json_output(worker.wait_with_output().unwrap());
+    assert!(output.status.success(), "{summary}");
+    let run = case.show(run_id(&summary));
+    for (index, block) in run["block_results"].as_array().unwrap().iter().enumerate() {
+        let singleton = index == 0 || index == 3;
+        if singleton {
+            assert_eq!(block["daemon_identification"], "census");
+            assert_eq!(
+                block["lifetime_memory"]["physical_footprint"]["observation"]["status"],
+                "measured"
+            );
+        } else {
+            assert!(block["daemon_identification"].is_null());
+            let footprint = &block["lifetime_memory"]["physical_footprint"]["observation"];
+            assert_eq!(footprint["status"], "unavailable");
+            assert!(
+                footprint["reason"]
+                    .as_str()
+                    .unwrap()
+                    .contains("2 new identities"),
+                "{footprint}"
+            );
+        }
+        for trial in &run["trials"].as_array().unwrap()[index * 3 + 1..index * 3 + 3] {
+            for metric in ["rss", "physical_footprint"] {
+                let sample = &trial["metrics"]["memory"][metric];
+                let count = sample["method"]["sample_count"].as_u64().unwrap();
+                if singleton {
+                    assert!(count > 0, "{sample}");
+                    assert_eq!(sample["observation"]["status"], "measured");
+                } else {
+                    assert_eq!(count, 0);
+                    assert_eq!(sample["observation"]["status"], "unavailable");
+                    assert!(
+                        sample["observation"]["reason"]
+                            .as_str()
+                            .unwrap()
+                            .contains("2 new identities"),
+                        "{sample}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(case.runtime().is_none());
 }
 
 fn wait_for<T>(mut ready: impl FnMut() -> Option<T>) -> T {
@@ -179,6 +270,9 @@ fn two_builds_finish_abba_with_cold_and_warm_metrics() {
         .map(|block| block["instance_id"].as_str().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(blocks, ["baseline", "candidate", "candidate", "baseline"]);
+    for block in run["block_results"].as_array().unwrap() {
+        assert_eq!(block["daemon_identification"], "tree");
+    }
     assert_ne!(
         run["providers"][0]["daemon_sha256"],
         run["providers"][1]["daemon_sha256"]
