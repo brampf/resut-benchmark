@@ -570,7 +570,7 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M5 — Reports and comparisons, including Engine build verdicts
 
-- **Status:** todo
+- **Status:** in progress (go-ahead from the user on 2026-12-07)
 - **Role:** Codex implementation session (sandboxed; the real-run rendering
   check reads M4 results and needs no GPU) · **Branch:** `m/M5-reports-compare`
 - **Outcome:** offline JSON and self-contained HTML reports, and a CI-usable
@@ -782,5 +782,8 @@ the decision.
 
 ### Next action
 
-M4 is done. M5 (reports and comparisons, including Engine build verdicts)
-waits for the decision owner's go-ahead.
+M5 is in progress in a fresh sandboxed Codex implementation session on
+`m/M5-reports-compare`. The M4 real run predates any thresholds file, so under
+decision 15 its comparison is rejected. A fresh real A/A run with a thresholds
+file recorded beforehand runs only after the user confirms it directly in the
+reviewer session.
