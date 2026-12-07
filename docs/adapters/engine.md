@@ -31,20 +31,26 @@ lists the exact permitted inputs.
   directory. The Benchmark passes the explicit store path to the CLI for
   read-only generation and the Engine's shared lease. The command set uses
   discovery, startup, generation, queries and shutdown.
-- Before a run starts, `--version --json` and `capabilities --json` verify
-  the interface. An incompatible revision returns `incompatible_version`
-  with exit 3 before a daemon or job starts. Build labels include the
+- Before the measured schedule, `--version --json` reads each configured
+  CLI's build identity. The runner starts a short-lived probe daemon in
+  private scratch and reads its negotiated `capabilities --json`. It validates
+  the revision, model revision, task, profile, precision, scheduler, geometry,
+  steps and guidance, then stops the probe and verifies termination.
+  Probes submit zero generation jobs and contribute zero trials. A probe
+  whose termination cannot be verified refuses the run as `compromised`.
+  An incompatible revision returns `incompatible_version` with exit 3 before
+  any measured block or job. An unsupported workload is recorded in the
+  provider's `admission_failure` and its slots are omitted from the measured
+  schedule. The remaining slots keep their planned round and position.
+- Build labels include the
   reported commit, dirty state, variant, version, profile and features, and
   both measured SHA-256 digests. Dirty builds carry a
   `dirty, not reproducible` label. Identical daemon digests require
   `aa_control = true`. Both binary digests are rechecked before and after each
   block. A mismatch invalidates the run and changed pins refuse resume.
-- Every block gets a unique private scratch directory outside the
-  Benchmark store, with separate `RESUT_DATA_ROOT` and `RESUT_RUNTIME_ROOT`.
-  The block checks the advertised model revision, task, profile, precision,
-  scheduler, geometry, steps and guidance before startup. A capability
-  refusal records an unsupported trial and excludes that block. Other
-  instances can still run in the declared schedule.
+- Each probe and each measured block gets a unique private scratch
+  directory outside the Benchmark store, with its own
+  `RESUT_DATA_ROOT` and `RESUT_RUNTIME_ROOT`.
 - `start --json` measures process-cold startup through ready status.
   `model list --json` must report the specified model as available
   before the first generate and resident before each warm generate.
@@ -95,10 +101,10 @@ Estimates retain their reported reason and method. The OS counters cover
 process memory, while the allocator reports its own tracked allocations.
 
 The worker syncs a pending provider record to the Benchmark data root before
-each block starts. It clears this record only after verified cleanup. A
-worker SIGKILL can leave a provider running. The next `run` or `resume` in
-that data root reports `compromised` (exit 4), records the affected block
-as compromised and excludes it from statistics. The pending record
+each probe or block starts. It clears this record only after verified cleanup.
+A worker SIGKILL can leave a provider running. The next `run` or `resume` in
+that data root reports `compromised` (exit 4). If a measured block was active,
+the runner marks it compromised and excludes it from statistics. The pending record
 and its scratch path remain available for diagnosis and documented provider
 shutdown. After independently establishing termination, the operator can
 archive `pending-provider.json` while the data root is idle and start a

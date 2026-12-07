@@ -124,12 +124,18 @@ pub(crate) struct Store {
 }
 
 #[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct PendingProvider {
-    pub run_id: String,
-    pub block_index: usize,
-    pub attempt: u32,
-    pub scratch: PathBuf,
+#[serde(untagged, deny_unknown_fields)]
+pub(crate) enum PendingProvider {
+    Block {
+        run_id: String,
+        block_index: usize,
+        attempt: u32,
+        scratch: PathBuf,
+    },
+    Probe {
+        instance_id: String,
+        scratch: PathBuf,
+    },
 }
 
 impl Store {
@@ -242,13 +248,20 @@ impl Store {
         pending: &PendingProvider,
         failure: &TrialFailure,
     ) -> Result<()> {
-        let run = self.show(&pending.run_id)?;
+        let PendingProvider::Block {
+            run_id,
+            block_index,
+            attempt,
+            ..
+        } = pending
+        else {
+            return Ok(());
+        };
+        let run = self.show(run_id)?;
         let mut block = run
             .block_results
             .iter()
-            .find(|block| {
-                block.block_index == pending.block_index && block.attempt == pending.attempt
-            })
+            .find(|block| block.block_index == *block_index && block.attempt == *attempt)
             .cloned()
             .ok_or_else(|| {
                 Error::new("integrity_failed", "pending provider has no block attempt")
@@ -370,10 +383,7 @@ impl Store {
             "INSERT INTO trials (run_id, trial_id, record) VALUES (?1, ?2, ?3)",
             params![run.run_id, trial.trial_id, serde_json::to_string(trial)?],
         )?;
-        if let Some(failure) = &trial.failure
-            && !(failure.phase == Some(resut_bench_adapters::Phase::Capabilities)
-                && failure.status == resut_bench_adapters::Status::Unsupported)
-        {
+        if let Some(failure) = &trial.failure {
             let mut failed = block.clone();
             failed.set_status(BlockStatus::Failed);
             failed.failure = Some(failure.clone());
@@ -420,16 +430,10 @@ impl Store {
             + usize::from(
                 matches!(
                     block_status,
-                    BlockStatus::Complete | BlockStatus::Compromised | BlockStatus::Unsupported
+                    BlockStatus::Complete | BlockStatus::Compromised
                 ) && run_status != RunStatus::Failed,
             );
-        let run_failure =
-            if block_status == BlockStatus::Unsupported && run_status != RunStatus::HostRefused {
-                None
-            } else {
-                failure
-            };
-        update_state(&tx, run, run_status, run_failure, finished)?;
+        update_state(&tx, run, run_status, failure, finished)?;
         update_attempt(&tx, run, block)?;
         tx.commit()?;
         Ok(())

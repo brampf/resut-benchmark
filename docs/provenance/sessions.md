@@ -39,6 +39,11 @@
   adapter, run records and stand-ins to add the census fallback for
   read-only daemon measurements. No additional Engine files were read.
   The detached fixture reproduced the missing identification before the fix.
+- The same implementation session used Claude's B2 finding and re-read the
+  public CLI section of the same pinned Engine `README.md`. A stand-in
+  requiring a live daemon reproduced the reported stopped-daemon error
+  against the earlier adapter. Probe lifecycle and refusal were then
+  verified with stand-ins. The real-tier evidence came from the reviewer.
 
 ## 2026-12-07 — M3 implementation
 

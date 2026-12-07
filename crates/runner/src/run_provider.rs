@@ -90,11 +90,7 @@ impl RunProvider {
         }
     }
 
-    pub fn prepare_engine(
-        &mut self,
-        identity: &ProviderIdentity,
-        workload: BTreeMap<String, Value>,
-    ) {
+    pub fn prepare_engine(&mut self, identity: &ProviderIdentity) {
         if let Self::Engine(provider) = self {
             provider.expect_build(
                 identity
@@ -102,7 +98,6 @@ impl RunProvider {
                     .clone()
                     .expect("Engine build discovered"),
             );
-            provider.set_workload(workload);
         }
     }
 

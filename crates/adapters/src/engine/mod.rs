@@ -107,8 +107,8 @@ impl EngineProvider {
         self.trial = Some((scratch, settings, model_cold));
     }
 
-    pub fn take_build(&mut self) -> Option<Value> {
-        self.build.take()
+    pub fn build(&self) -> Option<&Value> {
+        self.build.as_ref()
     }
 
     pub fn expect_build(&mut self, build: Value) {
@@ -227,6 +227,7 @@ impl EngineProvider {
                 "Engine CLI revision range 1..=1 has no overlap",
             ));
         }
+        self.check_epoch(&value["engine"])?;
         Ok(value)
     }
 

@@ -50,6 +50,8 @@ pub struct ProviderIdentity {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = "^[a-f0-9]{64}$"))]
     pub(crate) daemon_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) admission_failure: Option<TrialFailure>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
@@ -115,7 +117,7 @@ pub struct TrialRecord {
     pub(crate) provenance: TrialProvenance,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrialFailure {
     pub(crate) phase: Option<Phase>,

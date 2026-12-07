@@ -342,7 +342,7 @@ fn two_builds_finish_abba_with_cold_and_warm_metrics() {
     assert!(case.runtime().is_none());
     assert_eq!(
         fs::read_to_string(case.temp.path().join("starts")).unwrap(),
-        "0\n1\n1\n0\n"
+        "probe start 0\nprobe stop 0\nprobe start 1\nprobe stop 1\n0\n1\n1\n0\n"
     );
     for index in 0..2 {
         let log = case.log(index);
@@ -350,17 +350,35 @@ fn two_builds_finish_abba_with_cold_and_warm_metrics() {
             log.lines()
                 .filter(|line| line.starts_with("start "))
                 .count(),
-            2
+            3
         );
         assert_eq!(
             log.lines().filter(|line| line.starts_with("stop ")).count(),
-            2
+            3
         );
         let roots = log
             .lines()
             .filter_map(|line| line.strip_prefix("start "))
             .collect::<Vec<_>>();
-        assert_ne!(roots[0], roots[1]);
+        assert_eq!(
+            roots
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            3
+        );
+        let probe_root = roots[0];
+        let probe_commands: Vec<_> = log
+            .lines()
+            .filter_map(|line| {
+                let (action, path) = line.split_once(' ')?;
+                (path == probe_root).then_some(action)
+            })
+            .collect();
+        assert_eq!(
+            probe_commands,
+            ["--version", "start", "capabilities", "stop"]
+        );
     }
 }
 
@@ -377,33 +395,100 @@ fn identical_daemon_requires_an_explicit_aa_control() {
 }
 
 #[test]
-fn rejects_incompatible_version_and_capabilities_before_start() {
+fn rejects_incompatible_version_and_capabilities_before_measured_start() {
     for scenario in ["new_version", "new_revision", "new_discovery"] {
         let case = Case::new(scenario, "ok", false);
         let (output, summary) = case.run();
         assert_eq!(output.status.code(), Some(3), "{summary}");
         assert_eq!(summary["status"], "incompatible_version");
-        assert!(!case.log(0).contains("start "));
+        let log = case.log(0);
+        let probe_count = usize::from(scenario != "new_version");
+        assert_eq!(
+            log.lines()
+                .filter(|line| line.starts_with("start "))
+                .count(),
+            probe_count
+        );
+        assert_eq!(
+            log.lines().filter(|line| line.starts_with("stop ")).count(),
+            probe_count
+        );
         assert!(!case.log(0).contains("generate "));
+        assert!(case.runtime().is_none());
     }
 }
 
 #[test]
-fn unsupported_workload_never_starts_that_build() {
+fn unsupported_workload_never_enters_the_measured_schedule() {
     let case = Case::new("unsupported", "ok", false);
     let (output, summary) = case.run();
     assert!(output.status.success(), "{summary}");
     let run = case.show(run_id(&summary));
-    assert_eq!(run["block_results"][0]["status"], "unsupported");
-    assert_eq!(run["trials"][0]["status"], "unsupported");
-    assert_eq!(run["trials"][0]["failure"]["phase"], "capabilities");
-    assert!(!case.log(0).contains("start "));
+    assert_eq!(
+        run["providers"][0]["admission_failure"]["status"],
+        "unsupported"
+    );
+    assert_eq!(
+        run["providers"][0]["admission_failure"]["phase"],
+        "capabilities"
+    );
+    for records in ["schedule", "trials"] {
+        assert!(
+            run[records]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|record| record["instance_id"] == "candidate")
+        );
+    }
+    let log = case.log(0);
+    assert_eq!(
+        log.lines()
+            .filter(|line| line.starts_with("start "))
+            .count(),
+        1
+    );
+    assert_eq!(
+        log.lines().filter(|line| line.starts_with("stop ")).count(),
+        1
+    );
     assert_eq!(
         case.log(1)
             .lines()
             .filter(|line| line.starts_with("generate "))
             .count(),
         4
+    );
+}
+
+#[test]
+fn unverifiable_probe_stop_refuses_the_run_before_any_block() {
+    let case = Case::new("probe_cannot_stop", "ok", false);
+    let (output, refusal) = case.run();
+    assert_eq!(output.status.code(), Some(4), "{refusal}");
+    assert_eq!(refusal["status"], "compromised");
+    assert!(
+        refusal["detail"]
+            .as_str()
+            .unwrap()
+            .contains("preflight probe")
+    );
+    let (_, list) = json_output(case.cli().args(["runs", "list"]));
+    assert_eq!(list["runs"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        fs::read_to_string(case.temp.path().join("starts")).unwrap(),
+        "probe start 0\n"
+    );
+    assert!(
+        case.runtime().is_some(),
+        "escaped probe is only eligible for documented stop"
+    );
+    let (output, refusal) = case.run();
+    assert_eq!(output.status.code(), Some(4), "{refusal}");
+    assert_eq!(refusal["status"], "compromised");
+    assert_eq!(
+        fs::read_to_string(case.temp.path().join("starts")).unwrap(),
+        "probe start 0\n"
     );
 }
 
@@ -462,7 +547,13 @@ fn an_escaped_daemon_lying_about_stop_compromises_the_block() {
         case.runtime().is_some(),
         "escaped daemon is only eligible for documented stop"
     );
-    assert!(!case.log(1).contains("start "));
+    assert_eq!(
+        case.log(1)
+            .lines()
+            .filter(|line| line.starts_with("start "))
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -510,7 +601,7 @@ fn killing_the_worker_reports_the_running_orphan_on_resume_and_new_run() {
             .lines()
             .filter(|line| line.starts_with("start "))
             .count(),
-        1
+        2
     );
 }
 

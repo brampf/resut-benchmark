@@ -188,11 +188,25 @@ fn fixture_cli() {
         .open(root.join(format!("log-{index}")))
         .unwrap();
     writeln!(log, "{action} {}", runtime.display()).unwrap();
+    let probe = runtime.join("version-checked").exists();
+    if matches!(
+        action.as_str(),
+        "capabilities" | "generate" | "model" | "artifact"
+    ) && !daemon_present(&runtime)
+    {
+        let mut error = example("structured-error", "unavailable");
+        error["message"] = json!("daemon is stopped; run resut start");
+        output(error);
+        process::exit(4);
+    }
     let value = match action.as_str() {
-        "--version" => build(&exe),
+        "--version" => {
+            fs::write(runtime.join("version-checked"), b"version").unwrap();
+            build(&exe)
+        }
         "capabilities" => {
             let mut capabilities = example("capabilities", "minimal");
-            capabilities["engine"] = build(&exe);
+            capabilities["engine"] = build(&daemon);
             let model = &mut capabilities["models"][0];
             model["model"] = json!(MODEL);
             model["revision"] = json!(REVISION);
@@ -215,9 +229,13 @@ fn fixture_cli() {
                 .append(true)
                 .open(root.join("starts"))
                 .unwrap();
-            writeln!(starts, "{index}").unwrap();
+            if probe {
+                writeln!(starts, "probe start {index}").unwrap();
+            } else {
+                writeln!(starts, "{index}").unwrap();
+            }
             fs::create_dir(data.join("objects")).unwrap();
-            if matches!(scenario.as_str(), "detached" | "detached_pair") {
+            if !probe && matches!(scenario.as_str(), "detached" | "detached_pair") {
                 let count = if scenario == "detached" { "1" } else { "2" };
                 fs::write(runtime.join("launch-detached"), count).unwrap();
                 wait_until(|| {
@@ -227,7 +245,9 @@ fn fixture_cli() {
                 return;
             }
             let mut command = daemon_command(&daemon);
-            if ["escaped", "orphan"].contains(&scenario.as_str()) {
+            if (!probe && ["escaped", "orphan"].contains(&scenario.as_str()))
+                || (probe && scenario == "probe_cannot_stop")
+            {
                 // SAFETY: setsid has no allocation or other non-async-safe operations.
                 unsafe {
                     command.pre_exec(|| {
@@ -299,11 +319,23 @@ fn fixture_cli() {
             ipc(json!({"kind": "artifact", "artifact": artifact()}))
         }
         "stop" => {
-            if scenario != "escaped" {
+            let refuses_stop = if probe {
+                scenario == "probe_cannot_stop"
+            } else {
+                scenario == "escaped"
+            };
+            if !refuses_stop {
                 fs::write(runtime.join("stop"), b"stop").unwrap();
                 wait_until(|| !daemon_present(&runtime));
+                if probe {
+                    let mut starts = fs::OpenOptions::new()
+                        .append(true)
+                        .open(root.join("starts"))
+                        .unwrap();
+                    writeln!(starts, "probe stop {index}").unwrap();
+                }
             }
-            if scenario == "mutate" {
+            if !probe && scenario == "mutate" {
                 fs::OpenOptions::new()
                     .append(true)
                     .open(&daemon)

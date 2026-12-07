@@ -12,7 +12,7 @@ unique instance IDs, nonblank workload labels, UTF-8 byte limits (256 per
 label, 2,048 per prompt and 256 KiB for the file), absolute mock executable
 and scenario paths, divisibility of rounds and a maximum of 10,000 scheduled
 trials. Optional TOML fields can be omitted. `validate` reads and hashes the
-exact file bytes, checks `--sha256` when supplied, and prints the schedule
+exact file bytes, checks `--sha256` when supplied, and prints the planned schedule
 without executing a provider. The same digest pin can be used with `run`.
 
 Provider IDs are suite-local, while the build ID comes from the executable's
@@ -84,10 +84,14 @@ consumers use the attempt's `excluded_from_statistics` flag along with
 each trial's warmup flag and kind. Outputs are verified when produced and
 when read from the store. A new attempt can produce different bytes.
 
-Provider failure ends the run. An Engine workload rejected by its advertised
-capabilities before startup marks that block unsupported and keeps the
-planned order of the other blocks. Resuming a compatible terminal run
-returns its existing result.
+Provider failure ends the run. Before admitting the measured schedule, the
+runner starts a private Engine probe per instance, validates the daemon's
+live capabilities against the interface revision and workload, then stops
+the probe and verifies termination. Probes submit zero jobs and produce zero
+trials. An incompatible revision or unverified probe termination refuses
+the run before measurement. An unsupported workload is recorded on the
+instance, and the measured schedule retains only admitted slots in their
+planned order. Resuming a compatible terminal run returns its existing result.
 
 ## Metrics and host controls
 
@@ -165,9 +169,10 @@ separate process group owns the lock and provider processes. If the CLI
 dies, including by SIGKILL, the worker observes parent exit and attempts
 documented shutdown followed by M1 process-tree cleanup before releasing
 the lock. This recovery requires the worker to survive. Before provider
-startup the worker syncs a pending-provider record. If the worker dies or
-teardown is unverified, the next run or resume records the affected block
-as compromised and returns exit 4.
+startup for either a probe or a measured block the worker syncs a
+pending-provider record. If the worker dies or teardown is unverified, the
+next run or resume returns exit 4 and records any affected measured block
+as compromised.
 [Process observation and recovery limits](../adapters/engine.md#measurements-and-interruption)
 
 Mock provider scratch is under private `scratch/`, separate from the durable

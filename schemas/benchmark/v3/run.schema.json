@@ -1032,6 +1032,16 @@
         "adapter": {
           "$ref": "#/$defs/AdapterKind"
         },
+        "admission_failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrialFailure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "build_id": {
           "type": "string"
         },
