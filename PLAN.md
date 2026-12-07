@@ -433,7 +433,7 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M4 — Resut Engine provider and build-versus-build runs
 
-- **Status:** review (B3 revised candidate, pure-tier acceptance passed)
+- **Status:** done (approved by Claude on 2026-12-07 after the real tier passed; merged to `main`)
 - **Role:** Codex implementation session (sandboxed, pure tier) · **Branch:**
   `m/M4-engine-provider`
 - **Candidate:** `6d3baee511c3964e9919bad8dd7d403d7235ab7e`
@@ -507,10 +507,31 @@ infeasible records the evidence and stops instead of substituting another.
   `vae` and `pixels`, all with `bf16` weights. The adapter had looked
   for the fixture's `transformer` component. No `resutd` remained.
   Binary digests and the sorted model-store stat snapshot were unchanged.
-- **Real-tier retry:** pending in the independent reviewer session. Repeat
-  the opt-in suite on the reference Mac under the cooperating GPU lock,
-  using the retained model store for generation.
-  [Preparation and commands](README.md#pair-two-resut-engine-builds)
+- **Review round 4:** Claude approved the B3 fix in `6d3baee` (status commit
+  `ee68a28`) after fmt, locked Clippy and two pure-tier runs of 44 tests, with
+  no Engine crate.
+- **Real tier, passed third attempt (Claude, 2026-12-07):** reference Mac
+  (Mac17,16, 64 GB, macOS 27.2.1), unsandboxed after direct user
+  confirmation, under `logs/gpu.lock`, with the same A/A pair (`a08c410`) and
+  suite as before. Run `2cb3022b1d7679ff69d50650ab2b6bc1` completed in 136 s:
+  blocks baseline, candidate, candidate, baseline, all `complete`, no host
+  violations, the daemon identified by `tree` in every block. Each block had a
+  process-cold start (36–69 ms), a model-cold generation (13.25–13.41 s), one
+  warmup and five warm generations. Warm wall-time medians: baseline 3,359 ms
+  (3,332–3,391, n = 10), candidate 3,294 ms (3,193–3,373, n = 10); for an
+  identical build this spread is the A/A noise floor. Separate metrics per
+  trial: CLI high-water RSS about 9.6 MB; sampled daemon RSS about 14.26 GB
+  and footprint 15.85–16.31 GB (about 300 samples per warm trial at 10 ms);
+  Engine allocator `mlx_peak_bytes` 16,462,658,390 B (job scope, identical
+  for model-cold and warm), `mlx_model_load_peak_bytes` 14,078,506,566 B on
+  model-cold, admission estimate 18,310,629,830 B. No `resutd` remained,
+  both binary digests were unchanged, and the sorted model-store stat
+  snapshot was unchanged. Run record kept at
+  `build/engine-klein-data` and `../logs/M4-real-3.run.json`.
+- **Follow-ups (not blocking):** the checked-in suite still needs two real
+  builds for a true build-versus-build run; preparing a second Engine build is
+  an Engine-side step. M5 verdicts should treat the A/A spread above as the
+  noise floor when choosing budgets.
 - **Outcome:** the Engine runs as an optional resident provider through its
   public CLI only. One suite can measure two or more Engine builds in the same
   counterbalanced run. This produces the first Engine Klein baseline.
@@ -761,6 +782,5 @@ the decision.
 
 ### Next action
 
-Claude reviews the B3 candidate and retries the real Engine Klein suite in
-the authorized reviewer session. Keep M5 pending until M4 is independently
-approved and merged.
+M4 is done. M5 (reports and comparisons, including Engine build verdicts)
+waits for the decision owner's go-ahead.
