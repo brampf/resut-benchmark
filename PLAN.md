@@ -433,14 +433,34 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M4 — Resut Engine provider and build-versus-build runs
 
-- **Status:** in-progress
+- **Status:** review (pure-tier acceptance passed)
 - **Role:** Codex implementation session (sandboxed, pure tier) · **Branch:**
-  `m/M4-engine-provider`. The real tier is pending in the reviewer session
-  after direct user confirmation.
+  `m/M4-engine-provider`
+- **Candidate:** `8648008c4087a3a6b1eb3ae85f4be11c318ff82f`
 - **Contract source:** Engine commit
   `deb3d234567fc6231f57396a7324814ff584d661`.
   [Copy manifest](schemas/engine/v1/SHA256SUMS) ·
   [M4 input record](docs/provenance/sessions.md#2026-12-07--m4-implementation).
+- **Checks (sandboxed pure tier, arm64 macOS 27.2.1, Rust 1.99.1):**
+  `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`
+  and `cargo test --locked --workspace` passed (40 tests), with neither
+  `resut` nor `resutd` on PATH. The vendored manifest verified and the tests
+  checked 94 labelled cases across 18 fixture documents.
+  `cargo tree --locked --workspace` showed no Engine crate. Tests ran the
+  paired stand-ins in ABBA order, verified binary pins and artifact hashes,
+  exercised A/A, dirty builds, early compatibility and workload refusals,
+  residency checks, and recorded distinct CLI, daemon and allocator metrics.
+  The escaped-daemon and direct-worker-SIGKILL regressions reported
+  compromised blocks, covering M1 follow-up 2 and M2 N1.
+- **Known limits:** A daemon that reparents before observation can leave
+  daemon samples unavailable. macOS wait4 lifetime RSS is unavailable for
+  the Engine daemon. Unverified termination preserves scratch and blocks
+  further runs in that data root until the operator verifies cleanup.
+- **Real tier:** pending in the independent reviewer session after direct
+  user confirmation. The reviewer prepares two release pairs or an A/A
+  control and runs the opt-in suite on the reference Mac under the
+  cooperating GPU lock, using the retained model store for generation.
+  [Preparation and commands](README.md#pair-two-resut-engine-builds)
 - **Outcome:** the Engine runs as an optional resident provider through its
   public CLI only. One suite can measure two or more Engine builds in the same
   counterbalanced run. This produces the first Engine Klein baseline.
@@ -691,6 +711,6 @@ the decision.
 
 ### Next action
 
-M4 uses the published revision 1 Engine conformance fixtures in the
-sandboxed pure tier. The real two-build Klein run remains pending in the
-reviewer session and requires direct user confirmation.
+Claude reviews the M4 candidate and runs the real two-build Klein suite
+after direct user confirmation. Keep M5 pending until M4 is independently
+approved and merged.
