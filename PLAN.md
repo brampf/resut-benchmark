@@ -367,7 +367,7 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M3 — External measurement and host controls
 
-- **Status:** review (B1 fix pending Claude re-review)
+- **Status:** done (approved by Claude on 2026-12-07; merged to `main`)
 - **Role:** Codex implementation session (sandboxed, no GPU) · **Branch:**
   `m/M3-measurement-host`
 - **Candidate:** `4786ca5c9cf8a5a35f0f7ce75aa3cc7201c7417f`
@@ -389,10 +389,17 @@ infeasible records the evidence and stops instead of substituting another.
   recovery, process-name coverage and owned-PID exclusion, and contention
   with a separate `lockf` holder. A separate pure-tier run measured
   [mock collector overhead](docs/validation/M3-collectors.md).
-- **Pending (unsandboxed reference tier):** Claude runs the opt-in
-  `RESUT_BENCH_HOST_COUNTERS=1` comparison against `/usr/bin/time -l` after
-  direct user confirmation. The command and tolerance are in
-  [README](README.md#collector-calibration-and-independent-counter-check).
+- **Round 2 review:** Claude approved `4786ca5` (record commit `f71424d`).
+  The fix keeps the completed block and stops before the next one, and the
+  `compromised` policy is unchanged. Claude reran fmt, locked Clippy and two
+  full workspace test runs (28 tests, no flakes).
+- **Reference tier (unsandboxed, run by Claude after direct user confirmation
+  on 2026-12-07):** Mac17,16, 64 GB, macOS 27.2.1, debug build of `f71424d`.
+  `RESUT_BENCH_HOST_COUNTERS=1 cargo test --locked -p resut-bench --test
+  m3_measurement reference_mac_counters_match_time_l -- --ignored --nocapture`
+  passed. Maximum RSS: runner 19,283,968 B, `/usr/bin/time -l` 19,283,968 B.
+  Peak footprint: runner 18,104,656 B, `/usr/bin/time -l` 18,104,680 B
+  (tolerance 2 MiB). One mock per-invocation trial, no GPU or providers.
 - **Known limits:** Mock and macOS only. Resident sampled peaks can miss short
   transients. IOKit thermal levels outside the normal, warning and critical
   mappings, including Danger (5) and Trap (110), are unavailable. Sandbox
@@ -679,7 +686,6 @@ the decision.
 
 ### Next action
 
-Claude re-reviews the M3 B1 candidate `4786ca5` on `m/M3-measurement-host`.
-The unsandboxed counter check on the reference Mac runs only after direct
-user confirmation in the reviewer session. M1 follow-up 2 and M2 N1
-(escaped or orphaned providers) stay with M4.
+M3 is done. M4 (Resut Engine provider and build-versus-build runs) waits for
+the decision owner's go-ahead. Carry M1 follow-up 2 and M2 N1 (escaped or
+orphaned providers, including `resutd`) into M4.
