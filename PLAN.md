@@ -294,7 +294,7 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M2 — Suites, run store, schedule and resume (G4 contracts)
 
-- **Status:** todo
+- **Status:** in-progress (go-ahead 2026-12-07)
 - **Role:** Codex implementation session (sandboxed) · **Branch:**
   `m/M2-suites-runs`
 - **Outcome:** `validate`, `run`, `resume` and `runs list|show` work end to end
@@ -614,6 +614,6 @@ the decision.
 
 ### Next action
 
-M1 is done. M2 (suites, run store, schedule and resume) waits for the decision
-owner's go-ahead. It then runs in a fresh, sandboxed Codex implementation
-session.
+M1 is done. A fresh sandboxed Codex implementation session runs M2 on
+`m/M2-suites-runs`, and Claude then reviews the candidate. M3 waits for the
+decision owner's go-ahead.
