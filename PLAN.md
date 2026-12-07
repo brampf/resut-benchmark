@@ -570,9 +570,32 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M5 — Reports and comparisons, including Engine build verdicts
 
-- **Status:** in progress (go-ahead from the user on 2026-12-07)
-- **Role:** Codex implementation session (sandboxed; the real-run rendering
-  check reads M4 results and needs no GPU) · **Branch:** `m/M5-reports-compare`
+- **Status:** review (go-ahead from the user on 2026-12-07)
+- **Role:** Codex implementation session (sandboxed; read-only replay of
+  M4 evidence) · **Branch:** `m/M5-reports-compare`
+- **Candidate:** `dbe20265ab9bd97f4920f618e9ab20c13988b3c9`
+- **Checks (sandboxed pure tier, arm64 macOS 27.2.1, Rust 1.99.1):**
+  `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings`,
+  and `cargo test --locked --workspace` passed (50 tests).
+  `cargo tree --locked --workspace --edges normal,build,dev` showed no Engine
+  crate. Mock goldens covered regression, improvement, A/A, noisy small samples,
+  threshold timing and byte pinning, and cross-run compatibility. Engine
+  stand-ins covered dirty labels, instrumentation and embedded PNGs.
+- **Checks (sandboxed read-only M4 evidence tier):** JSON and HTML for
+  `2cb3022b1d7679ff69d50650ab2b6bc1` showed 32 trials and 28 embedded images.
+  The copied HTML parsed offline. The store index and object hashes matched
+  before and after the replay. The within-run comparison with the Klein
+  example returned `late_thresholds` (exit 1).
+  [Exact output and local reports](docs/reports.md#m4-read-only-replay).
+- **Known limits:** The bootstrap treats eligible trials within each case
+  as independent and the interval reflects that assumption. Offline HTML
+  verification used a network-disabled parser and byte checks of embedded
+  assets. Graphical browser verification remains pending.
+- **Pending reference tier:** After the user confirms directly in the Claude
+  reviewer session, run a fresh Klein A/A with a pre-run threshold commitment
+  and review the resulting phase verdicts. The
+  [README gives the command sequence](README.md#pending-real-aa-verdict-check).
 - **Outcome:** offline JSON and self-contained HTML reports, and a CI-usable
   `compare` that gives speed and memory verdicts between Engine builds, within
   one paired run or across separate runs.
@@ -782,8 +805,6 @@ the decision.
 
 ### Next action
 
-M5 is in progress in a fresh sandboxed Codex implementation session on
-`m/M5-reports-compare`. The M4 real run predates any thresholds file, so under
-decision 15 its comparison is rejected. A fresh real A/A run with a thresholds
-file recorded beforehand runs only after the user confirms it directly in the
-reviewer session.
+Claude independently reviews M5 on `m/M5-reports-compare`. The user must
+confirm the pending fresh reference-Mac A/A run in that session. Use the
+thresholds commitment sequence in the README and retain the phase verdicts.
