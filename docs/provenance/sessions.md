@@ -22,6 +22,14 @@
   was opened. No external provider or GPU was used. Tests used
   workspace-local temporary stores and lock paths.
 
+### M3 review follow-up
+
+- The same implementation session used Claude's B1 finding and the current
+  runner, host tests and contract docs to correct post-teardown refusal.
+  The two refuse regressions reproduced B1 before the fix. The compromised
+  regression passed before and after the fix. The unsandboxed counter
+  check remains pending in the reviewer session.
+
 ## 2026-12-07 — M2 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed, CPU-only, on

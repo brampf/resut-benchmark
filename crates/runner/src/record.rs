@@ -1,7 +1,7 @@
 use crate::{
     host::{HostCheck, HostSnapshot},
     measurement::{ProcessMemory, TrialMetrics},
-    suite::{AdapterKind, Block, Category, HostPolicy, TrialKind},
+    suite::{AdapterKind, Block, Category, HostPolicy, RecoveryFailure, TrialKind},
 };
 
 pub(crate) const RUN_REVISION: u32 = 2;
@@ -169,11 +169,13 @@ pub struct BlockResult {
 }
 
 impl BlockResult {
-    pub(crate) fn host_compromised(&self) -> bool {
-        self.host_before
-            .iter()
-            .chain(self.host_after.iter())
-            .any(|check| !check.violations.is_empty())
+    pub(crate) fn host_compromised(&self, policy: &HostPolicy) -> bool {
+        policy.on_recovery_failure == RecoveryFailure::Compromised
+            && self
+                .host_before
+                .iter()
+                .chain(self.host_after.iter())
+                .any(|check| !check.violations.is_empty())
     }
 
     pub(crate) fn set_status(&mut self, status: BlockStatus) {

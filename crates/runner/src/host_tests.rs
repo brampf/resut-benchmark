@@ -188,16 +188,86 @@ fn recovery_after_teardown_uses_the_run_baseline_and_allows_next_block() {
 }
 
 #[test]
-fn failed_teardown_screen_qualifies_committed_trials_and_refuses_next_block() {
-    let script = vec![
-        state(None),
-        state(None),
-        state(Some(Violation::MemoryPressure)),
-    ];
-    let run = run_with(script, "refuse", 0);
+fn failed_teardown_under_refuse_preserves_completed_block_and_stops_before_next() {
+    let run = run_with(
+        vec![
+            state(None),
+            state(None),
+            state(Some(Violation::MemoryPressure)),
+        ],
+        "refuse",
+        0,
+    );
     assert_eq!(run.status, RunStatus::HostRefused);
-    assert_eq!(run.block_results.len(), 1);
+    assert!(run.failure.is_some());
+    assert_eq!(run.finished_blocks, 1);
+    assert_eq!(run.block_results.len(), 1, "next block has no attempt");
+    let completed = &run.block_results[0];
+    assert_eq!(completed.status, BlockStatus::Complete);
+    assert!(!completed.excluded_from_statistics);
+    assert!(completed.failure.is_none());
+    assert_eq!(
+        completed.host_after[0].violations,
+        [Violation::MemoryPressure]
+    );
+    assert_eq!(run.trials.len(), 1);
+    assert_eq!(run.trials[0].status, Status::Ok);
+    assert!(!run.trials[0].host_compromised);
+}
+
+#[test]
+fn failed_final_teardown_screen_under_refuse_preserves_complete_run() {
+    let run = run_with(
+        vec![
+            state(None),
+            state(None),
+            state(None),
+            state(None),
+            state(Some(Violation::MemoryPressure)),
+        ],
+        "refuse",
+        0,
+    );
+    assert_eq!(run.status, RunStatus::Complete);
+    assert!(run.failure.is_none());
+    assert_eq!(run.finished_blocks, 2);
+    assert_eq!(run.block_results.len(), 2);
+    let completed = &run.block_results[1];
+    assert_eq!(completed.status, BlockStatus::Complete);
+    assert!(!completed.excluded_from_statistics);
+    assert!(completed.failure.is_none());
+    assert_eq!(
+        completed.host_after[0].violations,
+        [Violation::MemoryPressure]
+    );
+    assert_eq!(run.trials.len(), 2);
+    assert!(
+        run.trials
+            .iter()
+            .all(|trial| trial.status == Status::Ok && !trial.host_compromised)
+    );
+}
+
+#[test]
+fn failed_teardown_under_compromised_still_qualifies_committed_trials() {
+    let run = run_with(
+        vec![
+            state(None),
+            state(None),
+            state(Some(Violation::MemoryPressure)),
+            state(None),
+            state(None),
+        ],
+        "compromised",
+        0,
+    );
+    assert_eq!(run.status, RunStatus::Complete);
+    assert_eq!(run.finished_blocks, 2);
+    assert_eq!(run.trials.len(), 2);
     assert!(run.trials[0].host_compromised);
+    assert!(!run.trials[1].host_compromised);
+    assert_eq!(run.block_results[0].status, BlockStatus::Compromised);
+    assert!(run.block_results[0].excluded_from_statistics);
     assert_eq!(
         run.block_results[0].host_after[0].violations,
         [Violation::MemoryPressure]

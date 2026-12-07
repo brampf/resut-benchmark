@@ -117,6 +117,9 @@ an incomplete screen reports visible matches as a lower bound and still
 enforces them. An incomplete screen with no visible matches is unavailable. macOS inputs come from the memorystatus
 pressure sysctl, the read-only `memorystatus_get_level` percentage,
 the swap usage sysctl, IOKit thermal warning level and libproc names.
+The thermal probe maps normal, warning and critical. Other successful
+IOKit return levels, including Danger (5) and Trap (110), are recorded as
+unavailable with the numeric level in the reason.
 
 The runner stores the run baseline and each block's preflight and teardown
 checks. A check retains its first host snapshot, the last retry snapshot
@@ -126,8 +129,13 @@ probe at its end. An unavailable field neither triggers a violation nor
 clears a previously observed violation within the check. A missing swap
 baseline disables the swap delta check for that run. Resume keeps that
 baseline and makes a fresh admission check. The default `refuse` policy
-ends the run on a remaining violation at either boundary. Under
-`compromised`, successful blocks with remaining violations are completed
+records a refused block attempt when its admission check fails. When
+recovery after teardown fails, it keeps the completed block, counts it in
+`finished_blocks`, and records the violation in `host_after`. If another
+block is scheduled, the run ends `host_refused` before creating that
+block's attempt. After final teardown, the run completes with the same
+host evidence. Under `compromised`, successful blocks with remaining
+violations are completed
 for scheduling and excluded from statistics. A trial's displayed
 `host_compromised` flag includes pre-block and post-teardown findings
 without rewriting its committed data. Provider and cleanup failures

@@ -316,8 +316,9 @@ impl Store {
         &mut self,
         run: &RunRecord,
         block: &mut BlockResult,
-        status: RunStatus,
-        failure: Option<TrialFailure>,
+        run_status: RunStatus,
+        block_status: BlockStatus,
+        failure: Option<&TrialFailure>,
         stderr: &[u8],
     ) -> Result<()> {
         let tx = self.db.transaction()?;
@@ -326,22 +327,19 @@ impl Store {
         } else {
             Some(publish(&tx, &self.objects, self.object_limit, stderr)?)
         };
-        block.set_status(match status {
-            RunStatus::InProgress | RunStatus::Complete if block.host_compromised() => {
-                BlockStatus::Compromised
-            }
-            RunStatus::InProgress | RunStatus::Complete => BlockStatus::Complete,
-            RunStatus::HostRefused => BlockStatus::HostRefused,
-            RunStatus::Failed => BlockStatus::Failed,
-            RunStatus::Invalidated => BlockStatus::Invalidated,
-        });
-        block.failure = failure;
+        block.set_status(block_status);
+        // A recovery refusal after successful teardown belongs to the run.
+        block.failure = if block_status == BlockStatus::Complete {
+            None
+        } else {
+            failure.cloned()
+        };
         let finished = block.block_index
             + usize::from(matches!(
-                status,
-                RunStatus::InProgress | RunStatus::Complete
+                block_status,
+                BlockStatus::Complete | BlockStatus::Compromised
             ));
-        update_state(&tx, run, status, block.failure.as_ref(), finished)?;
+        update_state(&tx, run, run_status, failure, finished)?;
         update_attempt(&tx, run, block)?;
         tx.commit()?;
         Ok(())
@@ -414,7 +412,7 @@ impl Store {
         for block in run
             .block_results
             .iter()
-            .filter(|block| block.host_compromised())
+            .filter(|block| block.host_compromised(&run.host_policy))
         {
             let slot = run
                 .schedule

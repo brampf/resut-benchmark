@@ -108,9 +108,12 @@ The runner records memory pressure, free memory, swap, thermal state and
 matching process names before each block and after teardown. Swap growth
 uses the stored run baseline, including on resume. The matcher uses exact
 macOS process names and excludes identified processes from the owned tree.
-Recovery polls up to the configured window. Observed violations can
-produce `host_refused` with exit code 7, or the `compromised` policy can
-continue while marking the affected block and its trials for exclusion.
+Recovery polls up to the configured window. With `refuse`, a check that
+still fails stops the run before the next block starts and returns
+`host_refused` with exit code 7. A completed block keeps its result and
+teardown evidence. If teardown follows the final block, the run completes
+with the violation recorded. With `compromised`, the run can continue
+while marking the affected block and its trials for exclusion.
 Unavailable checks remain visible as gaps in screening. They do not
 establish a pass or clear a violation during recovery.
 

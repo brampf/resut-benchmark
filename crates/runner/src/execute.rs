@@ -390,7 +390,7 @@ fn execute(
                         identity.mode,
                         suite.sample_interval_ms,
                     ),
-                    host_compromised: attempt.host_compromised(),
+                    host_compromised: attempt.host_compromised(&run.host_policy),
                     finished_at_unix_ms: now()?,
                     status: failure
                         .as_ref()
@@ -433,7 +433,11 @@ fn execute(
             &run.host_baseline,
             cancelled,
         );
-        let refusal = host_refusal(&after, run, "after teardown");
+        let refusal = host_refusal(
+            &after,
+            run,
+            "before the next block after failed teardown recovery",
+        );
         attempt.host_after.push(after);
         if identity.mode == Mode::Resident {
             let memory = provider.take_block_high_water().unwrap_or_else(|| {
@@ -462,19 +466,30 @@ fn execute(
             store.save_attempt(run, &attempt)?;
             return Err(cancelled_error());
         }
-        if failure.is_none()
-            && let Some(failure) = refusal
-        {
-            return refuse_block(store, run, &mut attempt, failure, &stderr);
-        }
-        let status = if failure.is_some() {
-            RunStatus::Failed
-        } else if block_index + 1 == run.schedule.len() {
-            RunStatus::Complete
+        let (status, block_status, failure) = if failure.is_some() {
+            (RunStatus::Failed, BlockStatus::Failed, failure)
         } else {
-            RunStatus::InProgress
+            let block_status = if attempt.host_compromised(&run.host_policy) {
+                BlockStatus::Compromised
+            } else {
+                BlockStatus::Complete
+            };
+            if block_index + 1 == run.schedule.len() {
+                (RunStatus::Complete, block_status, None)
+            } else if refusal.is_some() {
+                (RunStatus::HostRefused, block_status, refusal)
+            } else {
+                (RunStatus::InProgress, block_status, None)
+            }
         };
-        store.finish_block(run, &mut attempt, status, failure.clone(), &stderr)?;
+        store.finish_block(
+            run,
+            &mut attempt,
+            status,
+            block_status,
+            failure.as_ref(),
+            &stderr,
+        )?;
         if status != RunStatus::InProgress {
             return Ok(summary(&run.run_id, status, failure.as_ref()));
         }
@@ -507,7 +522,14 @@ fn refuse_block(
     stderr: &[u8],
 ) -> Result<RunSummary> {
     let status = RunStatus::HostRefused;
-    store.finish_block(run, attempt, status, Some(failure.clone()), stderr)?;
+    store.finish_block(
+        run,
+        attempt,
+        status,
+        BlockStatus::HostRefused,
+        Some(&failure),
+        stderr,
+    )?;
     Ok(summary(&run.run_id, status, Some(&failure)))
 }
 
@@ -524,11 +546,19 @@ fn invalidate(
         run,
         block,
         RunStatus::Invalidated,
-        Some(failure.clone()),
+        BlockStatus::Invalidated,
+        Some(&failure),
         stderr,
     ) {
         Err(write) if write.status == "disk_full" && !stderr.is_empty() => {
-            store.finish_block(run, block, RunStatus::Invalidated, Some(failure), &[])?;
+            store.finish_block(
+                run,
+                block,
+                RunStatus::Invalidated,
+                BlockStatus::Invalidated,
+                Some(&failure),
+                &[],
+            )?;
         }
         other => other?,
     }
