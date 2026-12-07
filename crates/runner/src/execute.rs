@@ -2,8 +2,9 @@ use crate::{
     Deadlines,
     bench_error::{Error, Result},
     environment,
-    host::{self, HostProbe, MacHost},
+    host::{self, HostProbe, MacHost, PoweredHost},
     measurement::ProcessMemory,
+    power::{AssertionApi, MacAssertions},
     record::{
         BlockResult, BlockStatus, ProviderIdentity, RUN_REVISION, RunRecord, RunStatus,
         SettingMismatch, TrialFailure, TrialProvenance, TrialRecord,
@@ -44,6 +45,7 @@ pub(crate) fn new_run(
         path,
         thresholds.as_ref(),
         &mut MacHost,
+        &MacAssertions,
         cancelled,
     )
 }
@@ -54,6 +56,7 @@ fn start_run(
     path: &Path,
     thresholds: Option<&ThresholdCommitment>,
     probe: &mut dyn HostProbe,
+    assertions: &dyn AssertionApi,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<RunSummary> {
     let _cooperating = loaded
@@ -62,31 +65,54 @@ fn start_run(
         .as_deref()
         .map(exclusive_lock)
         .transpose()?;
+    require_real_opt_in(&loaded.suite)?;
+    let policy = &loaded.suite.host_policy;
+    let mut probe = PoweredHost::new(probe, assertions, policy);
     let environment = environment::identity()?;
-    let providers = identities(store, &loaded.suite, cancelled)?;
-    let schedule = admitted_schedule(&loaded.suite, &providers);
-    let failure = if schedule.is_empty() {
-        providers
+    // Check power before provider discovery, which can start an Engine probe.
+    let baseline = policy.keep_awake.then(|| probe.snapshot(policy, &[]));
+    let power_failure = baseline
+        .as_ref()
+        .filter(|state| !state.power_verified())
+        .map(|_| {
+            trial_failure(
+                None,
+                Status::Compromised,
+                "host policy refused work at baseline: power assertions could not be verified",
+            )
+        });
+    let providers = if power_failure.is_none() {
+        identities(store, &loaded.suite, cancelled)?
+    } else {
+        Vec::new()
+    };
+    let schedule = if power_failure.is_none() {
+        admitted_schedule(&loaded.suite, &providers)
+    } else {
+        Vec::new()
+    };
+    let (status, failure) = if let Some(failure) = power_failure {
+        (RunStatus::HostRefused, Some(failure))
+    } else if schedule.is_empty()
+        && let Some(failure) = providers
             .iter()
             .find_map(|provider| provider.admission_failure.clone())
+    {
+        (RunStatus::Failed, Some(failure))
     } else {
-        None
+        (RunStatus::InProgress, None)
     };
     let run = RunRecord {
         run_revision: RUN_REVISION,
         run_id: store.new_id()?,
         created_at_unix_ms: now()?,
-        status: if failure.is_some() {
-            RunStatus::Failed
-        } else {
-            RunStatus::InProgress
-        },
+        status,
         failure,
         suite: artifact(&loaded.bytes),
         suite_source: std::path::absolute(path)?,
         comparison_category: loaded.suite.comparison_category,
         host_policy: loaded.suite.host_policy.clone(),
-        host_baseline: probe.snapshot(&loaded.suite.host_policy, &[]),
+        host_baseline: baseline.unwrap_or_else(|| probe.snapshot(policy, &[])),
         environment,
         providers,
         schedule,
@@ -95,10 +121,10 @@ fn start_run(
         trials: Vec::new(),
     };
     store.create(&run, &loaded.bytes, thresholds)?;
-    if run.status == RunStatus::Failed {
+    if run.status != RunStatus::InProgress {
         return Ok(summary(&run.run_id, run.status, run.failure.as_ref()));
     }
-    execute(store, &run, &loaded.suite, probe, cancelled)
+    execute(store, &run, &loaded.suite, &mut probe, cancelled)
 }
 
 pub(crate) fn resume(
@@ -135,6 +161,21 @@ pub(crate) fn resume(
     for (instance, expected) in loaded.suite.providers.iter().zip(&run.providers) {
         check_pins(instance, expected)?;
     }
+    if run.status == RunStatus::HostRefused && run.providers.is_empty() {
+        return Ok(summary(&run.run_id, run.status, run.failure.as_ref()));
+    }
+    require_real_opt_in(&loaded.suite)?;
+    let mut host = MacHost;
+    let mut probe = PoweredHost::new(&mut host, &MacAssertions, &run.host_policy);
+    if run.host_policy.keep_awake && !probe.snapshot(&run.host_policy, &[]).power_verified() {
+        return Err(Error {
+            code: 7,
+            ..Error::new(
+                "host_refused",
+                "host policy refused resume: power assertions could not be verified",
+            )
+        });
+    }
     let providers = identities(&store, &loaded.suite, cancelled)?;
     if providers != run.providers {
         return Err(incompatible("reported provider identity differs"));
@@ -148,7 +189,7 @@ pub(crate) fn resume(
     if run.status != RunStatus::InProgress {
         return Ok(summary(&run.run_id, run.status, run.failure.as_ref()));
     }
-    execute(&mut store, &run, &loaded.suite, &mut MacHost, cancelled)
+    execute(&mut store, &run, &loaded.suite, &mut probe, cancelled)
 }
 
 fn check_pending(store: &mut Store) -> Result<()> {
@@ -189,12 +230,7 @@ fn admitted_schedule(suite: &Suite, providers: &[ProviderIdentity]) -> Vec<Block
     schedule
 }
 
-fn identities(
-    store: &Store,
-    suite: &Suite,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<Vec<ProviderIdentity>> {
-    let deadlines = suite.phase_deadlines();
+fn require_real_opt_in(suite: &Suite) -> Result<()> {
     for instance in &suite.providers {
         #[cfg(test)]
         if instance.settings.test_pins.is_some() {
@@ -212,6 +248,15 @@ fn identities(
             });
         }
     }
+    Ok(())
+}
+
+fn identities(
+    store: &Store,
+    suite: &Suite,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<ProviderIdentity>> {
+    let deadlines = suite.phase_deadlines();
     let mut verified_snapshots = BTreeSet::new();
     let mut klein_identities = BTreeMap::new();
     for instance in &suite.providers {

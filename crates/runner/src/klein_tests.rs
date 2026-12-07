@@ -44,6 +44,7 @@ impl HostProbe for QuietHost {
                 Source::IopmThermalWarningLevel,
             ),
             active_competitors: None,
+            power_assertions: None,
             competitors: snapshot(
                 Ok(Vec::new()),
                 Unit::ProcessList,
@@ -62,6 +63,7 @@ fn fixture_suite(root: &Path, three: bool) -> (PathBuf, LoadedSuite) {
     let source = if three { PRACTICAL } else { EXTERNAL };
     let source = source
         .replace("../../logs/gpu.lock", "gpu.lock")
+        .replace("keep_awake = true", "keep_awake = false")
         .replace("../build/venvs", "venvs")
         .replace("../adapters/python/klein.py", "entry.py")
         .replace("../build/klein-snapshot", "snapshot")
@@ -189,7 +191,15 @@ fi
 fn start(root: &Path, three: bool) -> (Store, Result<RunSummary>) {
     let (path, loaded) = fixture_suite(root, three);
     let mut store = Store::writer(&root.join("data")).unwrap();
-    let result = start_run(&mut store, loaded, &path, None, &mut QuietHost, &|| false);
+    let result = start_run(
+        &mut store,
+        loaded,
+        &path,
+        None,
+        &mut QuietHost,
+        &MacAssertions,
+        &|| false,
+    );
     (store, result)
 }
 
@@ -369,9 +379,17 @@ fn preflight_refuses_missing_and_changed_pins_and_version_before_generation() {
             _ => unreachable!(),
         };
         let mut store = Store::writer(&root.join("data")).unwrap();
-        let error = start_run(&mut store, loaded, &path, None, &mut QuietHost, &|| false)
-            .err()
-            .unwrap();
+        let error = start_run(
+            &mut store,
+            loaded,
+            &path,
+            None,
+            &mut QuietHost,
+            &MacAssertions,
+            &|| false,
+        )
+        .err()
+        .unwrap();
         assert_eq!(error.status, "incompatible_version", "{case}: {error}");
         assert!(error.detail.contains(expected), "{case}: {error}");
         assert!(
@@ -416,7 +434,16 @@ fn malformed_png_and_multiple_result_documents_cannot_enter_the_store() {
             .unwrap();
         }
         let mut store = Store::writer(&root.path().join("data")).unwrap();
-        let result = start_run(&mut store, loaded, &path, None, &mut QuietHost, &|| false).unwrap();
+        let result = start_run(
+            &mut store,
+            loaded,
+            &path,
+            None,
+            &mut QuietHost,
+            &MacAssertions,
+            &|| false,
+        )
+        .unwrap();
         assert_eq!(result.status, RunStatus::Failed);
         let record = store.show(&result.run_id).unwrap();
         let trial = record.trials.last().unwrap();

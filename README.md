@@ -183,10 +183,13 @@ Use the retained Hub snapshot from G2. It contains about 16 GB of verified
 inference files. If provisioning is needed, use the authorized Klein-only
 download command from G2 with the pinned revision and include filters.
 The runner hashes the 18 files before timing, which can affect filesystem
-cache state. Before **every real run**, confirm that other projects have no
-Siliconed jobs running through `silicontrol` and that the screen saver cannot
-start during the run. The benchmark leaves system settings in operator control.
-Keep the reference workspace's cooperating lock
+cache state. Before **every real run**, confirm that there are no Siliconed
+(`silicontrol`) jobs or other benchmark workloads running for other projects.
+Start with the display awake. Every real Klein suite sets `keep_awake = true`.
+The run worker holds temporary display and system idle-sleep assertions with
+the same semantics as `/usr/bin/caffeinate -d -i`. The assertions end with the
+worker and leave system settings intact. The activity screen still monitors
+screen saver processes at block boundaries. Keep the reference workspace's cooperating lock
 (`logs/gpu.lock`) configured. Prepare one compatible Engine executable pair
 under `build/engines/baseline/` for the three-provider run and keep the
 retained Engine model store configured read-only. [G2 snapshot setup](docs/validation/G2-providers.md#model-pins-and-download-estimate)
@@ -329,6 +332,7 @@ sample_interval_ms = 10
 minimum_free_memory_percent = 15
 maximum_swap_increase_bytes = 536870912
 require_no_thermal_warning = true
+keep_awake = false
 recovery_timeout_ms = 5000
 on_recovery_failure = "refuse"
 # competing_process_names = ["name-checked-on-presence"]
@@ -358,6 +362,16 @@ with the violation recorded. With `compromised`, the run can continue
 while marking the affected block and its trials for exclusion.
 Unavailable checks remain visible as gaps in screening. They do not
 establish a pass or clear a violation during recovery.
+
+With `keep_awake = true`, the worker acquires both IOKit assertions before
+provider discovery. The baseline and each block boundary store
+`power_assertions`, with the system-wide display assertion and the worker's
+own display and idle-system assertions. Missing or unreadable assertions
+refuse a new run at baseline with exit code 7. The record keeps the refusal
+and the available observations. An interrupted run requires fresh assertions
+on resume. A missing assertion at a block boundary enters the host recovery
+policy. The check uses IOKit state and the screen saver activity screen
+continues to provide an independent observation.
 
 ## Verify
 

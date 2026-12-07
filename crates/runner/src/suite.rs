@@ -107,6 +107,8 @@ pub struct HostPolicy {
     pub(crate) minimum_free_memory_percent: u8,
     pub(crate) maximum_swap_increase_bytes: u64,
     pub(crate) require_no_thermal_warning: bool,
+    /// Hold and verify temporary display-idle and system-idle sleep assertions.
+    pub(crate) keep_awake: bool,
     #[schemars(range(max = 300000))]
     pub(crate) recovery_timeout_ms: u32,
     /// Exact names that trigger a violation on presence.
@@ -128,6 +130,7 @@ impl Default for HostPolicy {
             minimum_free_memory_percent: 15,
             maximum_swap_increase_bytes: 512 * 1024 * 1024,
             require_no_thermal_warning: true,
+            keep_awake: false,
             recovery_timeout_ms: 5_000,
             competing_process_names: Vec::new(),
             active_competing_process_names: Vec::new(),

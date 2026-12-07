@@ -495,6 +495,11 @@
             "type": "string"
           }
         },
+        "keep_awake": {
+          "description": "Hold and verify temporary display-idle and system-idle sleep assertions.",
+          "type": "boolean",
+          "default": false
+        },
         "maximum_swap_increase_bytes": {
           "type": "integer",
           "format": "uint64",
@@ -549,6 +554,16 @@
           "type": "integer",
           "format": "uint64",
           "minimum": 0
+        },
+        "power_assertions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PowerSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "pressure": {
           "$ref": "#/$defs/Metric"
@@ -1253,6 +1268,69 @@
         }
       ]
     },
+    "Observation7": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "measured"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "estimated"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        }
+      ]
+    },
     "OutputSource": {
       "type": "string",
       "enum": [
@@ -1275,6 +1353,26 @@
         "unload",
         "stop",
         "verify_termination"
+      ]
+    },
+    "PowerSnapshot": {
+      "type": "object",
+      "properties": {
+        "runner_display": {
+          "$ref": "#/$defs/Observation7"
+        },
+        "runner_idle_system": {
+          "$ref": "#/$defs/Observation7"
+        },
+        "system_display": {
+          "$ref": "#/$defs/Observation7"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "system_display",
+        "runner_display",
+        "runner_idle_system"
       ]
     },
     "ProcessMemory": {
@@ -1714,7 +1812,8 @@
         "swap_growth",
         "thermal_warning",
         "competing_processes",
-        "active_competing_processes"
+        "active_competing_processes",
+        "power_assertions"
       ]
     }
   }

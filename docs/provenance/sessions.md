@@ -54,6 +54,16 @@
   data and lock paths and Benchmark-owned idle and CPU-busy subprocesses.
   No providers or setup tools ran, and no system settings were changed.
 
+### M6 review round 1 A1 addendum
+
+- The decision owner selected temporary display and idle-system sleep
+  assertions on 2026-12-07. Implementation inputs were the A1 review
+  addendum, the existing worker lifecycle, host policy, suites, schemas and
+  tests, and the installed macOS SDK's IOKit power management and Core
+  Foundation headers. Tests injected assertion operations and observations.
+  No real assertion, provider, Hub read or system-settings change was used
+  in this implementation session.
+
 ## 2026-12-07 — M5 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed and CPU-only on

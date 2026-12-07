@@ -148,6 +148,22 @@ visible busy process. macOS exposes no public per-process GPU counter. The
 screen uses CPU activity as a proxy.
 [Apple XNU CPU accounting](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/osfmk/kern/bsd_kern.c#L1182-L1198)
 
+Real Klein suites enable `keep_awake`, which defaults to false. Before
+provider discovery and while holding the cooperating lock, the run worker
+takes `PreventUserIdleDisplaySleep` and `PreventUserIdleSystemSleep` using
+`IOPMAssertionCreateWithName`. Each acquired ID is released when the worker
+leaves the run, including partial acquisition and early refusal. The
+assertions are process-scoped and leave settings unchanged.
+`IOPMCopyAssertionsStatus` supplies the system-wide display level and
+`IOPMAssertionCopyProperties` supplies the worker's two levels. The run
+records three independent boolean observations at baseline and at every
+block boundary. An unavailable level includes a reason. Unless all three
+are verified active at baseline, the runner records `host_refused` before
+provider discovery. Resume reacquires and verifies the assertions before
+probing providers. A failed verification on resume keeps the saved run
+available for a later attempt. Boundary failures feed the existing
+host recovery policy.
+
 The runner stores the run baseline and each block's preflight and teardown
 checks. A check retains its first host snapshot, the last retry snapshot
 when it polls, elapsed recovery time and outstanding violations. Recovery

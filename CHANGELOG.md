@@ -46,3 +46,5 @@
 - Screen real Klein competitors by CPU activity while preserving the
   presence screen for idle daemons that can hold model memory. Record matched
   processes and their CPU observations at host boundaries.
+- Hold temporary IOKit display and idle-system sleep assertions during real
+  Klein runs, with baseline refusal and recorded state at block boundaries.

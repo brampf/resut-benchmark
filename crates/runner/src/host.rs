@@ -1,6 +1,7 @@
 use crate::{
     execute::now,
     measurement::{Method, Metric, Observation, Scope, Source, Unit},
+    power::{AssertionApi, PowerSnapshot, RunPower},
     suite::HostPolicy,
 };
 use resut_bench_adapters::{
@@ -50,10 +51,46 @@ pub(crate) struct HostSnapshot {
     pub(crate) competitors: Metric<Vec<Competitor>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) active_competitors: Option<Metric<Vec<ActiveCompetitor>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) power_assertions: Option<PowerSnapshot>,
 }
 
 pub(crate) trait HostProbe {
     fn snapshot(&mut self, policy: &HostPolicy, owned: &[OwnedProcess]) -> HostSnapshot;
+}
+
+pub(crate) struct PoweredHost<'a> {
+    probe: &'a mut dyn HostProbe,
+    power: Option<RunPower<'a>>,
+}
+
+impl<'a> PoweredHost<'a> {
+    pub fn new(
+        probe: &'a mut dyn HostProbe,
+        api: &'a dyn AssertionApi,
+        policy: &HostPolicy,
+    ) -> Self {
+        Self {
+            probe,
+            power: policy.keep_awake.then(|| RunPower::acquire(api)),
+        }
+    }
+}
+
+impl HostProbe for PoweredHost<'_> {
+    fn snapshot(&mut self, policy: &HostPolicy, owned: &[OwnedProcess]) -> HostSnapshot {
+        let mut state = self.probe.snapshot(policy, owned);
+        state.power_assertions = self.power.as_ref().map(RunPower::snapshot);
+        state
+    }
+}
+
+impl HostSnapshot {
+    pub fn power_verified(&self) -> bool {
+        self.power_assertions
+            .as_ref()
+            .is_some_and(PowerSnapshot::verified)
+    }
 }
 
 pub(crate) struct MacHost;
@@ -103,6 +140,7 @@ impl HostProbe for MacHost {
                 |(pid, name)| Competitor { pid, name },
             ),
             active_competitors,
+            power_assertions: None,
         }
     }
 }
@@ -242,6 +280,7 @@ pub(crate) enum Violation {
     ThermalWarning,
     CompetingProcesses,
     ActiveCompetingProcesses,
+    PowerAssertions,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
@@ -337,6 +376,10 @@ fn update_violations(
                 state.active_competitors.as_ref(),
                 policy.active_competitor_min_cpu_percent,
             ),
+        ),
+        (
+            Violation::PowerAssertions,
+            Some(policy.keep_awake && !state.power_verified()),
         ),
     ] {
         match failed {

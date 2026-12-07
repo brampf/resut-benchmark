@@ -28,6 +28,7 @@ impl Case {
         let suite = temp.path().join("suite.toml");
         let text = SUITE
             .replace("../../logs/gpu.lock", "gpu.lock")
+            .replace("keep_awake = true", "keep_awake = false")
             .replace("../../resut-engine/build/g6a-model-store", "fixture-store")
             .replace("../build/engines/", "engines/")
             .replace("warmups = 1", "warmups = 0")

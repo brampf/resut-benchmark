@@ -21,6 +21,7 @@ profile = "reference"
 guidance = 1.0
 
 [host_policy]
+keep_awake = true
 minimum_free_memory_percent = 15
 maximum_swap_increase_bytes = 536870912
 require_no_thermal_warning = true
