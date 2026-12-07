@@ -1,11 +1,11 @@
 use super::*;
 use crate::{
     host::{Competitor, HostSnapshot, Level, Violation, snapshot},
-    measurement::{Source, Unit},
+    measurement::{Source, TrialMetrics, Unit},
 };
 use resut_bench_adapters::OwnedProcess;
 use serde_json::json;
-use std::{collections::VecDeque, fs, io};
+use std::{collections::VecDeque, fs, io, time::Duration};
 
 struct Script(VecDeque<HostSnapshot>);
 

@@ -3,6 +3,10 @@
   "title": "Suite",
   "type": "object",
   "properties": {
+    "aa_control": {
+      "type": "boolean",
+      "default": false
+    },
     "comparison_category": {
       "$ref": "#/$defs/Category"
     },
@@ -10,8 +14,7 @@
       "type": [
         "string",
         "null"
-      ],
-      "pattern": "^/"
+      ]
     },
     "deadlines_ms": {
       "$ref": "#/$defs/PhaseLimits",
@@ -163,17 +166,18 @@
           "$ref": "#/$defs/AdapterKind"
         },
         "executable": {
-          "type": "string",
-          "pattern": "^/"
+          "type": "string"
         },
         "id": {
           "type": "string",
           "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
         },
         "settings": {
-          "$ref": "#/$defs/MockSettings",
+          "$ref": "#/$defs/InstanceSettings",
           "default": {
+            "daemon": null,
             "mode": "per_invocation",
+            "model_store": null,
             "scenario": null
           }
         }
@@ -184,6 +188,38 @@
         "adapter",
         "executable"
       ]
+    },
+    "InstanceSettings": {
+      "type": "object",
+      "properties": {
+        "daemon": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "mode": {
+          "$ref": "#/$defs/Lifecycle",
+          "default": "per_invocation"
+        },
+        "model_store": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "scenario": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^/"
+        }
+      },
+      "additionalProperties": false
     },
     "Lifecycle": {
       "type": "string",
@@ -197,24 +233,6 @@
       "format": "uint32",
       "maximum": 3600000,
       "minimum": 1
-    },
-    "MockSettings": {
-      "type": "object",
-      "properties": {
-        "mode": {
-          "$ref": "#/$defs/Lifecycle",
-          "default": "per_invocation"
-        },
-        "scenario": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null,
-          "pattern": "^/"
-        }
-      },
-      "additionalProperties": false
     },
     "PhaseLimits": {
       "type": "object",
@@ -357,6 +375,13 @@
     "Workload": {
       "type": "object",
       "properties": {
+        "guidance": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
         "height": {
           "type": "integer",
           "format": "uint32",

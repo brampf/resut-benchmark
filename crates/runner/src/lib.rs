@@ -2,6 +2,7 @@ mod environment;
 mod execute;
 mod host;
 mod measurement;
+mod run_provider;
 
 pub mod record;
 mod store;

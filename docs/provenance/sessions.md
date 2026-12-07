@@ -11,17 +11,25 @@
   - `docs/adr/0002-paths-and-permissions.md`
   - `docs/adr/0004-compatibility.md`
   - `docs/adr/0006-schema-conformance.md`
+  - `docs/adr/0009-offline-flux-model-store.md`
   - `docs/adr/0011-local-flux-daemon.md`
+  - `docs/adr/0012-flux-memory-and-seed.md`
   - `docs/adr/0015-two-model-serving.md`
-  - `schemas/v1/capabilities.schema.json`
-  - `schemas/v1/daemon-status.schema.json`
-  - `tests/fixtures/contracts/evidence/outputs/notes.txt` (bytes hashed,
-    SHA-256 `eb7e2ea0a754bc647c7048506ab57881b3cf00de6bc3fb7c8240bab6e97fb6d1`).
-- Inspected Git tree metadata for the permitted public paths and the
-  contract fixture directory listing in the checkout. The fixture directory
-  contains one text payload and no JSON documents. No fixture corpus was
-  copied or replayed. M4 stopped at decision 11 as recorded in
-  [PLAN.md](../../PLAN.md#m4--resut-engine-provider-and-build-versus-build-runs).
+  - `docs/validation/RESULTS.md` (G5c and G6c sections only)
+  - `schemas/README.md`
+  - All 18 `schemas/v1/*.schema.json` and 18 `schemas/fixtures/*.json`
+    files, enumerated with their hashes in the
+    [copy manifest](../../schemas/engine/v1/SHA256SUMS).
+  - `tests/fixtures/contracts/evidence/outputs/notes.txt`, the synthetic
+    artifact paired with the evidence-bundle fixture.
+- The initial fixture lookup covered only `tests/fixtures/contracts/`.
+  The reviewer corrected the input path to the published
+  `schemas/fixtures/` corpus and authorized access to the whole
+  `schemas/` directory. The continuation copied the contract data from
+  the pinned commit and replayed selected cases using Benchmark-owned
+  stand-in executables. The copied schemas, fixtures and artifact are
+  enumerated by SHA-256. The Engine README identifies MIT for original code,
+  and its schema guide identifies the fixtures as synthetic.
 - No Engine source, research corpus or provider source was read. No Engine
   binary was executed. No GPU, Engine model store or shared GPU lock was used.
 

@@ -1,0 +1,103 @@
+# Resut Engine adapter
+
+The adapter uses the Engine 0.1.x public CLI with discovery revision 1,
+CLI machine revision 1 (inclusive range 1–1), and revision 1 requests,
+results and IPC reply documents. The published contract data at Engine
+commit `deb3d234567fc6231f57396a7324814ff584d661` is copied into
+[`schemas/engine/v1/`](../../schemas/engine/v1/). The
+[source revision](../../schemas/engine/v1/SOURCE_COMMIT) and
+[SHA-256 manifest](../../schemas/engine/v1/SHA256SUMS) cover its provenance.
+The loader validates Engine documents with an independent, offline
+Draft 2020-12 validator and requires unique JSON members.
+
+## Published interface inputs
+
+Accessed 2026-12-07 at the pinned Engine commit. Engine README describes the
+two-binary layout, private data and runtime overrides, the model-store
+override, generation and managed PNG paths. Engine ADR 0001 specifies exit
+codes and machine stdout. ADRs 0002 and 0004 specify path and revision
+handling. ADR 0006 and `schemas/README.md` describe schema and fixture
+validation. ADRs 0009, 0011, 0012 and 0015 and the G5c/G6c validation results
+describe the store, daemon lifetime, residency and allocator scopes.
+The [session record](../provenance/sessions.md#2026-12-07--m4-implementation)
+lists the exact permitted inputs.
+
+## Workload admission and teardown
+
+- Each suite instance specifies an executable named `resut`, its sibling
+  `settings.daemon` named `resutd`, and `settings.model_store`. The suite also
+  specifies the workload profile and guidance and the cooperating lock
+  path. Relative Engine and lock paths resolve from the original suite
+  directory. The Benchmark passes the explicit store path to the CLI for
+  read-only generation and the Engine's shared lease. The command set uses
+  discovery, startup, generation, queries and shutdown.
+- Before a run starts, `--version --json` and `capabilities --json` verify
+  the interface. An incompatible revision returns `incompatible_version`
+  with exit 3 before a daemon or job starts. Build labels include the
+  reported commit, dirty state, variant, version, profile and features, and
+  both measured SHA-256 digests. Dirty builds carry a
+  `dirty, not reproducible` label. Identical daemon digests require
+  `aa_control = true`. Both binary digests are rechecked before and after each
+  block. A mismatch invalidates the run and changed pins refuse resume.
+- Every block gets a unique private scratch directory outside the
+  Benchmark store, with separate `RESUT_DATA_ROOT` and `RESUT_RUNTIME_ROOT`.
+  The block checks the advertised model revision, task, profile, precision,
+  scheduler, geometry, steps and guidance before startup. A capability
+  refusal records an unsupported trial and excludes that block. Other
+  instances can still run in the declared schedule.
+- `start --json` measures process-cold startup through ready status.
+  `model list --json` must report the specified model as available
+  before the first generate and resident before each warm generate.
+  `generate --request FILE --json` blocks until a terminal result. The
+  model-cold trial includes first model load. The runner records the job
+  ID and the full reported effective settings. Prompt is retained as immutable
+  requested input because the result does not echo it.
+- Successful trials match the result descriptor against
+  `artifact inspect ID --json`. The runner reads the managed PNG below
+  the private object's directory, verifies its byte count, SHA-256 and
+  IHDR dimensions, and imports the verified bytes. The cap for one store
+  object is 20 MiB and the default total remains 256 MiB. Engine refusals
+  are stored using stable codes. `resource_refused` is a failed trial,
+  `unsupported_*` is unsupported, and `incompatible_version` is a
+  compatibility failure. A refused generate is never resubmitted.
+- `stop --json` precedes process verification and any process-group
+  signals. The runner verifies the observed launcher tree and checks for
+  new processes at the pinned daemon executable. Signals target only
+  observed, identity-checked members of the owned process group. A
+  surviving escaped daemon or an unverified stop compromises the block.
+  CLI stderr is retained for diagnosis and never used to interpret a result.
+
+## Measurements and interruption
+
+For generation, the host monotonic interval starts at CLI spawn and ends at
+artifact verification. Residency checks precede this interval. The CLI
+lifetime RSS and footprint are recorded as `cli_memory`. The daemon's
+`memory` field uses M3's sampled peaks, including the sample count and target
+interval. The block records any available daemon lifetime footprint.
+Process-cold `memory` covers the start CLI. macOS wait4 lifetime RSS is
+unavailable for a daemon outside the Benchmark's direct children. A daemon
+that starts and reparents before the runner observes its ancestry can leave
+sampled counters unavailable. The pinned-executable census is a termination
+check and does not establish ownership for signalling or sampling.
+
+The `engine` measurement list retains allocator observations, including
+`mlx_peak_bytes`, `mlx_model_load_peak_bytes`, end-of-job active and cached
+bytes, and the admission estimate when supplied. Each carries source
+`engine_result`, scope, and the reported Engine source, stage and observation.
+Estimates retain their reported reason and method. The OS counters cover
+process memory, while the allocator reports its own tracked allocations.
+
+The worker syncs a pending provider record to the Benchmark data root before
+each block starts. It clears this record only after verified cleanup. A
+worker SIGKILL can leave a provider running. The next `run` or `resume` in
+that data root reports `compromised` (exit 4), records the affected block
+as compromised and excludes it from statistics. The pending record
+and its scratch path remain available for diagnosis and documented provider
+shutdown. After independently establishing termination, the operator can
+archive `pending-provider.json` while the data root is idle and start a
+fresh run. Keep the compromised run as evidence. This fallback requires
+no signalling from recovered PID data.
+
+The [pure tests](../../crates/runner/tests/m4_engine.rs) drive temporary
+stand-in executables using the vendored fixtures. The real tier is reserved
+for the reviewer after the decision owner confirms.

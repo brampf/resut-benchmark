@@ -11,7 +11,7 @@ use std::{
     fs::{File, OpenOptions},
     io::{self, Read},
     os::unix::fs::OpenOptionsExt,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     time::Duration,
 };
 
@@ -30,8 +30,9 @@ pub struct Suite {
     #[serde(default = "sample_interval")]
     #[schemars(range(min = 1, max = 60000))]
     pub sample_interval_ms: u32,
-    #[schemars(regex(pattern = "^/"))]
     pub cooperating_lock: Option<PathBuf>,
+    #[serde(default)]
+    pub aa_control: bool,
     #[serde(default = "one")]
     #[schemars(range(max = 10000))]
     warmups: u32,
@@ -80,6 +81,7 @@ pub struct Workload {
     pub precision: String,
     #[schemars(length(min = 1, max = 256))]
     pub profile: Option<String>,
+    pub guidance: Option<f64>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
@@ -135,10 +137,19 @@ pub struct Instance {
     #[schemars(regex(pattern = "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"))]
     pub id: String,
     pub adapter: AdapterKind,
-    #[schemars(regex(pattern = "^/"))]
     pub executable: PathBuf,
     #[serde(default)]
-    pub settings: MockSettings,
+    pub settings: InstanceSettings,
+}
+
+impl Instance {
+    pub(crate) fn mode(&self) -> Mode {
+        if self.adapter == AdapterKind::ResutEngine {
+            Mode::Resident
+        } else {
+            self.settings.mode.into()
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
@@ -152,10 +163,12 @@ pub enum AdapterKind {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-pub struct MockSettings {
+pub struct InstanceSettings {
     pub mode: Lifecycle,
     #[schemars(regex(pattern = "^/"))]
     pub scenario: Option<PathBuf>,
+    pub daemon: Option<PathBuf>,
+    pub model_store: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, JsonSchema)]
@@ -216,6 +229,8 @@ pub struct TrialSlot {
 #[serde(rename_all = "snake_case")]
 pub enum TrialKind {
     Cold,
+    ProcessCold,
+    ModelCold,
     Warmup,
     Measured,
 }
@@ -227,6 +242,49 @@ pub(crate) struct LoadedSuite {
 }
 
 impl LoadedSuite {
+    pub fn resolve_paths(&mut self, source: &Path) -> Result<()> {
+        let source = std::path::absolute(source)?;
+        let base = source
+            .parent()
+            .ok_or_else(|| Error::invalid("suite path has no parent"))?;
+        let resolve = |path: &mut PathBuf| {
+            if path.is_relative() {
+                let mut absolute = PathBuf::new();
+                for component in base.join(&*path).components() {
+                    if component == Component::ParentDir {
+                        absolute.pop();
+                    } else {
+                        absolute.push(component);
+                    }
+                }
+                *path = absolute;
+            }
+        };
+        if let Some(lock) = &mut self.suite.cooperating_lock {
+            resolve(lock);
+        }
+        for provider in &mut self.suite.providers {
+            if provider.adapter == AdapterKind::ResutEngine {
+                resolve(&mut provider.executable);
+                resolve(
+                    provider
+                        .settings
+                        .daemon
+                        .as_mut()
+                        .expect("validated daemon path"),
+                );
+                resolve(
+                    provider
+                        .settings
+                        .model_store
+                        .as_mut()
+                        .expect("validated model store path"),
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub fn read(path: &Path, expected: Option<&str>) -> Result<Self> {
         let bytes = read_bounded(path, MAX_SUITE_BYTES).map_err(|error| {
             if error.kind() == io::ErrorKind::NotFound {
@@ -238,7 +296,9 @@ impl LoadedSuite {
                 error.into()
             }
         })?;
-        Self::parse(bytes, expected)
+        let mut loaded = Self::parse(bytes, expected)?;
+        loaded.resolve_paths(path)?;
+        Ok(loaded)
     }
 
     pub fn parse(bytes: Vec<u8>, expected: Option<&str>) -> Result<Self> {
@@ -332,10 +392,6 @@ impl Suite {
                 .any(|name| invalid_label(name))
             || !(1..=60_000).contains(&self.sample_interval_ms)
             || self
-                .cooperating_lock
-                .as_ref()
-                .is_some_and(|path| !path.is_absolute())
-            || self
                 .deadlines()
                 .any(|(_, ms)| !(1..=3_600_000).contains(&ms))
         {
@@ -359,7 +415,8 @@ impl Suite {
                     provider.id
                 )));
             }
-            if !provider.executable.is_absolute()
+            if (provider.adapter != AdapterKind::ResutEngine && !provider.executable.is_absolute())
+                || provider.executable.as_os_str().is_empty()
                 || provider
                     .settings
                     .scenario
@@ -370,7 +427,34 @@ impl Suite {
                     "executable and scenario paths must be absolute",
                 ));
             }
-            if provider.adapter != AdapterKind::Mock
+            if provider.adapter == AdapterKind::ResutEngine {
+                let expected_daemon = provider.executable.with_file_name("resutd");
+                if provider
+                    .executable
+                    .file_name()
+                    .is_none_or(|name| name != "resut")
+                    || provider.settings.daemon.as_ref() != Some(&expected_daemon)
+                    || provider
+                        .settings
+                        .model_store
+                        .as_ref()
+                        .is_none_or(|path| path.as_os_str().is_empty())
+                    || provider.settings.scenario.is_some()
+                    || !matches!(provider.settings.mode, Lifecycle::PerInvocation)
+                    || workload.profile.is_none()
+                    || workload
+                        .guidance
+                        .is_none_or(|guidance| !guidance.is_finite())
+                    || self.cooperating_lock.is_none()
+                {
+                    return Err(Error::invalid(
+                        "Engine requires a resut/resutd sibling pair, model_store, profile, guidance and cooperating_lock",
+                    ));
+                }
+            } else if provider.settings.daemon.is_some() || provider.settings.model_store.is_some()
+            {
+                return Err(Error::invalid("daemon and model_store are Engine settings"));
+            } else if provider.adapter != AdapterKind::Mock
                 && (provider.settings.scenario.is_some()
                     || !matches!(provider.settings.mode, Lifecycle::PerInvocation))
             {
@@ -392,8 +476,12 @@ impl Suite {
         let resident_count = self
             .providers
             .iter()
-            .filter(|p| matches!(p.settings.mode, Lifecycle::Resident))
-            .count() as u64;
+            .map(|p| match (p.adapter, p.mode()) {
+                (AdapterKind::ResutEngine, _) => 2,
+                (_, Mode::Resident) => 1,
+                _ => 0,
+            })
+            .sum::<u64>();
         let maximum = trials_per_instance
             .saturating_mul(u64::from(n))
             .saturating_add(resident_count)
@@ -428,7 +516,10 @@ impl Suite {
                     });
                     next += 1;
                 };
-                if matches!(provider.settings.mode, Lifecycle::Resident) {
+                if provider.adapter == AdapterKind::ResutEngine {
+                    append(TrialKind::ProcessCold, (0, self.workload.seeds[0]));
+                    append(TrialKind::ModelCold, (0, self.workload.seeds[0]));
+                } else if provider.mode() == Mode::Resident {
                     append(TrialKind::Cold, (0, self.workload.seeds[0]));
                 }
                 for _ in 0..self.warmups {
@@ -454,9 +545,18 @@ impl Suite {
 }
 
 impl Workload {
+    pub(crate) fn engine_settings(&self) -> BTreeMap<String, serde_json::Value> {
+        self.request(&TrialSlot {
+            trial_id: 0,
+            prompt_index: 0,
+            seed: self.seeds[0],
+            kind: TrialKind::ModelCold,
+        })
+    }
+
     pub(crate) fn request(&self, slot: &TrialSlot) -> BTreeMap<String, serde_json::Value> {
         use serde_json::json;
-        BTreeMap::from([
+        let mut settings = BTreeMap::from([
             ("model".into(), json!(self.model)),
             ("model_revision".into(), json!(self.model_revision)),
             ("prompt".into(), json!(self.prompts[slot.prompt_index])),
@@ -467,7 +567,11 @@ impl Workload {
             ("scheduler".into(), json!(self.scheduler)),
             ("precision".into(), json!(self.precision)),
             ("profile".into(), json!(self.profile)),
-        ])
+        ]);
+        if let Some(guidance) = self.guidance {
+            settings.insert("guidance".into(), json!(guidance));
+        }
+        settings
     }
 }
 

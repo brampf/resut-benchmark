@@ -17,6 +17,7 @@ const SUITE_SHA: &str = "1646a89b88cc743ad95eb206d78d25f3a315e14704bc8daeb64bfc0
 const RUN: &str = include_str!("../../../schemas/benchmark/v2/fixtures/run.json");
 const SUITE_SCHEMA: &str = include_str!("../../../schemas/benchmark/v1/suite.schema.json");
 const RUN_SCHEMA: &str = include_str!("../../../schemas/benchmark/v2/run.schema.json");
+const CURRENT_RUN_SCHEMA: &str = include_str!("../../../schemas/benchmark/v3/run.schema.json");
 
 struct Case {
     dir: tempfile::TempDir,
@@ -115,7 +116,7 @@ fn published_schemas_match_types_and_validate_fixtures() {
         json!(schemars::schema_for!(Suite))
     );
     assert_eq!(
-        serde_json::from_str::<Value>(RUN_SCHEMA).unwrap(),
+        serde_json::from_str::<Value>(CURRENT_RUN_SCHEMA).unwrap(),
         json!(schemars::schema_for!(RunRecord))
     );
     let suite = json!(toml::from_str::<toml::Value>(SUITE).unwrap());
@@ -322,7 +323,7 @@ fn runs_from_read_only_install_and_keeps_build_identity_and_objects() {
     );
     let id = string(&result, "run_id");
     let show = case.show(id);
-    validator(RUN_SCHEMA).validate(&show).unwrap();
+    validator(CURRENT_RUN_SCHEMA).validate(&show).unwrap();
     assert_eq!(show["status"], "complete");
     assert_eq!(show["finished_blocks"], 4);
     assert_eq!(show["block_results"].as_array().unwrap().len(), 4);
@@ -416,7 +417,7 @@ fn records_all_effective_settings_mismatches() {
             .collect::<Vec<_>>(),
         ["rng", "scheduler", "width"]
     );
-    validator(RUN_SCHEMA).validate(&show).unwrap();
+    validator(CURRENT_RUN_SCHEMA).validate(&show).unwrap();
 }
 
 #[test]
@@ -522,7 +523,7 @@ fn sigkill_drains_owned_tree_and_resume_preserves_finished_trials() {
         .collect();
     assert_eq!(ids.len(), trials.len());
     assert!((7..=9).all(|abandoned| !ids.contains(&abandoned)));
-    validator(RUN_SCHEMA).validate(&after).unwrap();
+    validator(CURRENT_RUN_SCHEMA).validate(&after).unwrap();
     assert_eq!(case.path("data/scratch").read_dir().unwrap().count(), 0);
     assert_eq!(
         document(case.cmd().args(["resume", &id]).output().unwrap(), 0)["status"],

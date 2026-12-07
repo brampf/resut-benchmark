@@ -1,0 +1,759 @@
+mod contract;
+
+use crate::{
+    Fault, Mode, Outcome, Phase, PhaseContext, PhaseData, Provider, Status,
+    measurement::{GenerationMeasurements, MemoryCounters, Sampler, TrialMemory},
+    process::{DIAGNOSTIC_LIMIT, OwnedProcess, Process, executable_processes},
+};
+use contract::{
+    BUILD, CAPABILITIES, DAEMON, ERROR, IPC, REQUEST, RESULT, document, malformed, validate,
+};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    ffi::{CStr, CString},
+    fs::{self, OpenOptions},
+    io::Read,
+    os::{
+        fd::{AsRawFd, FromRawFd},
+        unix::fs::{DirBuilderExt, OpenOptionsExt},
+    },
+    path::{Path, PathBuf},
+    process::{Command, ExitStatus},
+    time::{Duration, Instant},
+};
+
+pub const MAX_ENGINE_PNG_BYTES: u64 = 20 * 1024 * 1024;
+type Settings = BTreeMap<String, Value>;
+
+pub struct EngineProvider {
+    executable: PathBuf,
+    daemon_path: PathBuf,
+    model_store: PathBuf,
+    scratch: PathBuf,
+    sample_interval: Duration,
+    daemon_sha256: String,
+    start_attempted: bool,
+    starting: Option<Process>,
+    daemon: Option<OwnedProcess>,
+    existing_daemons: Vec<OwnedProcess>,
+    build: Option<Value>,
+    workload: Option<Settings>,
+    trial: Option<(PathBuf, Settings, bool)>,
+    output: Option<Vec<u8>>,
+    job_id: Option<String>,
+    measurements: Vec<Value>,
+    generation: Option<GenerationMeasurements>,
+    cli_memory: Option<MemoryCounters>,
+    cli_finished_at: Option<Instant>,
+    lifetime: Option<MemoryCounters>,
+    stderr: Vec<u8>,
+}
+
+impl EngineProvider {
+    pub fn new(
+        executable: PathBuf,
+        daemon_path: PathBuf,
+        daemon_sha256: String,
+        model_store: PathBuf,
+        scratch: PathBuf,
+        sample_interval: Duration,
+    ) -> Result<Self, Fault> {
+        for root in ["data", "run"] {
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .create(scratch.join(root))?;
+        }
+        Ok(Self {
+            executable,
+            daemon_path: daemon_path.canonicalize()?,
+            model_store,
+            scratch,
+            sample_interval,
+            daemon_sha256,
+            start_attempted: false,
+            starting: None,
+            daemon: None,
+            existing_daemons: Vec::new(),
+            build: None,
+            workload: None,
+            trial: None,
+            output: None,
+            job_id: None,
+            measurements: Vec::new(),
+            generation: None,
+            cli_memory: None,
+            cli_finished_at: None,
+            lifetime: None,
+            stderr: Vec::new(),
+        })
+    }
+
+    pub fn set_workload(&mut self, settings: Settings) {
+        self.workload = Some(settings);
+    }
+
+    pub fn configure_trial(&mut self, scratch: PathBuf, settings: Settings, model_cold: bool) {
+        self.trial = Some((scratch, settings, model_cold));
+    }
+
+    pub fn take_build(&mut self) -> Option<Value> {
+        self.build.take()
+    }
+
+    pub fn expect_build(&mut self, build: Value) {
+        self.build = Some(build);
+    }
+
+    pub fn take_output(&mut self) -> Option<Vec<u8>> {
+        self.output.take()
+    }
+
+    pub fn take_job_id(&mut self) -> Option<String> {
+        self.job_id.take()
+    }
+
+    pub fn take_measurements(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.measurements)
+    }
+
+    pub fn take_generation(&mut self) -> Option<GenerationMeasurements> {
+        self.generation.take()
+    }
+
+    pub fn take_cli_memory(&mut self) -> Option<MemoryCounters> {
+        self.cli_memory.take()
+    }
+
+    pub fn take_lifetime(&mut self) -> Option<MemoryCounters> {
+        self.lifetime.take()
+    }
+
+    pub fn unverified_owned(&self) -> Vec<OwnedProcess> {
+        self.starting
+            .iter()
+            .flat_map(Process::owned_processes)
+            .collect()
+    }
+
+    fn spawn(&self, arguments: &[&str], measure: bool) -> Result<Process, Fault> {
+        let mut command = Command::new(&self.executable);
+        command
+            .args(arguments)
+            .arg("--json")
+            .env("RESUT_DATA_ROOT", self.scratch.join("data"))
+            .env("RESUT_RUNTIME_ROOT", self.scratch.join("run"))
+            .env("RESUT_MODEL_STORE_ROOT", &self.model_store)
+            .env_remove("RESUT_MEMORY_BUDGET_BYTES")
+            .env_remove("RESUT_WAITING_JOBS")
+            .env_remove("RESUT_CONNECTIONS");
+        Process::spawn(&mut command, false, measure)
+    }
+
+    fn retain_stderr(&mut self, process: &mut Process) {
+        let bytes = process.take_stderr();
+        self.stderr
+            .extend_from_slice(&bytes[..bytes.len().min(DIAGNOSTIC_LIMIT - self.stderr.len())]);
+    }
+
+    fn exchange(
+        &mut self,
+        args: &[&str],
+        context: PhaseContext<'_>,
+        measure: bool,
+        sampler: Option<&mut Sampler>,
+    ) -> Result<(ExitStatus, Value), Fault> {
+        context.check()?;
+        let mut process = self.spawn(args, measure)?;
+        let reply = process.command_output(context, self.daemon.zip(sampler));
+        if measure {
+            self.cli_finished_at = Some(Instant::now());
+        }
+        let cleanup = process.terminate();
+        self.retain_stderr(&mut process);
+        if measure {
+            self.cli_memory = process.take_high_water();
+        }
+        cleanup?;
+        let (exit, bytes) = reply?;
+        Ok((exit, document(&bytes)?))
+    }
+
+    fn response(
+        &mut self,
+        args: &[&str],
+        schema: &jsonschema::Validator,
+        context: PhaseContext<'_>,
+    ) -> Result<Value, Fault> {
+        let (exit, value) = self.exchange(args, context, false, None)?;
+        successful(exit, value, schema)
+    }
+
+    fn capabilities(&mut self, context: PhaseContext<'_>) -> Result<Value, Fault> {
+        let (exit, value) = self.exchange(&["capabilities"], context, false, None)?;
+        if exit.success()
+            && value["discovery_revision"]
+                .as_u64()
+                .is_some_and(|rev| rev != 1)
+        {
+            return Err(incompatible("unsupported Engine discovery revision"));
+        }
+        let value = successful(exit, value, &CAPABILITIES)?;
+        engine_series(&value["engine"])?;
+        if !includes(&value["interfaces"]["cli"], &json!(1)) {
+            return Err(incompatible(
+                "Engine CLI revision range 1..=1 has no overlap",
+            ));
+        }
+        Ok(value)
+    }
+
+    fn start(&mut self, context: PhaseContext<'_>) -> Result<(), Fault> {
+        self.existing_daemons = executable_processes(&self.daemon_path)?;
+        self.start_attempted = true;
+        let started = Instant::now();
+        self.starting = Some(self.spawn(&["start"], true)?);
+        let process = self.starting.as_mut().expect("start command");
+        let reply = process.command_output(context, None);
+        let memory = process.take_high_water();
+        let reply = reply.and_then(|(exit, bytes)| {
+            let value = successful(exit, document(&bytes)?, &DAEMON)?;
+            self.check_epoch(&value["engine"])?;
+            if value["state"] != "ready" {
+                return Err(malformed("Engine start did not report ready"));
+            }
+            Ok(())
+        });
+        self.generation = Some(GenerationMeasurements {
+            wall_time: started.elapsed(),
+            memory: TrialMemory::HighWater(memory.unwrap_or_else(|| {
+                MemoryCounters::unavailable("start CLI resource usage was not obtained")
+            })),
+        });
+        self.daemon = self
+            .starting
+            .as_mut()
+            .expect("start command")
+            .observe_owned()?
+            .into_iter()
+            .find(|process| process.executable_is(&self.daemon_path));
+        reply
+    }
+
+    fn check_epoch(&self, identity: &Value) -> Result<(), Fault> {
+        for key in [
+            "git_commit",
+            "dirty",
+            "variant",
+            "engine_version",
+            "profile",
+            "features",
+        ] {
+            if self
+                .build
+                .as_ref()
+                .is_some_and(|build| build[key] != identity[key])
+            {
+                return Err(incompatible(
+                    "running daemon reports a different build identity",
+                ));
+            }
+        }
+        if identity["binary_sha256"] != self.daemon_sha256 {
+            return Err(incompatible(
+                "running daemon digest differs from the pinned resutd",
+            ));
+        }
+        Ok(())
+    }
+
+    fn confirm_residency(
+        &mut self,
+        requested: &Settings,
+        cold: bool,
+        context: PhaseContext<'_>,
+    ) -> Result<(), Fault> {
+        let value = self.response(&["model", "list"], &IPC, context)?;
+        let reply = &value["reply"];
+        if reply["kind"] != "models" {
+            return Err(malformed("model list returned a different reply kind"));
+        }
+        let model = array(&reply["models"])
+            .iter()
+            .find(|model| {
+                model["model"] == requested["model"]
+                    && model["revision"] == requested["model_revision"]
+            })
+            .ok_or_else(|| {
+                Fault::new(
+                    Status::Unsupported,
+                    "requested model revision absent from model list",
+                )
+            })?;
+        let expected = if cold { "available" } else { "resident" };
+        if model["state"] != expected {
+            return Err(Fault::new(
+                Status::Unsupported,
+                format!(
+                    "expected Engine model state {expected}, got {}",
+                    model["state"]
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn generate(&mut self, context: PhaseContext<'_>) -> Result<PhaseData, Fault> {
+        let (scratch, requested, model_cold) = self
+            .trial
+            .take()
+            .ok_or_else(|| malformed("missing trial configuration"))?;
+        self.confirm_residency(&requested, model_cold, context)?;
+        let request = generation_request(&requested)?;
+        let file = scratch.join("request.json");
+        fs::write(
+            &file,
+            serde_json::to_vec(&request).expect("serializable request"),
+        )?;
+        let mut sampler = Sampler::new(self.sample_interval);
+        let started = Instant::now();
+        let result = self.exchange(
+            &[
+                "generate",
+                "--request",
+                file.to_str()
+                    .ok_or_else(|| malformed("request path must be UTF-8"))?,
+            ],
+            context,
+            true,
+            Some(&mut sampler),
+        );
+        let exchange_finished = self.cli_finished_at.take().unwrap_or_else(Instant::now);
+        let result = match result {
+            Ok((exit, value)) => self.collect_result(exit, value, context),
+            Err(error) => Err(error),
+        };
+        let end = if result.is_ok() || self.job_id.is_some() {
+            Instant::now()
+        } else {
+            exchange_finished
+        };
+        self.generation = Some(GenerationMeasurements {
+            wall_time: end - started,
+            memory: TrialMemory::Sampled(sampler.finish()),
+        });
+        result
+    }
+
+    fn collect_result(
+        &mut self,
+        exit: ExitStatus,
+        value: Value,
+        context: PhaseContext<'_>,
+    ) -> Result<PhaseData, Fault> {
+        if !exit.success() && value.get("result_revision").is_none() {
+            return Err(command_error(exit, &value));
+        }
+        if value["result_revision"]
+            .as_u64()
+            .is_some_and(|rev| rev != 1)
+        {
+            return Err(incompatible(
+                "unsupported Engine generation result revision",
+            ));
+        }
+        validate(&RESULT, &value)?;
+        self.check_epoch(&value["engine"])?;
+        self.job_id = value["job_id"].as_str().map(str::to_owned);
+        let outcome = &value["outcome"];
+        if outcome["state"] != "succeeded" {
+            if exit.success() {
+                return Err(malformed(
+                    "Engine reported failed generation with successful exit",
+                ));
+            }
+            return Err(command_error(exit, &outcome["error"]));
+        }
+        if !exit.success() {
+            return Err(malformed(
+                "Engine returned a successful result with nonzero exit",
+            ));
+        }
+
+        let [artifact] = array(&outcome["outputs"]) else {
+            return Err(malformed("Engine must return one PNG artifact"));
+        };
+        let id = artifact["id"].as_str().expect("validated artifact ID");
+        let inspection = self.response(&["artifact", "inspect", id], &IPC, context)?;
+        if inspection["reply"]["kind"] != "artifact" || inspection["reply"]["artifact"] != *artifact
+        {
+            return Err(malformed(
+                "artifact inspect differs from the terminal result",
+            ));
+        }
+        if artifact["image"]["width"] != outcome["effective_settings"]["width"]
+            || artifact["image"]["height"] != outcome["effective_settings"]["height"]
+        {
+            return Err(malformed(
+                "artifact dimensions differ from effective settings",
+            ));
+        }
+        let bytes = verify_png(&self.scratch, artifact)?;
+        let count = bytes.len();
+        self.output = Some(bytes);
+        self.measurements = array(&outcome["measurements"])
+            .iter()
+            .filter(|value| {
+                value["unit"] == "bytes"
+                    && matches!(
+                        value["metric"].as_str(),
+                        Some(
+                            "mlx_peak_bytes"
+                                | "mlx_active_bytes"
+                                | "mlx_cached_bytes"
+                                | "mlx_model_load_peak_bytes"
+                                | "estimated_peak_bytes"
+                        )
+                    )
+            })
+            .cloned()
+            .collect();
+        let effective = effective_settings(&outcome["effective_settings"]);
+        Ok(PhaseData::TrialSettings {
+            bytes: count,
+            effective,
+        })
+    }
+
+    fn shutdown(&mut self, context: PhaseContext<'_>) -> Result<(), Fault> {
+        if !self.start_attempted {
+            return Ok(());
+        }
+        self.lifetime = self.daemon.and_then(|daemon| daemon.lifetime_memory().ok());
+        let reply = self.response(&["stop"], &DAEMON, context);
+        let stopped = reply.and_then(|value| {
+            if value["state"] == "stopped" {
+                Ok(())
+            } else {
+                Err(malformed("Engine stop did not report stopped"))
+            }
+        });
+        let mut process = self.starting.take();
+        let terminated = process.as_mut().map_or(Ok(()), |process| {
+            let result = process.terminate();
+            self.retain_stderr(process);
+            result
+        });
+        let remaining = executable_processes(&self.daemon_path).map(|processes| {
+            processes
+                .into_iter()
+                .filter(|candidate| !self.existing_daemons.contains(candidate))
+                .collect::<Vec<_>>()
+        });
+        if terminated.is_err()
+            || !matches!(&remaining, Ok(pids) if pids.is_empty())
+            || stopped.is_err()
+        {
+            self.starting = process;
+            return Err(Fault::new(
+                Status::Compromised,
+                format!(
+                    "Engine termination unverified: stop={stopped:?}, owned tree={terminated:?}, new executable identities={remaining:?}"
+                ),
+            ));
+        }
+        self.start_attempted = false;
+        self.daemon = None;
+        Ok(())
+    }
+}
+
+impl Provider for EngineProvider {
+    fn phase(&mut self, phase: Phase, context: PhaseContext<'_>) -> Result<Outcome, Fault> {
+        context.check()?;
+        let data = match phase {
+            Phase::Discover => {
+                let build = self.response(&["--version"], &BUILD, context)?;
+                engine_series(&build)?;
+                self.build = Some(build.clone());
+                PhaseData::Discovery {
+                    build_id: build["git_commit"]
+                        .as_str()
+                        .expect("validated commit")
+                        .into(),
+                    mode: Mode::Resident,
+                }
+            }
+            Phase::Capabilities => {
+                let value = self.capabilities(context)?;
+                if let Some(requested) = &self.workload {
+                    check_workload(&value, requested)?;
+                }
+                PhaseData::Capabilities { generate: true }
+            }
+            Phase::Start => {
+                self.start(context)?;
+                PhaseData::Done
+            }
+            Phase::Generate => self.generate(context)?,
+            Phase::Stop => {
+                self.shutdown(context)?;
+                PhaseData::Done
+            }
+            Phase::VerifyTermination => {
+                if self.start_attempted {
+                    return Err(Fault::new(
+                        Status::Compromised,
+                        "Engine daemon termination has not been verified",
+                    ));
+                }
+                PhaseData::Done
+            }
+            Phase::Preflight => {
+                if let Some(workload) = &self.workload {
+                    generation_request(workload)?;
+                }
+                PhaseData::Done
+            }
+            Phase::Collect => PhaseData::Done,
+            Phase::Load | Phase::Warmup | Phase::Unload => {
+                return Ok(Outcome::NotApplicable(
+                    "generation drives Engine residency".into(),
+                ));
+            }
+        };
+        context.check()?;
+        Ok(Outcome::Supported(data))
+    }
+
+    fn cleanup(&mut self) -> Result<(), Fault> {
+        self.shutdown(PhaseContext {
+            deadline: Instant::now() + Duration::from_secs(2),
+            cancelled: &|| false,
+        })
+    }
+
+    fn take_stderr(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.stderr)
+    }
+}
+
+fn array(value: &Value) -> &[Value] {
+    value.as_array().map_or(&[], Vec::as_slice)
+}
+
+fn hex_digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn includes(values: &Value, value: &Value) -> bool {
+    array(values).contains(value)
+}
+
+fn incompatible(detail: &str) -> Fault {
+    Fault::new(Status::IncompatibleVersion, detail)
+}
+
+fn engine_series(build: &Value) -> Result<(), Fault> {
+    let version = build["engine_version"]
+        .as_str()
+        .expect("validated Engine version");
+    if !version.starts_with("0.1.") {
+        return Err(incompatible("Engine SemVer is outside the 0.1.x series"));
+    }
+    Ok(())
+}
+
+fn successful(
+    exit: ExitStatus,
+    value: Value,
+    schema: &jsonschema::Validator,
+) -> Result<Value, Fault> {
+    if !exit.success() {
+        return Err(command_error(exit, &value));
+    }
+    validate(schema, &value)?;
+    Ok(value)
+}
+
+fn command_error(exit: ExitStatus, error: &Value) -> Fault {
+    if let Err(fault) = validate(&ERROR, error) {
+        return fault;
+    }
+    let code = error["code"].as_str().expect("validated error code");
+    let (expected, status) = match code {
+        "unsupported_field" | "unsupported_capability" => (3, Status::Unsupported),
+        "incompatible_version" => (3, Status::IncompatibleVersion),
+        "resource_refused" => (7, Status::ResourceRefused),
+        "invalid_input" | "unsafe_path" => (2, Status::ExitFailure),
+        "unavailable" | "not_found" | "permission_denied" => (4, Status::ExitFailure),
+        "deadline_exceeded" => (5, Status::DeadlineExceeded),
+        "execution_failed" | "integrity_failed" => (5, Status::ExitFailure),
+        "cancelled" | "interrupted" => (6, Status::ExitFailure),
+        "queue_full" | "size_limit_exceeded" => (7, Status::ExitFailure),
+        _ => return malformed("unknown Engine error code"),
+    };
+    if exit.code() != Some(expected) {
+        return malformed(format!(
+            "Engine exit status disagrees with error code {code}"
+        ));
+    }
+    Fault::new(
+        status,
+        format!("{code}: {}", error["message"].as_str().unwrap_or_default()),
+    )
+}
+
+fn check_workload(capabilities: &Value, requested: &Settings) -> Result<(), Fault> {
+    let unsupported = |field| {
+        Fault::new(
+            Status::Unsupported,
+            format!("Engine capabilities do not accept {field}"),
+        )
+    };
+    let model = array(&capabilities["models"])
+        .iter()
+        .find(|model| {
+            model["model"] == requested["model"] && model["revision"] == requested["model_revision"]
+        })
+        .ok_or_else(|| unsupported("model revision"))?;
+    for (field, advertised, value) in [
+        ("task", "tasks", json!("text_to_image")),
+        ("profile", "profiles", requested["profile"].clone()),
+        ("precision", "precision", requested["precision"].clone()),
+        ("scheduler", "schedulers", requested["scheduler"].clone()),
+    ] {
+        if !includes(&model[advertised], &value) {
+            return Err(unsupported(field));
+        }
+    }
+    for field in ["width", "height", "steps", "guidance"] {
+        let limit = &model[field];
+        let value = requested[field]
+            .as_f64()
+            .expect("validated workload setting");
+        if !limit["min"]
+            .as_f64()
+            .zip(limit["max"].as_f64())
+            .is_some_and(|(min, max)| (min..=max).contains(&value))
+            || limit["multiple_of"].as_u64().is_some_and(|multiple| {
+                !requested[field]
+                    .as_u64()
+                    .expect("validated dimension")
+                    .is_multiple_of(multiple)
+            })
+        {
+            return Err(unsupported(field));
+        }
+    }
+    Ok(())
+}
+
+fn generation_request(settings: &Settings) -> Result<Value, Fault> {
+    let value = json!({
+        "request_revision": 1, "task": "text_to_image",
+        "model": settings["model"], "revision": settings["model_revision"],
+        "width": settings["width"], "height": settings["height"],
+        "seed": format!("{:016x}", settings["seed"].as_u64().expect("unsigned seed")),
+        "prompt": settings["prompt"], "profile": settings["profile"],
+        "parameters": {
+            "steps": settings["steps"], "guidance": settings["guidance"],
+            "scheduler": settings["scheduler"], "precision": settings["precision"],
+        }
+    });
+    validate(&REQUEST, &value)?;
+    Ok(value)
+}
+
+fn effective_settings(report: &Value) -> Settings {
+    let mut effective = Settings::new();
+    for field in ["model", "width", "height", "profile", "scheduler", "steps"] {
+        effective.insert(field.into(), report[field].clone());
+    }
+    effective.insert("model_revision".into(), report["revision"].clone());
+    let seed = report["seed"]
+        .as_str()
+        .and_then(|value| u64::from_str_radix(value, 16).ok());
+    effective.insert("seed".into(), json!(seed));
+    let guidance = report["guidance"].as_f64();
+    effective.insert("guidance".into(), json!(guidance));
+    if let Some(transformer) = array(&report["precision"])
+        .iter()
+        .find(|entry| entry["component"] == "transformer")
+    {
+        effective.insert("precision".into(), transformer["weights"].clone());
+    }
+    effective.insert("reported".into(), report.clone());
+    effective
+}
+
+fn verify_png(directory: &Path, artifact: &Value) -> Result<Vec<u8>, Fault> {
+    let size = artifact["size_bytes"]
+        .as_u64()
+        .ok_or_else(|| malformed("invalid PNG byte count"))?;
+    if artifact["media_type"] != "image/png" || size > MAX_ENGINE_PNG_BYTES {
+        return Err(malformed("Engine artifact is not a supported PNG"));
+    }
+    let dir = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(directory)?;
+    let directory_flags = libc::O_RDONLY | libc::O_DIRECTORY;
+    let data = open_child(&dir, c"data", directory_flags)?;
+    let objects = open_child(&data, c"objects", directory_flags)?;
+    let name = CString::new(format!(
+        "{}.png",
+        artifact["id"].as_str().expect("validated ID")
+    ))
+    .expect("artifact schema excludes NUL");
+    let file = open_child(&objects, &name, libc::O_RDONLY | libc::O_NONBLOCK)?;
+    if !file.metadata()?.is_file() {
+        return Err(malformed("Engine PNG is not a regular file"));
+    }
+    let mut bytes = Vec::new();
+    file.take(size + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != size
+        || hex_digest(&bytes) != artifact["sha256"].as_str().unwrap_or_default()
+    {
+        return Err(malformed(
+            "Engine PNG length or SHA-256 differs from its descriptor",
+        ));
+    }
+    let header = bytes
+        .get(..24)
+        .ok_or_else(|| malformed("Engine PNG is truncated"))?;
+    if &header[..16] != b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR" {
+        return Err(malformed("Engine artifact lacks a PNG IHDR"));
+    }
+    for (offset, field) in [(16, "width"), (20, "height")] {
+        let dimension = u32::from_be_bytes(
+            header[offset..offset + 4]
+                .try_into()
+                .expect("PNG header length"),
+        );
+        if artifact["image"][field] != dimension {
+            return Err(malformed("PNG dimensions differ from its descriptor"));
+        }
+    }
+    Ok(bytes)
+}
+
+fn open_child(dir: &fs::File, name: &CStr, flags: i32) -> std::io::Result<fs::File> {
+    // SAFETY: callers supply a single basename and a live directory handle.
+    // No create flag is passed. A successful descriptor is owned by File.
+    let fd = unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            flags | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(unsafe { fs::File::from_raw_fd(fd) })
+}

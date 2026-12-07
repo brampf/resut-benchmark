@@ -1,3 +1,4 @@
+mod engine;
 mod measurement;
 mod mock;
 mod process;
@@ -109,6 +110,9 @@ pub enum Status {
     Compromised,
     IoFailure,
     SettingsMismatch,
+    Unsupported,
+    IncompatibleVersion,
+    ResourceRefused,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
@@ -172,3 +176,4 @@ pub trait Provider {
 
     fn take_stderr(&mut self) -> Vec<u8>;
 }
+pub use engine::{EngineProvider, MAX_ENGINE_PNG_BYTES};

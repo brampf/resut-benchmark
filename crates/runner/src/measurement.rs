@@ -83,6 +83,7 @@ pub(crate) enum Source {
     SwapUsageSysctl,
     IopmThermalWarningLevel,
     LibprocProcessNames,
+    EngineResult,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema)]
@@ -154,6 +155,31 @@ impl ProcessMemory {
 pub(crate) struct TrialMetrics {
     wall_time: Metric<u64>,
     memory: ProcessMemory,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cli_memory: Option<ProcessMemory>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    engine: Vec<EngineMeasurement>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct EngineMeasurement {
+    metric: String,
+    unit: Unit,
+    source: Source,
+    engine_source: String,
+    scope: EngineScope,
+    stage: Option<String>,
+    observation: serde_json::Value,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum EngineScope {
+    Job,
+    ModelLoad,
+    EndOfJob,
+    Admission,
 }
 
 impl TrialMetrics {
@@ -192,7 +218,43 @@ impl TrialMetrics {
                 Method::Elapsed,
             ),
             memory,
+            cli_memory: None,
+            engine: Vec::new(),
         }
+    }
+
+    pub fn engine(
+        mut self,
+        cli_memory: Option<MemoryCounters>,
+        measurements: Vec<serde_json::Value>,
+    ) -> Self {
+        self.cli_memory = cli_memory.map(ProcessMemory::high_water);
+        self.engine = measurements
+            .into_iter()
+            .map(|value| {
+                let metric = value["metric"]
+                    .as_str()
+                    .expect("validated Engine metric name");
+                EngineMeasurement {
+                    metric: metric.into(),
+                    unit: Unit::Bytes,
+                    source: Source::EngineResult,
+                    engine_source: value["source"]
+                        .as_str()
+                        .expect("validated Engine source")
+                        .into(),
+                    scope: match metric {
+                        "estimated_peak_bytes" => EngineScope::Admission,
+                        "mlx_model_load_peak_bytes" => EngineScope::ModelLoad,
+                        "mlx_active_bytes" | "mlx_cached_bytes" => EngineScope::EndOfJob,
+                        _ => EngineScope::Job,
+                    },
+                    stage: value["stage"].as_str().map(str::to_owned),
+                    observation: value["observation"].clone(),
+                }
+            })
+            .collect();
+        self
     }
 }
 

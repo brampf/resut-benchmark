@@ -1,0 +1,190 @@
+use crate::{
+    bench_error::Result,
+    measurement::TrialMetrics,
+    record::{EnginePhase, OutputSource, ProviderIdentity},
+    store::Store,
+    suite::{AdapterKind, Instance, TrialKind},
+};
+use resut_bench_adapters::{
+    EngineProvider, Fault, MemoryCounters, MockProvider, Mode, Outcome, OwnedProcess, Phase,
+    PhaseContext, Provider,
+};
+use serde_json::Value;
+use std::{collections::BTreeMap, path::Path, time::Duration};
+use tempfile::{Builder, TempDir};
+
+pub(crate) enum RunProvider {
+    Mock(Box<MockProvider>),
+    Engine(Box<EngineProvider>),
+}
+
+pub(crate) struct Evidence {
+    pub job_id: Option<String>,
+    pub output: Option<Vec<u8>>,
+    pub source: OutputSource,
+    pub metrics: TrialMetrics,
+    pub engine_phase: Option<EnginePhase>,
+}
+
+impl RunProvider {
+    pub fn engine_scratch(store: &Store, instance: &Instance) -> Result<TempDir> {
+        if instance.adapter == AdapterKind::ResutEngine {
+            Ok(Builder::new()
+                .prefix("rb-")
+                .tempdir_in(std::env::temp_dir().canonicalize()?)?)
+        } else {
+            store.scratch()
+        }
+    }
+
+    pub fn new(
+        instance: &Instance,
+        scratch: &Path,
+        daemon_sha256: Option<&str>,
+        interval_ms: u32,
+    ) -> Result<Self> {
+        let interval = Duration::from_millis(u64::from(interval_ms));
+        if instance.adapter == AdapterKind::ResutEngine {
+            let provider = EngineProvider::new(
+                instance.executable.clone(),
+                instance
+                    .settings
+                    .daemon
+                    .clone()
+                    .expect("validated daemon path"),
+                daemon_sha256.expect("pinned daemon digest").into(),
+                instance
+                    .settings
+                    .model_store
+                    .clone()
+                    .expect("validated model store path"),
+                scratch.into(),
+                interval,
+            )
+            .map_err(crate::execute::provider_fault)?;
+            Ok(Self::Engine(Box::new(provider)))
+        } else {
+            let mut provider = MockProvider::new(
+                instance.executable.clone(),
+                scratch.into(),
+                instance.settings.scenario.clone(),
+                instance.mode(),
+            );
+            provider.enable_measurements(interval);
+            Ok(Self::Mock(Box::new(provider)))
+        }
+    }
+
+    pub fn configure_trial(
+        &mut self,
+        scratch: &Path,
+        requested: BTreeMap<String, Value>,
+        kind: TrialKind,
+    ) {
+        match self {
+            Self::Mock(provider) => provider.configure_trial(scratch.into(), requested),
+            Self::Engine(provider) if kind != TrialKind::ProcessCold => {
+                provider.configure_trial(scratch.into(), requested, kind == TrialKind::ModelCold);
+            }
+            Self::Engine(_) => {}
+        }
+    }
+
+    pub fn prepare_engine(
+        &mut self,
+        identity: &ProviderIdentity,
+        workload: BTreeMap<String, Value>,
+    ) {
+        if let Self::Engine(provider) = self {
+            provider.expect_build(
+                identity
+                    .engine_build
+                    .clone()
+                    .expect("Engine build discovered"),
+            );
+            provider.set_workload(workload);
+        }
+    }
+
+    pub fn evidence(&mut self, mode: Mode, kind: TrialKind, interval: u32) -> Evidence {
+        match self {
+            Self::Mock(provider) => Evidence {
+                job_id: None,
+                output: provider.take_verified_output(),
+                source: OutputSource::MockVerifiedGeneratedFile,
+                metrics: TrialMetrics::new(provider.take_generation_measurements(), mode, interval),
+                engine_phase: None,
+            },
+            Self::Engine(provider) => Evidence {
+                job_id: provider.take_job_id(),
+                output: provider.take_output(),
+                source: OutputSource::EngineVerifiedArtifact,
+                metrics: TrialMetrics::new(
+                    provider.take_generation(),
+                    if kind == TrialKind::ProcessCold {
+                        Mode::PerInvocation
+                    } else {
+                        mode
+                    },
+                    interval,
+                )
+                .engine(
+                    (kind != TrialKind::ProcessCold).then(|| {
+                        provider.take_cli_memory().unwrap_or_else(|| {
+                            MemoryCounters::unavailable(
+                                "generation CLI resource usage was not obtained",
+                            )
+                        })
+                    }),
+                    provider.take_measurements(),
+                ),
+                engine_phase: Some(match kind {
+                    TrialKind::ProcessCold => EnginePhase::ProcessCold,
+                    TrialKind::ModelCold => EnginePhase::ModelCold,
+                    _ => EnginePhase::Warm,
+                }),
+            },
+        }
+    }
+
+    pub fn take_block_high_water(&mut self) -> Option<MemoryCounters> {
+        match self {
+            Self::Mock(provider) => provider.take_block_high_water(),
+            Self::Engine(provider) => provider.take_lifetime(),
+        }
+    }
+
+    pub fn unverified_owned_processes(&self) -> Vec<OwnedProcess> {
+        match self {
+            Self::Mock(provider) => provider.unverified_owned_processes(),
+            Self::Engine(provider) => provider.unverified_owned(),
+        }
+    }
+}
+
+impl Provider for RunProvider {
+    fn phase(
+        &mut self,
+        phase: Phase,
+        context: PhaseContext<'_>,
+    ) -> std::result::Result<Outcome, Fault> {
+        match self {
+            Self::Mock(provider) => provider.phase(phase, context),
+            Self::Engine(provider) => provider.phase(phase, context),
+        }
+    }
+
+    fn cleanup(&mut self) -> std::result::Result<(), Fault> {
+        match self {
+            Self::Mock(provider) => provider.cleanup(),
+            Self::Engine(provider) => provider.cleanup(),
+        }
+    }
+
+    fn take_stderr(&mut self) -> Vec<u8> {
+        match self {
+            Self::Mock(provider) => provider.take_stderr(),
+            Self::Engine(provider) => provider.take_stderr(),
+        }
+    }
+}

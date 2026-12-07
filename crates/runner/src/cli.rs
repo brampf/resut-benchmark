@@ -327,7 +327,7 @@ fn execute_probe(
 pub(crate) fn status_exit(status: Status) -> u8 {
     match status {
         Status::Ok => 0,
-        Status::MissingCapability => 3,
+        Status::MissingCapability | Status::Unsupported | Status::IncompatibleVersion => 3,
         Status::Compromised => 4,
         Status::DeadlineExceeded => 124,
         Status::Cancelled => {
