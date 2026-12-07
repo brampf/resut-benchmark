@@ -367,10 +367,31 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M3 — External measurement and host controls
 
-- **Status:** in progress (go-ahead from the user on 2026-12-07)
-- **Role:** Codex implementation session (sandboxed for the pure tier; one
-  short unsandboxed check on the reference Mac for the macOS counters) ·
-  **Branch:** `m/M3-measurement-host`
+- **Status:** review (user go-ahead for M3 on 2026-12-07)
+- **Role:** Codex implementation session (sandboxed, no GPU) · **Branch:**
+  `m/M3-measurement-host`
+- **Candidate:** `17bdd42bd19c2299bb5ce52f9e8d74b6c66eb0f2`
+- **Checks (pure tier, sandboxed arm64 macOS 27.2.1, Rust 1.99.1):**
+  `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings`, and
+  `cargo test --locked --workspace` passed. The full suite passed 26 tests,
+  with the two subprocess fixtures exercised by their parent tests.
+  M3 coverage includes distinct RSS and footprint on the real mock process,
+  stored resident peaks and lifetime counters, unavailability with reasons,
+  late-success deadline timing, injected host refusals and compromise,
+  recovery, process-name coverage and owned-PID exclusion, and contention
+  with a separate `lockf` holder. A separate pure-tier run measured
+  [mock collector overhead](docs/validation/M3-collectors.md).
+- **Pending (unsandboxed reference tier):** Claude runs the opt-in
+  `RESUT_BENCH_HOST_COUNTERS=1` comparison against `/usr/bin/time -l` after
+  direct user confirmation. The command and tolerance are in
+  [README](README.md#collector-calibration-and-independent-counter-check).
+- **Known limits:** Mock and macOS only. Resident sampled peaks can miss short
+  transients. Sandbox restrictions limit pressure, swap, thermal and
+  process-name coverage. Unavailable inputs leave gaps in screening, and a
+  partial name scan can still enforce visible matches. Existing process-tree
+  observation limits apply. Run format 2 and store revision 3 preserve older
+  stores without writes or migration.
 - **Outcome:** every trial carries externally measured wall time, maximum RSS
   and peak footprint as distinct metrics. Every block is gated by recorded host
   state and a predeclared recovery check.
@@ -649,8 +670,7 @@ the decision.
 
 ### Next action
 
-M3 is in progress in a fresh sandboxed Codex implementation session on
-`m/M3-measurement-host`, carrying M1 follow-up 3 (deadline semantics with
-timing). The one unsandboxed counter check on the reference Mac runs only after
-the user confirms it directly in the reviewer session. M1 follow-up 2 and M2 N1
+Claude reviews the M3 candidate `17bdd42` on `m/M3-measurement-host`.
+The unsandboxed counter check on the reference Mac runs only after direct
+user confirmation in the reviewer session. M1 follow-up 2 and M2 N1
 (escaped or orphaned providers) stay with M4.
