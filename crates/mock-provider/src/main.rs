@@ -1,6 +1,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeMap,
     env,
     fs::{self, File},
     io::{self, BufRead, Write},
@@ -25,6 +26,9 @@ struct Scenario {
     stderr: String,
     tree: bool,
     ready_file: Option<PathBuf>,
+    effective_overrides: BTreeMap<String, Value>,
+    hang_seed: Option<u64>,
+    hang_once_marker: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -51,6 +55,7 @@ struct Mock {
     output: PathBuf,
     mode: String,
     scenario: Scenario,
+    requested: Option<BTreeMap<String, Value>>,
 }
 
 impl Mock {
@@ -64,7 +69,7 @@ impl Mock {
             .as_ref()
             .filter(|fault| fault.phase == phase)
             .map(|fault| fault.kind);
-        if matches!(fault, Some(Fault::Hang)) {
+        if matches!(fault, Some(Fault::Hang)) && self.should_hang()? {
             self.hang()?;
         }
         match fault {
@@ -137,7 +142,33 @@ impl Mock {
             Some(Fault::MalformedFile) => fs::write(path, b"wrong bytes")?,
             _ => fs::write(path, OUTPUT)?,
         }
-        Ok(json!({"phase": "generate", "bytes": OUTPUT.len()}))
+        let mut reply = json!({"phase": "generate", "bytes": OUTPUT.len()});
+        if let Some(mut effective) = self.requested.clone() {
+            effective.extend(self.scenario.effective_overrides.clone());
+            reply["effective"] = json!(effective);
+        }
+        Ok(reply)
+    }
+
+    fn should_hang(&self) -> io::Result<bool> {
+        if let Some(seed) = self.scenario.hang_seed
+            && self
+                .requested
+                .as_ref()
+                .and_then(|settings| settings.get("seed"))
+                .and_then(Value::as_u64)
+                != Some(seed)
+        {
+            return Ok(false);
+        }
+        if let Some(marker) = &self.scenario.hang_once_marker {
+            match File::create_new(marker) {
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(true)
     }
 
     fn hang(&self) -> io::Result<()> {
@@ -207,7 +238,15 @@ fn main() -> io::Result<()> {
         leaf.wait()?;
         return Ok(());
     }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request {
+        phase: String,
+        output: PathBuf,
+        requested: BTreeMap<String, Value>,
+    }
     let mut output = None;
+    let mut requested = None;
     let mut mode = None;
     let mut scenario = Scenario::default();
     while let Some(flag) = args.next() {
@@ -217,6 +256,9 @@ fn main() -> io::Result<()> {
         match flag.to_str() {
             Some("--output") => output = Some(PathBuf::from(value)),
             Some("--mode") => mode = value.into_string().ok(),
+            Some("--requested") => {
+                requested = Some(serde_json::from_slice(value.as_encoded_bytes())?)
+            }
             Some("--scenario") => scenario = serde_json::from_slice(&fs::read(Path::new(&value))?)?,
             _ => return Err(io::Error::other("unknown option")),
         }
@@ -230,16 +272,29 @@ fn main() -> io::Result<()> {
     {
         return Err(io::Error::other("invalid mock factors"));
     }
-    let mock = Mock {
+    let mut mock = Mock {
         output: output.ok_or_else(|| io::Error::other("missing output directory"))?,
         mode: mode.ok_or_else(|| io::Error::other("missing mode"))?,
         scenario,
+        requested,
     };
     let mut stdout = io::stdout().lock();
     if action == "resident" {
         for phase in io::stdin().lock().lines() {
             let phase = phase?;
-            mock.phase(&phase, &mut stdout)?;
+            if phase.starts_with('{') {
+                let request: Request = serde_json::from_str(&phase)?;
+                if request.phase != "generate" {
+                    return Err(io::Error::other("expected a generate request"));
+                }
+                let previous = std::mem::replace(&mut mock.output, request.output);
+                mock.requested = Some(request.requested);
+                mock.phase(&request.phase, &mut stdout)?;
+                mock.output = previous;
+                mock.requested = None;
+            } else {
+                mock.phase(&phase, &mut stdout)?;
+            }
             if phase == "stop" {
                 break;
             }

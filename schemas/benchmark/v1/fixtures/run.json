@@ -1,0 +1,200 @@
+{
+  "block_results": [],
+  "comparison_category": "regression",
+  "created_at_unix_ms": 1800000000000,
+  "environment": {
+    "architecture": "aarch64",
+    "os": "macos",
+    "os_build": "fixture",
+    "hardware_model": "fixture",
+    "cpu": "fixture",
+    "memory_bytes": 68719476736,
+    "machine_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "runner_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "failure": null,
+  "finished_blocks": 0,
+  "host_policy": {
+    "competing_process_names": [],
+    "maximum_swap_increase_bytes": 536870912,
+    "minimum_free_memory_percent": 15,
+    "on_recovery_failure": "refuse",
+    "recovery_timeout_ms": null,
+    "require_no_thermal_warning": true
+  },
+  "providers": [
+    {
+      "adapter": "mock",
+      "build_id": "fixture-baseline",
+      "executable_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "instance_id": "baseline",
+      "mode": "per_invocation",
+      "scenario_sha256": "8c4f077ce2ffdb45e45e6a8617651b6c001da709e4470099f66dee3189e54933"
+    },
+    {
+      "adapter": "mock",
+      "build_id": "fixture-candidate",
+      "executable_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "instance_id": "candidate",
+      "mode": "resident",
+      "scenario_sha256": "c8d486107ac71a470107fec6dce78aaeb327eed88e3c8dbaa7b7ecf8addde280"
+    }
+  ],
+  "run_id": "8a5d7396da604d19ac7cafd07d8ee121",
+  "run_revision": 1,
+  "schedule": [
+    {
+      "instance_id": "baseline",
+      "position": 0,
+      "round": 0,
+      "trials": [
+        {
+          "kind": "warmup",
+          "prompt_index": 0,
+          "seed": 42,
+          "trial_id": 1
+        },
+        {
+          "kind": "measured",
+          "prompt_index": 0,
+          "seed": 42,
+          "trial_id": 2
+        }
+      ]
+    },
+    {
+      "instance_id": "candidate",
+      "position": 1,
+      "round": 0,
+      "trials": [
+        {
+          "kind": "cold",
+          "prompt_index": 0,
+          "seed": 42,
+          "trial_id": 3
+        },
+        {
+          "kind": "warmup",
+          "prompt_index": 0,
+          "seed": 42,
+          "trial_id": 4
+        },
+        {
+          "kind": "measured",
+          "prompt_index": 0,
+          "seed": 42,
+          "trial_id": 5
+        }
+      ]
+    },
+    {
+      "instance_id": "candidate",
+      "position": 0,
+      "round": 1,
+      "trials": [
+        {
+          "kind": "cold",
+          "prompt_index": 0,
+          "seed": 42,
+          "trial_id": 6
+        },
+        {
+          "kind": "warmup",
+          "prompt_index": 0,
+          "seed": 42,
+          "trial_id": 7
+        },
+        {
+          "kind": "measured",
+          "prompt_index": 0,
+          "seed": 42,
+          "trial_id": 8
+        }
+      ]
+    },
+    {
+      "instance_id": "baseline",
+      "position": 1,
+      "round": 1,
+      "trials": [
+        {
+          "kind": "warmup",
+          "prompt_index": 0,
+          "seed": 42,
+          "trial_id": 9
+        },
+        {
+          "kind": "measured",
+          "prompt_index": 0,
+          "seed": 42,
+          "trial_id": 10
+        }
+      ]
+    }
+  ],
+  "status": "in_progress",
+  "suite_source": "/example/suite.toml",
+  "suite": {
+    "sha256": "1646a89b88cc743ad95eb206d78d25f3a315e14704bc8daeb64bfc0a461e19b1",
+    "bytes": 787
+  },
+  "trials": [
+    {
+      "block_trial_index": 0,
+      "effective_settings": {
+        "height": 512,
+        "model": "mock-image",
+        "model_revision": "fixture-v1",
+        "precision": "mock",
+        "profile": "fixture",
+        "prompt": "A fern beside a tide pool",
+        "scheduler": "mock",
+        "seed": 42,
+        "steps": 4,
+        "width": 512
+      },
+      "failure": null,
+      "finished_at_unix_ms": 1800000000002,
+      "instance_id": "baseline",
+      "kind": "warmup",
+      "output": {
+        "bytes": 21,
+        "sha256": "d0f3e9da29768c4aee96ac1cc36ab4eea645d6c7295a1046a26bbbb042876e08"
+      },
+      "position": 0,
+      "provenance": {
+        "output_source": "mock_verified_generated_file",
+        "provider": {
+          "adapter": "mock",
+          "build_id": "fixture-baseline",
+          "executable_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "instance_id": "baseline",
+          "mode": "per_invocation",
+          "scenario_sha256": "8c4f077ce2ffdb45e45e6a8617651b6c001da709e4470099f66dee3189e54933"
+        },
+        "suite_sha256": "1646a89b88cc743ad95eb206d78d25f3a315e14704bc8daeb64bfc0a461e19b1"
+      },
+      "provider_build_id": "fixture-baseline",
+      "provider_job_id": null,
+      "requested_settings": {
+        "height": 512,
+        "model": "mock-image",
+        "model_revision": "fixture-v1",
+        "precision": "mock",
+        "profile": "fixture",
+        "prompt": "A fern beside a tide pool",
+        "scheduler": "mock",
+        "seed": 42,
+        "steps": 4,
+        "width": 512
+      },
+      "round": 0,
+      "setting_mismatches": [],
+      "started_at_unix_ms": 1800000000001,
+      "status": "ok",
+      "stderr": null,
+      "trial_id": 1,
+      "warmup_excluded": true
+    }
+  ]
+}

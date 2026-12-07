@@ -1,0 +1,438 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Suite",
+  "type": "object",
+  "properties": {
+    "comparison_category": {
+      "$ref": "#/$defs/Category"
+    },
+    "deadlines_ms": {
+      "$ref": "#/$defs/PhaseLimits",
+      "default": {
+        "capabilities": null,
+        "collect": null,
+        "discover": null,
+        "generate": null,
+        "load": null,
+        "preflight": null,
+        "start": null,
+        "stop": null,
+        "unload": null,
+        "verify_termination": null,
+        "warmup": null
+      }
+    },
+    "host_policy": {
+      "$ref": "#/$defs/HostPolicy",
+      "default": {
+        "competing_process_names": [],
+        "maximum_swap_increase_bytes": null,
+        "minimum_free_memory_percent": null,
+        "on_recovery_failure": null,
+        "recovery_timeout_ms": null,
+        "require_no_thermal_warning": null
+      }
+    },
+    "providers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Instance"
+      },
+      "maxItems": 10000,
+      "minItems": 1
+    },
+    "repetitions": {
+      "type": "integer",
+      "format": "uint32",
+      "default": 5,
+      "maximum": 10000,
+      "minimum": 1
+    },
+    "rounds": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "maximum": 10000,
+      "minimum": 1
+    },
+    "suite_revision": {
+      "type": "integer",
+      "format": "uint32",
+      "maximum": 1,
+      "minimum": 1
+    },
+    "warmups": {
+      "type": "integer",
+      "format": "uint32",
+      "default": 1,
+      "maximum": 10000,
+      "minimum": 0
+    },
+    "workload": {
+      "$ref": "#/$defs/Workload"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "suite_revision",
+    "workload",
+    "comparison_category",
+    "providers"
+  ],
+  "$defs": {
+    "AdapterKind": {
+      "type": "string",
+      "enum": [
+        "mock",
+        "resut-engine",
+        "mflux",
+        "diffusers"
+      ]
+    },
+    "Category": {
+      "type": "string",
+      "enum": [
+        "numerical_equivalence",
+        "controlled_performance",
+        "practical_performance",
+        "regression",
+        "instrumentation_overhead"
+      ]
+    },
+    "HostPolicy": {
+      "type": "object",
+      "properties": {
+        "competing_process_names": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "maximum_swap_increase_bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "default": null,
+          "minimum": 0
+        },
+        "minimum_free_memory_percent": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "default": null,
+          "maximum": 100,
+          "minimum": 0
+        },
+        "on_recovery_failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecoveryFailure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "recovery_timeout_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "require_no_thermal_warning": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "Instance": {
+      "type": "object",
+      "properties": {
+        "adapter": {
+          "$ref": "#/$defs/AdapterKind"
+        },
+        "executable": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+        },
+        "settings": {
+          "$ref": "#/$defs/MockSettings",
+          "default": {
+            "mode": "per_invocation",
+            "scenario": null
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "adapter",
+        "executable"
+      ]
+    },
+    "Lifecycle": {
+      "type": "string",
+      "enum": [
+        "per_invocation",
+        "resident"
+      ]
+    },
+    "Millis": {
+      "type": "integer",
+      "format": "uint32",
+      "maximum": 3600000,
+      "minimum": 1
+    },
+    "MockSettings": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/Lifecycle",
+          "default": "per_invocation"
+        },
+        "scenario": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^/"
+        }
+      },
+      "additionalProperties": false
+    },
+    "PhaseLimits": {
+      "type": "object",
+      "properties": {
+        "capabilities": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Millis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "collect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Millis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "discover": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Millis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "generate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Millis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "load": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Millis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "preflight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Millis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Millis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "stop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Millis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "unload": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Millis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "verify_termination": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Millis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "warmup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Millis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "Prompt": {
+      "type": "string",
+      "maxLength": 2048
+    },
+    "RecoveryFailure": {
+      "type": "string",
+      "enum": [
+        "refuse",
+        "compromised"
+      ]
+    },
+    "Workload": {
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 256,
+          "minLength": 1
+        },
+        "model_revision": {
+          "type": "string",
+          "maxLength": 256,
+          "minLength": 1
+        },
+        "precision": {
+          "type": "string",
+          "maxLength": 256,
+          "minLength": 1
+        },
+        "profile": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256,
+          "minLength": 1
+        },
+        "prompts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Prompt"
+          },
+          "minItems": 1
+        },
+        "scheduler": {
+          "type": "string",
+          "maxLength": 256,
+          "minLength": 1
+        },
+        "seeds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "minItems": 1
+        },
+        "steps": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "model_revision",
+        "prompts",
+        "seeds",
+        "width",
+        "height",
+        "steps",
+        "scheduler",
+        "precision"
+      ]
+    }
+  }
+}

@@ -3,7 +3,9 @@ use crate::{
     process::{DIAGNOSTIC_LIMIT, Process},
 };
 use serde::Deserialize;
+use serde_json::Value;
 use std::{
+    collections::BTreeMap,
     fs::{self, OpenOptions},
     io::{self, Read},
     os::unix::fs::OpenOptionsExt,
@@ -22,6 +24,8 @@ pub struct MockProvider {
     mode: Mode,
     resident: Option<Process>,
     diagnostic: Vec<u8>,
+    trial: Option<(PathBuf, BTreeMap<String, Value>)>,
+    verified_output: Option<Vec<u8>>,
 }
 
 impl MockProvider {
@@ -39,7 +43,22 @@ impl MockProvider {
             mode,
             resident: None,
             diagnostic: Vec::new(),
+            trial: None,
+            verified_output: None,
         }
+    }
+
+    pub fn configure_trial(&mut self, scratch: PathBuf, requested: BTreeMap<String, Value>) {
+        self.trial = Some((scratch, requested));
+        self.verified_output = None;
+    }
+
+    pub fn take_verified_output(&mut self) -> Option<Vec<u8>> {
+        self.verified_output.take()
+    }
+
+    fn generation_scratch(&self) -> &Path {
+        self.trial.as_ref().map_or(&self.scratch, |(path, _)| path)
     }
 
     fn command(&self, action: &str) -> Command {
@@ -47,7 +66,11 @@ impl MockProvider {
         command
             .arg(action)
             .arg("--output")
-            .arg(&self.scratch)
+            .arg(if action == "generate" {
+                self.generation_scratch()
+            } else {
+                &self.scratch
+            })
             .arg("--mode")
             .arg(match self.mode {
                 Mode::PerInvocation => "per_invocation",
@@ -55,6 +78,13 @@ impl MockProvider {
             });
         if let Some(scenario) = &self.scenario {
             command.arg("--scenario").arg(scenario);
+        }
+        if action == "generate"
+            && let Some((_, requested)) = &self.trial
+        {
+            command
+                .arg("--requested")
+                .arg(serde_json::to_string(requested).expect("serializable settings"));
         }
         command
     }
@@ -82,7 +112,21 @@ impl MockProvider {
             .resident
             .as_mut()
             .ok_or_else(|| Fault::new(Status::IoFailure, "resident session has not started"))?;
-        let request = format!("{}\n", phase.name());
+        let request = match (phase, &self.trial) {
+            (Phase::Generate, Some((output, requested))) => {
+                let output = output.to_str().ok_or_else(|| {
+                    Fault::new(
+                        Status::IoFailure,
+                        "resident trial scratch path must be UTF-8",
+                    )
+                })?;
+                format!(
+                    "{}\n",
+                    serde_json::json!({"phase": "generate", "output": output, "requested": requested})
+                )
+            }
+            _ => format!("{}\n", phase.name()),
+        };
         let bytes = process.exchange(request.as_bytes(), phase == Phase::Stop, context)?;
         parse_reply(phase, bytes)
     }
@@ -113,7 +157,7 @@ impl Provider for MockProvider {
             ));
         }
         if phase == Phase::Generate {
-            match fs::remove_file(self.scratch.join(OUTPUT_FILE)) {
+            match fs::remove_file(self.generation_scratch().join(OUTPUT_FILE)) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error.into()),
@@ -162,11 +206,23 @@ impl Provider for MockProvider {
                 ));
             }
             Reply::Capabilities { generate } => PhaseData::Capabilities { generate },
-            Reply::Generate { bytes } => {
-                verify_file(&self.scratch.join(OUTPUT_FILE), bytes)?;
-                PhaseData::Generated {
+            Reply::Generate { bytes, effective } => {
+                self.verified_output = Some(verify_file(
+                    &self.generation_scratch().join(OUTPUT_FILE),
                     bytes,
-                    includes_start_load_unload: self.mode == Mode::PerInvocation,
+                )?);
+                match (self.trial.is_some(), effective) {
+                    (false, None) => PhaseData::Generated {
+                        bytes,
+                        includes_start_load_unload: self.mode == Mode::PerInvocation,
+                    },
+                    (true, Some(effective)) => PhaseData::TrialSettings { bytes, effective },
+                    _ => {
+                        return Err(Fault::new(
+                            Status::MalformedOutput,
+                            "unexpected effective settings in generate reply",
+                        ));
+                    }
                 }
             }
             _ => PhaseData::Done,
@@ -187,6 +243,10 @@ impl Provider for MockProvider {
     }
 
     fn take_stderr(&mut self) -> Vec<u8> {
+        if let Some(process) = &mut self.resident {
+            let bytes = process.take_stderr();
+            self.retain_stderr(bytes);
+        }
         std::mem::take(&mut self.diagnostic)
     }
 }
@@ -196,13 +256,21 @@ impl Provider for MockProvider {
 #[derive(Deserialize)]
 #[serde(tag = "phase", rename_all = "snake_case", deny_unknown_fields)]
 enum Reply {
-    Discover { build_id: String, mode: Mode },
-    Capabilities { generate: bool },
+    Discover {
+        build_id: String,
+        mode: Mode,
+    },
+    Capabilities {
+        generate: bool,
+    },
     Preflight {},
     Start {},
     Load {},
     Warmup {},
-    Generate { bytes: usize },
+    Generate {
+        bytes: usize,
+        effective: Option<BTreeMap<String, Value>>,
+    },
     Collect {},
     Unload {},
     Stop {},
@@ -255,7 +323,7 @@ fn parse_reply(phase: Phase, bytes: Vec<u8>) -> Result<Reply, Fault> {
     Ok(response)
 }
 
-fn verify_file(path: &Path, declared_bytes: usize) -> Result<(), Fault> {
+fn verify_file(path: &Path, declared_bytes: usize) -> Result<Vec<u8>, Fault> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -287,5 +355,5 @@ fn verify_file(path: &Path, declared_bytes: usize) -> Result<(), Fault> {
             "unexpected generation file bytes",
         ));
     }
-    Ok(())
+    Ok(bytes)
 }

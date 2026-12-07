@@ -1,5 +1,22 @@
 # Session provenance
 
+## 2026-12-07 — M2 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed, CPU-only, on
+  `m/M2-suites-runs` from `29c6f01`. The decision owner's go-ahead covers M2.
+- Project inputs read: `AGENTS.md`, `PLAN.md`, `README.md`, `CHANGELOG.md`,
+  `.gitignore`, requirements revision 1.0, this session log, the M1 workspace
+  code and tests, Cargo manifests and lockfile, and the mock adapter contract.
+- Workflow inputs read: `brampf-develop-project`, `brampf-develop-rust` and
+  `brampf-toolchain-cargo`. Platform input: the installed macOS SDK's public
+  `gethostuuid.h` declaration. Cargo resolved and built the locked dependencies.
+- No research handoff or fixture consumed, so there are no handoff hashes.
+  Revision 1 fixture bytes and schemas were authored here using the M2 mock.
+- No research workspace, Engine checkout, sibling worktree, provider source
+  or third-party source was read. No external provider was run, queried or
+  installed. No accidental exposure observed. Test stores and generated output
+  used workspace-local paths.
+
 ## 2026-12-07 — M1 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed, CPU-only, on

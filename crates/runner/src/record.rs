@@ -1,0 +1,137 @@
+use crate::suite::{AdapterKind, Block, Category, HostPolicy, TrialKind};
+use resut_bench_adapters::{Mode, Phase, Status};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{collections::BTreeMap, path::PathBuf};
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Artifact {
+    #[schemars(regex(pattern = "^[a-f0-9]{64}$"))]
+    pub(crate) sha256: String,
+    pub(crate) bytes: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Environment {
+    pub(crate) architecture: String,
+    pub(crate) os: String,
+    pub(crate) os_build: String,
+    pub(crate) hardware_model: String,
+    pub(crate) cpu: String,
+    pub(crate) memory_bytes: u64,
+    #[schemars(regex(pattern = "^[a-f0-9]{64}$"))]
+    pub(crate) machine_sha256: String,
+    #[schemars(regex(pattern = "^[a-f0-9]{64}$"))]
+    pub(crate) runner_sha256: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderIdentity {
+    pub(crate) instance_id: String,
+    pub(crate) adapter: AdapterKind,
+    pub(crate) build_id: String,
+    pub(crate) mode: Mode,
+    #[schemars(regex(pattern = "^[a-f0-9]{64}$"))]
+    pub(crate) executable_sha256: String,
+    #[schemars(regex(pattern = "^[a-f0-9]{64}$"))]
+    pub(crate) scenario_sha256: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RunStatus {
+    InProgress,
+    Complete,
+    Failed,
+    Invalidated,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunRecord {
+    #[schemars(range(min = 1, max = 1))]
+    pub(crate) run_revision: u32,
+    #[schemars(regex(pattern = "^[a-f0-9]{32}$"))]
+    pub(crate) run_id: String,
+    pub(crate) created_at_unix_ms: u64,
+    pub(crate) status: RunStatus,
+    pub(crate) failure: Option<TrialFailure>,
+    pub(crate) suite: Artifact,
+    #[schemars(regex(pattern = "^/"))]
+    pub(crate) suite_source: PathBuf,
+    pub(crate) comparison_category: Category,
+    pub(crate) host_policy: HostPolicy,
+    pub(crate) environment: Environment,
+    pub(crate) providers: Vec<ProviderIdentity>,
+    pub(crate) schedule: Vec<Block>,
+    pub(crate) finished_blocks: usize,
+    pub(crate) block_results: Vec<BlockResult>,
+    pub(crate) trials: Vec<TrialRecord>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TrialRecord {
+    pub(crate) trial_id: u32,
+    pub(crate) instance_id: String,
+    pub(crate) provider_build_id: String,
+    pub(crate) provider_job_id: Option<String>,
+    pub(crate) round: u32,
+    pub(crate) position: u32,
+    pub(crate) block_trial_index: usize,
+    pub(crate) kind: TrialKind,
+    pub(crate) warmup_excluded: bool,
+    pub(crate) started_at_unix_ms: u64,
+    pub(crate) finished_at_unix_ms: u64,
+    pub(crate) status: Status,
+    pub(crate) failure: Option<TrialFailure>,
+    pub(crate) requested_settings: BTreeMap<String, Value>,
+    pub(crate) effective_settings: Option<BTreeMap<String, Value>>,
+    pub(crate) setting_mismatches: Vec<SettingMismatch>,
+    pub(crate) output: Option<Artifact>,
+    pub(crate) stderr: Option<Artifact>,
+    pub(crate) provenance: TrialProvenance,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TrialFailure {
+    pub(crate) phase: Option<Phase>,
+    pub(crate) status: Status,
+    pub(crate) detail: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingMismatch {
+    pub(crate) key: String,
+    pub(crate) requested: Option<Value>,
+    pub(crate) effective: Option<Value>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TrialProvenance {
+    #[schemars(regex(pattern = "^[a-f0-9]{64}$"))]
+    pub(crate) suite_sha256: String,
+    pub(crate) provider: ProviderIdentity,
+    pub(crate) output_source: Option<OutputSource>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum OutputSource {
+    MockVerifiedGeneratedFile,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BlockResult {
+    pub(crate) block_index: usize,
+    pub(crate) failure: Option<TrialFailure>,
+    pub(crate) stderr: Option<Artifact>,
+}

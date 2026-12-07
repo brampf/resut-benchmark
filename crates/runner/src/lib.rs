@@ -1,10 +1,19 @@
+mod environment;
+mod execute;
+
+pub mod record;
+mod store;
+
+mod bench_error;
+pub mod suite;
+
 pub mod cli;
 
 use resut_bench_adapters::{Fault, Outcome, Phase, PhaseContext, Provider, Status};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
-/// Per-phase limits for an M1 probe. Callers may override any one phase.
+/// Per-phase limits for a probe or suite. Callers may override any one phase.
 #[derive(Clone, Debug)]
 pub struct Deadlines([Duration; Phase::ALL.len()]);
 
