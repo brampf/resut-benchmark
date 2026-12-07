@@ -60,15 +60,28 @@ without changing completed results. Each active block rechecks its provider
 pins before and after execution. If a change is detected, the run is
 invalidated.
 
-The store commits finished trials incrementally. An interrupted or
-quota-blocked trial can be retried under the same ID. The database enforces
-one committed record per run and trial ID. Resume skips finished blocks and
-per-invocation trial IDs. For an unfinished resident block, it starts a
-new resident process and replays the committed prefix to restore its
-generation sequence. Replay must match the saved effective settings and
-output hashes. It never writes a replacement record. A recorded provider
-failure ends the run. Resuming a compatible terminal run returns its
-existing result.
+The store commits finished trials incrementally and enforces one committed
+record per run and trial ID. Each `block_results` entry describes one block
+attempt, identified by its zero-based schedule index and one-based attempt
+number. A trial's round and position locate its scheduled block, and
+`block_attempt` identifies the recorded attempt. The attempt records its
+reserved trial ID range and advances `started_trials` before dispatching
+each trial, so an interruption can leave an admitted slot without a
+finished trial record. An admission records intent to dispatch. Only a
+finished row records a verified outcome.
+
+Resume skips finished blocks and skips committed trials in per-invocation
+blocks. An interrupted resident block starts a new recorded attempt with
+fresh IDs above all previously reserved IDs. It runs the whole block,
+including startup, cold generation, warmups, measured repetitions and
+teardown. The original attempt is marked `interrupted` and excluded from
+statistics by default. Its committed trials remain unchanged. Statistical
+consumers use the attempt's `excluded_from_statistics` flag along with
+each trial's warmup flag and kind. Outputs are verified when produced and
+when read from the store. A new attempt can produce different bytes.
+
+Provider failure ends the run. Resuming a compatible terminal run returns
+its existing result.
 
 ## Store and process ownership
 
@@ -88,7 +101,7 @@ the durable `store/` directory. Each trial gets a fresh scratch directory.
 output bytes and retained stderr. Providers receive scratch destinations.
 
 The SQLite index uses bundled SQLite, rollback journals and
-`PRAGMA user_version = 1`. The writer stages each content-addressed object
+`PRAGMA user_version = 2`. The writer stages each content-addressed object
 on the same volume, fsyncs the file, renames it to its SHA-256 pathname, and
 fsyncs its directory before committing the rows that reference it. Store
 reads verify referenced bytes and digests. The next writer reclaims
@@ -103,7 +116,10 @@ retry the same run if capacity is available.
 
 The runner inspects a store's revision read-only before acquiring a writer
 lock or creating store files. Unsupported revisions are refused without
-migration, record interpretation or cleanup. Listing and showing known
+migration, record interpretation or cleanup. Store revision 1 was used by
+the first review candidate and lacks the block-attempt history required
+by this contract. The revised candidate opens those stores read-only and
+refuses operations on them. Listing and showing known
 stores use a read-only connection. A journal requiring recovery may need a
 writer before records are available again.
 
@@ -121,7 +137,7 @@ persisted run ID.
 | 1 | I/O or store failure, disk full, checksum or integrity failure, unrecognized store revision, provider crash or invalid provider output, or settings mismatch. |
 | 2 | Usage error, invalid suite, or unsupported suite revision. Usage diagnostics go to stderr. |
 | 3 | Unsupported adapter or required capability unavailable. |
-| 4 | Termination could not be verified or resident replay was compromised. |
+| 4 | Process termination could not be verified. |
 | 5 | Run store busy. |
 | 6 | Incompatible resume or invalidated run. |
 | 124 | Phase deadline exceeded. |

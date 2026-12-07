@@ -24,12 +24,16 @@ fn crash_after_object_rename_and_before_sqlite_commit_can_retry() {
         .prefix("m2-atomic-")
         .tempdir_in(executable.parent().unwrap())
         .unwrap();
-    let (run, mut first) = fixture();
+    let (mut run, mut first) = fixture();
+    let mut block = run.block_results.pop().unwrap();
     let mut writer = Store::writer(root.path()).unwrap();
     writer.create(&run, SUITE).unwrap();
+    writer.begin_block(&run, &block, None).unwrap();
     writer
-        .commit_trial(&run, 0, &mut first, Some(FIRST), &[])
+        .commit_trial(&run, &block, &mut first, Some(FIRST), &[])
         .unwrap();
+    block.started_trials = 2;
+    writer.save_attempt(&run, &block).unwrap();
     drop(writer);
 
     let mut child = CrashChild(
@@ -78,12 +82,13 @@ fn crash_after_object_rename_and_before_sqlite_commit_can_retry() {
 
     let (_, mut retry) = fixture();
     retry.trial_id = 2;
+    retry.block_trial_index = 1;
     writer
-        .commit_trial(&run, 0, &mut retry, Some(SECOND), &[])
+        .commit_trial(&run, &block, &mut retry, Some(SECOND), &[])
         .unwrap();
     assert!(
         writer
-            .commit_trial(&run, 0, &mut retry, Some(SECOND), &[])
+            .commit_trial(&run, &block, &mut retry, Some(SECOND), &[])
             .is_err()
     );
     let recovered = writer.show(&run.run_id).unwrap();
@@ -105,7 +110,10 @@ fn pending_commit_child() {
     let root = data_override().unwrap().expect("test data root");
     let (run, mut trial) = fixture();
     trial.trial_id = 2;
+    trial.block_trial_index = 1;
     let mut writer = Store::writer(&root).unwrap();
+    let active = writer.show(&run.run_id).unwrap();
+    let block = &active.block_results[0];
     writer.before_commit = Some(|| {
         File::create_new(data_override().unwrap().unwrap().join("at-commit")).unwrap();
         loop {
@@ -113,7 +121,7 @@ fn pending_commit_child() {
         }
     });
     writer
-        .commit_trial(&run, 0, &mut trial, Some(SECOND), &[])
+        .commit_trial(&run, block, &mut trial, Some(SECOND), &[])
         .unwrap();
     panic!("expected parent to kill held transaction");
 }

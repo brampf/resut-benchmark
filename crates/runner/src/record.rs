@@ -82,6 +82,7 @@ pub struct TrialRecord {
     pub(crate) provider_job_id: Option<String>,
     pub(crate) round: u32,
     pub(crate) position: u32,
+    pub(crate) block_attempt: u32,
     pub(crate) block_trial_index: usize,
     pub(crate) kind: TrialKind,
     pub(crate) warmup_excluded: bool,
@@ -128,10 +129,33 @@ pub(crate) enum OutputSource {
     MockVerifiedGeneratedFile,
 }
 
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BlockStatus {
+    InProgress,
+    Interrupted,
+    Complete,
+    Failed,
+    Invalidated,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BlockResult {
     pub(crate) block_index: usize,
+    pub(crate) attempt: u32,
+    pub(crate) status: BlockStatus,
+    pub(crate) excluded_from_statistics: bool,
+    pub(crate) first_trial_id: u32,
+    pub(crate) trial_count: usize,
+    pub(crate) started_trials: usize,
     pub(crate) failure: Option<TrialFailure>,
     pub(crate) stderr: Option<Artifact>,
+}
+
+impl BlockResult {
+    pub(crate) fn set_status(&mut self, status: BlockStatus) {
+        self.status = status;
+        self.excluded_from_statistics = status != BlockStatus::Complete;
+    }
 }

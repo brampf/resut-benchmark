@@ -1,6 +1,6 @@
 use crate::{
     bench_error::{Error, Result},
-    record::{Artifact, BlockResult, RunRecord, RunStatus, TrialFailure, TrialRecord},
+    record::{Artifact, BlockResult, BlockStatus, RunRecord, RunStatus, TrialFailure, TrialRecord},
     suite::{hash, read_limited},
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
@@ -15,7 +15,7 @@ use std::{
 };
 use tempfile::{Builder, TempDir};
 
-const STORE_REVISION: u32 = 1;
+const STORE_REVISION: u32 = 2;
 const OBJECT_LIMIT: u64 = 256 * 1024 * 1024;
 const MAX_PAGES: u32 = 16_384;
 pub(crate) const MAX_OBJECT_BYTES: u64 = 256 * 1024;
@@ -220,10 +220,39 @@ impl Store {
         Ok(())
     }
 
+    pub fn begin_block(
+        &mut self,
+        run: &RunRecord,
+        block: &BlockResult,
+        previous: Option<&BlockResult>,
+    ) -> Result<()> {
+        let tx = self.db.transaction()?;
+        if let Some(previous) = previous {
+            let mut interrupted = previous.clone();
+            interrupted.set_status(BlockStatus::Interrupted);
+            update_attempt(&tx, run, &interrupted)?;
+        }
+        tx.execute(
+            "INSERT INTO blocks (run_id, block_index, attempt, record) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                run.run_id,
+                block.block_index,
+                block.attempt,
+                serde_json::to_string(block)?
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn save_attempt(&self, run: &RunRecord, block: &BlockResult) -> Result<()> {
+        update_attempt(&self.db, run, block)
+    }
+
     pub fn commit_trial(
         &mut self,
         run: &RunRecord,
-        block_index: usize,
+        block: &BlockResult,
         trial: &mut TrialRecord,
         output: Option<&[u8]>,
         stderr: &[u8],
@@ -240,7 +269,17 @@ impl Store {
             params![run.run_id, trial.trial_id, serde_json::to_string(trial)?],
         )?;
         if let Some(failure) = &trial.failure {
-            update_state(&tx, run, RunStatus::Failed, Some(failure), block_index)?;
+            let mut failed = block.clone();
+            failed.set_status(BlockStatus::Failed);
+            failed.failure = Some(failure.clone());
+            update_attempt(&tx, run, &failed)?;
+            update_state(
+                &tx,
+                run,
+                RunStatus::Failed,
+                Some(failure),
+                block.block_index,
+            )?;
         }
         #[cfg(test)]
         if let Some(hook) = self.before_commit {
@@ -253,28 +292,26 @@ impl Store {
     pub fn finish_block(
         &mut self,
         run: &RunRecord,
-        block: usize,
+        block: &mut BlockResult,
         status: RunStatus,
         failure: Option<TrialFailure>,
         stderr: &[u8],
     ) -> Result<()> {
         let tx = self.db.transaction()?;
-        let stderr = if stderr.is_empty() {
+        block.stderr = if stderr.is_empty() {
             None
         } else {
             Some(publish(&tx, &self.objects, self.object_limit, stderr)?)
         };
-        let finished = if failure.is_none() { block + 1 } else { block };
-        update_state(&tx, run, status, failure.as_ref(), finished)?;
-        let result = BlockResult {
-            block_index: block,
-            failure,
-            stderr,
-        };
-        tx.execute(
-            "INSERT INTO blocks (run_id, block_index, record) VALUES (?1, ?2, ?3)",
-            params![run.run_id, block, serde_json::to_string(&result)?],
-        )?;
+        block.set_status(match status {
+            RunStatus::InProgress | RunStatus::Complete => BlockStatus::Complete,
+            RunStatus::Failed => BlockStatus::Failed,
+            RunStatus::Invalidated => BlockStatus::Invalidated,
+        });
+        block.failure = failure;
+        let finished = block.block_index + usize::from(block.status == BlockStatus::Complete);
+        update_state(&tx, run, status, block.failure.as_ref(), finished)?;
+        update_attempt(&tx, run, block)?;
         tx.commit()?;
         Ok(())
     }
@@ -313,14 +350,18 @@ impl Store {
         let mut run: RunRecord = serde_json::from_str(&metadata)?;
         check_run_revision(run.run_revision)?;
         let mut stmt =
-            tx.prepare("SELECT record FROM trials WHERE run_id = ?1 ORDER BY trial_id")?;
+            tx.prepare(
+                "SELECT record FROM trials WHERE run_id = ?1
+                 ORDER BY json_extract(record, '$.round'), json_extract(record, '$.position'),
+                          json_extract(record, '$.block_attempt'), json_extract(record, '$.block_trial_index')"
+            )?;
         let rows = stmt.query_map([id], |row| row.get::<_, String>(0))?;
         for row in rows {
             run.trials.push(serde_json::from_str(&row?)?);
         }
         drop(stmt);
-        let mut stmt =
-            tx.prepare("SELECT record FROM blocks WHERE run_id = ?1 ORDER BY block_index")?;
+        let mut stmt = tx
+            .prepare("SELECT record FROM blocks WHERE run_id = ?1 ORDER BY block_index, attempt")?;
         let rows = stmt.query_map([id], |row| row.get::<_, String>(0))?;
         for row in rows {
             run.block_results.push(serde_json::from_str(&row?)?);
@@ -340,6 +381,22 @@ impl Store {
         }
         Ok(run)
     }
+}
+
+fn update_attempt(db: &Connection, run: &RunRecord, block: &BlockResult) -> Result<()> {
+    let count = db.execute(
+        "UPDATE blocks SET record = ?4 WHERE run_id = ?1 AND block_index = ?2 AND attempt = ?3",
+        params![
+            run.run_id,
+            block.block_index,
+            block.attempt,
+            serde_json::to_string(block)?
+        ],
+    )?;
+    if count != 1 {
+        return Err(Error::new("integrity_failed", "block attempt is missing"));
+    }
+    Ok(())
 }
 
 fn update_state(
@@ -519,11 +576,12 @@ fn initialize(index: &Path) -> Result<()> {
              CREATE TABLE blocks (
                  run_id TEXT NOT NULL REFERENCES runs(id),
                  block_index INTEGER NOT NULL,
+                 attempt INTEGER NOT NULL,
                  record TEXT NOT NULL,
-                 PRIMARY KEY (run_id, block_index)
-             );
-             PRAGMA user_version = 1;",
+                 PRIMARY KEY (run_id, block_index, attempt)
+             );",
         )?;
+        tx.pragma_update(None, "user_version", STORE_REVISION)?;
         tx.commit()?;
     } else {
         check_db_revision(revision)?;

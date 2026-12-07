@@ -425,13 +425,10 @@ fn sigkill_drains_owned_tree_and_resume_preserves_finished_trials() {
             "ready_file":ready, "hang_seed":43, "hang_once_marker":case.path("hung-once")}),
         &Case::mock(),
     );
-    let text = text
-        .replace("seeds = [42]", "seeds = [42, 43]")
-        .replace("warmups = 1", "warmups = 0")
-        .replace(
-            "[workload]",
-            "[deadlines_ms]\ngenerate = 10000\n\n[workload]",
-        );
+    let text = text.replace("seeds = [42]", "seeds = [42, 43]").replace(
+        "[workload]",
+        "[deadlines_ms]\ngenerate = 10000\n\n[workload]",
+    );
     fs::write(&suite, &text).unwrap();
     let mut runner = OwnedChild(
         case.cmd()
@@ -453,7 +450,12 @@ fn sigkill_drains_owned_tree_and_resume_preserves_finished_trials() {
     let (id, before) = case.only_run();
     assert_eq!(before["status"], "in_progress");
     assert_eq!(before["finished_blocks"], 1);
-    assert_eq!(before["trials"].as_array().unwrap().len(), 4);
+    let before_trials = before["trials"].as_array().unwrap();
+    assert_eq!(before_trials.len(), 6);
+    let active = &before["block_results"][1];
+    assert_eq!(active["status"], "in_progress");
+    assert_eq!(active["started_trials"], 3);
+    assert_eq!(active["trial_count"], 5);
     let second = document(
         case.cmd()
             .args(["run", "--suite"])
@@ -464,6 +466,120 @@ fn sigkill_drains_owned_tree_and_resume_preserves_finished_trials() {
     );
     assert_eq!(second["status"], "busy");
     assert_eq!(case.list()["runs"].as_array().unwrap().len(), 1);
+    kill_and_wait_for_provider_cleanup(&case, &mut runner, pids);
+    let stopped = case.show(&id);
+    assert_eq!(stopped["block_results"][1]["status"], "interrupted");
+    assert_eq!(stopped["trials"], before["trials"]);
+    fs::remove_file(suite).unwrap();
+    let resumed = document(case.cmd().args(["resume", &id]).output().unwrap(), 0);
+    assert_eq!(resumed["status"], "complete");
+    let after = case.show(&id);
+    assert_eq!(after["schedule"], before["schedule"]);
+    assert_eq!(after["block_results"][0], before["block_results"][0]);
+    let interrupted = &after["block_results"][1];
+    assert_eq!(interrupted["block_index"], 1);
+    assert_eq!(interrupted["attempt"], 1);
+    assert_eq!(interrupted["status"], "interrupted");
+    assert_eq!(interrupted["excluded_from_statistics"], true);
+    assert_eq!(interrupted["started_trials"], active["started_trials"]);
+    assert_eq!(interrupted["first_trial_id"], active["first_trial_id"]);
+
+    let completed = &after["block_results"][2];
+    assert_eq!(completed["block_index"], 1);
+    assert_eq!(completed["attempt"], 2);
+    assert_eq!(completed["status"], "complete");
+    assert_eq!(completed["excluded_from_statistics"], false);
+    assert_eq!(completed["trial_count"], 5);
+    assert_eq!(completed["started_trials"], 5);
+
+    let trials = after["trials"].as_array().unwrap();
+    assert_eq!(trials.len(), 20);
+    assert_eq!(&trials[..before_trials.len()], before_trials);
+    let retry = &trials[before_trials.len()..before_trials.len() + 5];
+    assert_eq!(
+        retry
+            .iter()
+            .map(|trial| string(trial, "kind"))
+            .collect::<Vec<_>>(),
+        ["cold", "warmup", "warmup", "measured", "measured"],
+    );
+    let first = completed["first_trial_id"].as_u64().unwrap();
+    assert_eq!(first, 19, "fresh IDs follow all originally planned IDs");
+    for (index, trial) in retry.iter().enumerate() {
+        assert_eq!(trial["block_attempt"], completed["attempt"]);
+        assert_eq!(trial["block_trial_index"], index);
+        assert_eq!(trial["trial_id"], first + index as u64);
+        assert_eq!(trial["status"], "ok");
+        assert_eq!(trial["warmup_excluded"], matches!(index, 1 | 2));
+    }
+    let ids: BTreeSet<_> = trials
+        .iter()
+        .map(|trial| trial["trial_id"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ids.len(), trials.len());
+    assert!((7..=9).all(|abandoned| !ids.contains(&abandoned)));
+    validator(RUN_SCHEMA).validate(&after).unwrap();
+    assert_eq!(case.path("data/scratch").read_dir().unwrap().count(), 0);
+    assert_eq!(
+        document(case.cmd().args(["resume", &id]).output().unwrap(), 0)["status"],
+        "complete"
+    );
+    assert_eq!(case.show(&id), after);
+}
+
+#[test]
+fn per_invocation_resume_skips_committed_trials_in_the_same_attempt() {
+    let case = Case::new();
+    let ready = case.path("tree.json");
+    let (suite, text) = case.runnable(
+        json!({"fault":{"phase":"generate","kind":"hang"}, "tree":true,
+            "ready_file":ready, "hang_seed":43, "hang_once_marker":case.path("hung-once")}),
+        json!({}),
+        &Case::mock(),
+    );
+    let text = text
+        .replace("seeds = [42]", "seeds = [42, 43]")
+        .replace("warmups = 1", "warmups = 0")
+        .replace(
+            "[workload]",
+            "[deadlines_ms]\ngenerate = 10000\n\n[workload]",
+        );
+    fs::write(&suite, text).unwrap();
+    let mut runner = OwnedChild(
+        case.cmd()
+            .args(["run", "--suite"])
+            .arg(&suite)
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    eventually(|| {
+        assert!(runner.0.try_wait().unwrap().is_none());
+        ready.is_file()
+    });
+    let pids = serde_json::from_slice(&fs::read(ready).unwrap()).unwrap();
+    let (id, before) = case.only_run();
+    assert_eq!(before["trials"].as_array().unwrap().len(), 1);
+    kill_and_wait_for_provider_cleanup(&case, &mut runner, pids);
+    assert_eq!(
+        document(case.cmd().args(["resume", &id]).output().unwrap(), 0)["status"],
+        "complete"
+    );
+    let after = case.show(&id);
+    assert_eq!(after["trials"][0], before["trials"][0]);
+    assert_eq!(after["trials"][1]["trial_id"], 2);
+    assert_eq!(after["trials"][1]["block_attempt"], 1);
+    assert_eq!(after["block_results"].as_array().unwrap().len(), 4);
+    assert_eq!(after["block_results"][0]["attempt"], 1);
+    assert_eq!(after["block_results"][0]["status"], "complete");
+    assert_eq!(after["block_results"][0]["excluded_from_statistics"], false);
+}
+
+fn kill_and_wait_for_provider_cleanup(
+    case: &Case,
+    runner: &mut OwnedChild,
+    pids: [libc::pid_t; 3],
+) {
     runner.0.kill().unwrap();
     assert_eq!(runner.0.wait().unwrap().signal(), Some(libc::SIGKILL));
 
@@ -493,28 +609,6 @@ fn sigkill_drains_owned_tree_and_resume_preserves_finished_trials() {
         "provider survived lock release"
     );
     drop(lock);
-    fs::remove_file(suite).unwrap();
-    let resumed = document(case.cmd().args(["resume", &id]).output().unwrap(), 0);
-    assert_eq!(resumed["status"], "complete");
-    let after = case.show(&id);
-    assert_eq!(after["schedule"], before["schedule"]);
-    assert_eq!(after["block_results"][0], before["block_results"][0]);
-    let trials = after["trials"].as_array().unwrap();
-    assert_eq!(trials.len(), 10);
-    assert_eq!(&trials[..4], before["trials"].as_array().unwrap());
-    assert_eq!(
-        trials
-            .iter()
-            .map(|trial| trial["trial_id"].as_u64().unwrap())
-            .collect::<Vec<_>>(),
-        (1..=10).collect::<Vec<_>>()
-    );
-    assert_eq!(case.path("data/scratch").read_dir().unwrap().count(), 0);
-    assert_eq!(
-        document(case.cmd().args(["resume", &id]).output().unwrap(), 0)["status"],
-        "complete"
-    );
-    assert_eq!(case.show(&id), after);
 }
 
 #[test]
@@ -606,7 +700,7 @@ fn quota_refuses_partial_trial_and_recovery_only_removes_unreferenced_objects() 
 
 #[test]
 fn unknown_store_revisions_are_inspected_read_only() {
-    for revision in [0, 99] {
+    for revision in [0, 1, 99] {
         let case = Case::new();
         let index = case.path("data/store/index.sqlite3");
         fs::create_dir_all(index.parent().unwrap()).unwrap();

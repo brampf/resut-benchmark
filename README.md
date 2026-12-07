@@ -58,8 +58,10 @@ runs baseline, candidate, candidate, baseline. `runs show` includes the
 schedule, trial settings, build IDs, statuses and verified artifact hashes.
 Resume keeps finished trials and checks suite, executable, scenario and
 environment identities. Use `resume RUN_ID --suite FILE` to check a
-specific suite copy. The worker keeps the run lock while it cleans up after
-an interruption. A concurrent run or resume returns `busy` with exit code 5.
+specific suite copy. An interrupted resident block restarts as a recorded
+attempt with fresh trial IDs. Its earlier trials stay visible and are
+excluded from statistics by default. The worker keeps the run lock while
+it cleans up after an interruption. A concurrent run or resume returns `busy` with exit code 5.
 
 The normal data root is
 `~/Library/Application Support/de.brampf.resut.benchmark/`. The absolute

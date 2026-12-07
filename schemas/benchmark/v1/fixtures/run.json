@@ -1,5 +1,17 @@
 {
-  "block_results": [],
+  "block_results": [
+    {
+      "block_index": 0,
+      "attempt": 1,
+      "status": "in_progress",
+      "excluded_from_statistics": true,
+      "first_trial_id": 1,
+      "trial_count": 2,
+      "started_trials": 1,
+      "failure": null,
+      "stderr": null
+    }
+  ],
   "comparison_category": "regression",
   "created_at_unix_ms": 1800000000000,
   "environment": {
@@ -194,7 +206,8 @@
       "status": "ok",
       "stderr": null,
       "trial_id": 1,
-      "warmup_excluded": true
+      "warmup_excluded": true,
+      "block_attempt": 1
     }
   ]
 }

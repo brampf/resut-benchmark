@@ -3,8 +3,8 @@ use crate::{
     bench_error::{Error, Result},
     environment,
     record::{
-        OutputSource, ProviderIdentity, RunRecord, RunStatus, SettingMismatch, TrialFailure,
-        TrialProvenance, TrialRecord,
+        BlockResult, BlockStatus, OutputSource, ProviderIdentity, RunRecord, RunStatus,
+        SettingMismatch, TrialFailure, TrialProvenance, TrialRecord,
     },
     store::{Store, artifact, data_root},
     suite::{AdapterKind, Instance, LoadedSuite, Suite, TrialKind, hash_file},
@@ -169,6 +169,62 @@ fn check_pins(instance: &Instance, expected: &ProviderIdentity) -> Result<()> {
     Ok(())
 }
 
+fn begin_attempt(
+    store: &mut Store,
+    run: &RunRecord,
+    block_index: usize,
+    mode: Mode,
+) -> Result<BlockResult> {
+    let block = &run.schedule[block_index];
+    let previous = run
+        .block_results
+        .iter()
+        .rev()
+        .find(|attempt| attempt.block_index == block_index);
+    if let Some(previous) = previous
+        && mode == Mode::PerInvocation
+    {
+        return Ok(previous.clone());
+    }
+
+    let (attempt, first_trial_id) = if let Some(previous) = previous {
+        let max_planned = run
+            .schedule
+            .last()
+            .and_then(|block| block.trials.last())
+            .expect("validated schedule has trials")
+            .trial_id;
+        let first = run
+            .block_results
+            .iter()
+            .map(|block| u64::from(block.first_trial_id) + block.trial_count as u64)
+            .fold(u64::from(max_planned) + 1, u64::max);
+        let last = first + block.trials.len() as u64 - 1;
+        if last > u64::from(u32::MAX) {
+            return Err(Error::new(
+                "trial_id_exhausted",
+                "no trial IDs remain for the block",
+            ));
+        }
+        (previous.attempt + 1, first as u32)
+    } else {
+        (1, block.trials[0].trial_id)
+    };
+    let result = BlockResult {
+        block_index,
+        attempt,
+        status: BlockStatus::InProgress,
+        excluded_from_statistics: true,
+        first_trial_id,
+        trial_count: block.trials.len(),
+        started_trials: 0,
+        failure: None,
+        stderr: None,
+    };
+    store.begin_block(run, &result, previous)?;
+    Ok(result)
+}
+
 fn execute(
     store: &mut Store,
     run: &RunRecord,
@@ -176,11 +232,7 @@ fn execute(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<RunSummary> {
     let deadlines = suite.phase_deadlines();
-    let finished: BTreeMap<_, _> = run
-        .trials
-        .iter()
-        .map(|trial| (trial.trial_id, trial))
-        .collect();
+    let finished: BTreeSet<_> = run.trials.iter().map(|trial| trial.trial_id).collect();
     for block_index in run.finished_blocks..run.schedule.len() {
         if cancelled() {
             return Err(cancelled_error());
@@ -192,8 +244,9 @@ fn execute(
             .zip(&run.providers)
             .find(|(instance, _)| instance.id == block.instance_id)
             .ok_or_else(|| Error::new("integrity_failed", "scheduled instance missing"))?;
+        let mut attempt = begin_attempt(store, run, block_index, identity.mode)?;
         if let Err(error) = check_pins(instance, identity) {
-            return invalidate(store, run, block_index, error, &[]);
+            return invalidate(store, run, &mut attempt, error, &[]);
         }
         let scratch = store.scratch()?;
         let mut provider = mock(instance, scratch.path());
@@ -213,8 +266,8 @@ fn execute(
             }
 
             for (index, slot) in block.trials.iter().enumerate() {
-                let previous = finished.get(&slot.trial_id);
-                if previous.is_some() && identity.mode == Mode::PerInvocation {
+                let trial_id = attempt.first_trial_id + index as u32;
+                if finished.contains(&trial_id) {
                     continue;
                 }
 
@@ -222,6 +275,12 @@ fn execute(
                 let requested = suite.workload.request(slot);
                 provider.configure_trial(trial_scratch.path().to_owned(), requested.clone());
                 let started = now()?;
+                // Persist admission before sending any trial request. A killed
+                // worker can leave an admitted slot without a finished record.
+                if attempt.started_trials <= index {
+                    attempt.started_trials = index + 1;
+                    store.save_attempt(run, &attempt)?;
+                }
                 let mut effective = None;
                 let result = (|| -> std::result::Result<(), TrialFailure> {
                     if slot.kind == TrialKind::Warmup {
@@ -266,23 +325,6 @@ fn execute(
                 }
                 let stderr = provider.take_stderr();
                 let output = provider.take_verified_output();
-                if let Some(previous) = previous {
-                    // A resident block starts a fresh process on resume. Replay
-                    // the committed prefix to restore its generation sequence.
-                    if failure.is_some() {
-                        return Ok(failure);
-                    }
-                    if previous.effective_settings != effective
-                        || previous.output != output.as_deref().map(artifact)
-                    {
-                        return Ok(Some(trial_failure(
-                            Some(Phase::Generate),
-                            Status::Compromised,
-                            "committed trial prefix did not reproduce during replay",
-                        )));
-                    }
-                    continue;
-                }
                 if failure
                     .as_ref()
                     .is_some_and(|failure| failure.status == Status::Cancelled)
@@ -291,12 +333,13 @@ fn execute(
                 }
 
                 let mut record = TrialRecord {
-                    trial_id: slot.trial_id,
+                    trial_id,
                     instance_id: instance.id.clone(),
                     provider_build_id: identity.build_id.clone(),
                     provider_job_id: None,
                     round: block.round,
                     position: block.position,
+                    block_attempt: attempt.attempt,
                     block_trial_index: index,
                     kind: slot.kind,
                     warmup_excluded: slot.kind == TrialKind::Warmup,
@@ -319,7 +362,7 @@ fn execute(
                             .map(|_| OutputSource::MockVerifiedGeneratedFile),
                     },
                 };
-                store.commit_trial(run, block_index, &mut record, output.as_deref(), &stderr)?;
+                store.commit_trial(run, &attempt, &mut record, output.as_deref(), &stderr)?;
                 if failure.is_some() {
                     return Ok(failure);
                 }
@@ -336,7 +379,7 @@ fn execute(
         let cleanup = provider.cleanup();
         let stderr = provider.take_stderr();
         if let Err(error) = check_pins(instance, identity) {
-            return invalidate(store, run, block_index, error, &stderr);
+            return invalidate(store, run, &mut attempt, error, &stderr);
         }
         let failure = match cleanup {
             Ok(()) => result?,
@@ -346,6 +389,10 @@ fn execute(
             .as_ref()
             .is_some_and(|failure| failure.status == Status::Cancelled)
         {
+            if identity.mode == Mode::Resident {
+                attempt.set_status(BlockStatus::Interrupted);
+                store.save_attempt(run, &attempt)?;
+            }
             return Err(cancelled_error());
         }
         let status = if failure.is_some() {
@@ -355,7 +402,7 @@ fn execute(
         } else {
             RunStatus::InProgress
         };
-        store.finish_block(run, block_index, status, failure.clone(), &stderr)?;
+        store.finish_block(run, &mut attempt, status, failure.clone(), &stderr)?;
         if status != RunStatus::InProgress {
             return Ok(summary(&run.run_id, status, failure.as_ref()));
         }
@@ -369,7 +416,7 @@ fn execute(
 fn invalidate(
     store: &mut Store,
     run: &RunRecord,
-    block: usize,
+    block: &mut BlockResult,
     error: Error,
     stderr: &[u8],
 ) -> Result<RunSummary> {

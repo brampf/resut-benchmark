@@ -15,3 +15,5 @@
   mock, with versioned suite and run schemas and fixtures.
 - Move provider scratch away from installed binaries. Keep the writer lock
   and verified teardown active when the run CLI is interrupted.
+- Record interrupted resident block attempts and restart them with fresh
+  trial IDs, preserving the earlier trials and their exclusion status.

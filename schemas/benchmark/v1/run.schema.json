@@ -157,10 +157,18 @@
     "BlockResult": {
       "type": "object",
       "properties": {
+        "attempt": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
         "block_index": {
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "excluded_from_statistics": {
+          "type": "boolean"
         },
         "failure": {
           "anyOf": [
@@ -172,6 +180,19 @@
             }
           ]
         },
+        "first_trial_id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "started_trials": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "status": {
+          "$ref": "#/$defs/BlockStatus"
+        },
         "stderr": {
           "anyOf": [
             {
@@ -181,11 +202,32 @@
               "type": "null"
             }
           ]
+        },
+        "trial_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
         }
       },
       "additionalProperties": false,
       "required": [
-        "block_index"
+        "block_index",
+        "attempt",
+        "status",
+        "excluded_from_statistics",
+        "first_trial_id",
+        "trial_count",
+        "started_trials"
+      ]
+    },
+    "BlockStatus": {
+      "type": "string",
+      "enum": [
+        "in_progress",
+        "interrupted",
+        "complete",
+        "failed",
+        "invalidated"
       ]
     },
     "Category": {
@@ -477,6 +519,11 @@
     "TrialRecord": {
       "type": "object",
       "properties": {
+        "block_attempt": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
         "block_trial_index": {
           "type": "integer",
           "format": "uint",
@@ -586,6 +633,7 @@
         "provider_build_id",
         "round",
         "position",
+        "block_attempt",
         "block_trial_index",
         "kind",
         "warmup_excluded",
