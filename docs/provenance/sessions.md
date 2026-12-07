@@ -1,5 +1,55 @@
 # Session provenance
 
+## 2026-12-07 — M4 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed, CPU-only, on
+  `m/M4-engine-provider` from `8f3c372`. The decision owner's go-ahead covers M4.
+- Engine source revision: `deb3d234567fc6231f57396a7324814ff584d661`.
+  Engine file contents read from that commit:
+  - `README.md`
+  - `docs/adr/0001-local-ipc-and-cli.md`
+  - `docs/adr/0002-paths-and-permissions.md`
+  - `docs/adr/0004-compatibility.md`
+  - `docs/adr/0006-schema-conformance.md`
+  - `docs/adr/0009-offline-flux-model-store.md`
+  - `docs/adr/0011-local-flux-daemon.md`
+  - `docs/adr/0012-flux-memory-and-seed.md`
+  - `docs/adr/0015-two-model-serving.md`
+  - `docs/validation/RESULTS.md` (G5c and G6c sections only)
+  - `schemas/README.md`
+  - All 18 `schemas/v1/*.schema.json` and 18 `schemas/fixtures/*.json`
+    files, enumerated with their hashes in the
+    [copy manifest](../../schemas/engine/v1/SHA256SUMS).
+  - `tests/fixtures/contracts/evidence/outputs/notes.txt`, the synthetic
+    artifact paired with the evidence-bundle fixture.
+- The initial fixture lookup covered only `tests/fixtures/contracts/`.
+  The reviewer corrected the input path to the published
+  `schemas/fixtures/` corpus and authorized access to the whole
+  `schemas/` directory. The continuation copied the contract data from
+  the pinned commit and replayed selected cases using Benchmark-owned
+  stand-in executables. The copied schemas, fixtures and artifact are
+  enumerated by SHA-256. The Engine README identifies MIT for original code,
+  and its schema guide identifies the fixtures as synthetic.
+- No Engine source, research corpus or provider source was read. No Engine
+  binary was executed. No GPU, Engine model store or shared GPU lock was used.
+
+### M4 review follow-up
+
+- The same implementation session used Claude's B1 finding and the existing
+  adapter, run records and stand-ins to add the census fallback for
+  read-only daemon measurements. No additional Engine files were read.
+  The detached fixture reproduced the missing identification before the fix.
+- The same implementation session used Claude's B2 finding and re-read the
+  public CLI section of the same pinned Engine `README.md`. A stand-in
+  requiring a live daemon reproduced the reported stopped-daemon error
+  against the earlier adapter. Probe lifecycle and refusal were then
+  verified with stand-ins. The real-tier evidence came from the reviewer.
+- The same implementation session used Claude's B3 finding and the vendored
+  generation-result schema to check the effective-settings mapping.
+  Stand-ins reproduced both rejection of uniform weights under the reported
+  component names and acceptance of a mixed list with a matching first component.
+  No additional Engine files were read.
+
 ## 2026-12-07 — M3 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed, CPU-only, on

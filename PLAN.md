@@ -433,9 +433,105 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M4 — Resut Engine provider and build-versus-build runs
 
-- **Status:** in progress (go-ahead from the user on 2026-12-07; U3 and U5 decided)
-- **Role:** Codex implementation session (unsandboxed on the reference Mac for
-  the real tier) · **Branch:** `m/M4-engine-provider`
+- **Status:** done (approved by Claude on 2026-12-07 after the real tier passed; merged to `main`)
+- **Role:** Codex implementation session (sandboxed, pure tier) · **Branch:**
+  `m/M4-engine-provider`
+- **Candidate:** `6d3baee511c3964e9919bad8dd7d403d7235ab7e`
+- **Review round 1:** Claude requested changes on `8648008` (status commit
+  `ca097df`) after passing the pure-tier checks. B1 required measurements
+  for a daemon that detaches before the start CLI's process tree captures it.
+  The revised candidate records `tree` or `census` as the identification
+  method. A unique new identity at the pinned daemon path supports read-only
+  collection. A detached stand-in yielded sampled RSS and footprint and
+  lifetime footprint. Two new identities yielded unavailable observations
+  with the count as their reason.
+- **Review round 2:** Claude approved the B1 fix in `dd78f79` (status commit
+  `b236b51`) after fmt, locked Clippy and two pure-tier runs of 41 tests.
+  The first real-tier attempt found B2. The revised candidate verifies live
+  capabilities in an unmeasured probe for each instance and verifies probe
+  termination before measured work. A stand-in reproduced the stopped-daemon
+  error before the fix. Tests cover probe ordering and cleanup,
+  incompatibility, excluded unsupported instances and refusal when probe
+  termination cannot be verified.
+- **Review round 3:** Claude approved the B2 fix in `b60ad57` (status commit
+  `53470fc`) after fmt, locked Clippy and two pure-tier runs of 42 tests.
+  The second real-tier attempt found B3. The revised candidate derives
+  effective precision from all reported component weights. The original
+  fixture and the real Engine's uniform component layout both match
+  `bf16`. Mixed weights produce a mismatch and retain the component list.
+  Schema-valid equivalent integer representations for dimensions and steps
+  compare equally.
+- **Contract source:** Engine commit
+  `deb3d234567fc6231f57396a7324814ff584d661`.
+  [Copy manifest](schemas/engine/v1/SHA256SUMS) ·
+  [M4 input record](docs/provenance/sessions.md#2026-12-07--m4-implementation).
+- **Checks (sandboxed pure tier, arm64 macOS 27.2.1, Rust 1.99.1):**
+  `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`
+  and `cargo test --locked --workspace` passed (44 tests), with neither
+  `resut` nor `resutd` on PATH. The vendored manifest verified and the tests
+  checked 94 labelled cases across 18 fixture documents.
+  `cargo tree --locked --workspace` showed no Engine crate. Tests ran the
+  paired stand-ins in ABBA order, verified binary pins and artifact hashes,
+  exercised A/A, dirty builds, early compatibility and workload refusals,
+  residency checks, and recorded distinct CLI, daemon and allocator metrics.
+  The escaped-daemon and direct-worker-SIGKILL regressions reported
+  compromised blocks, covering M1 follow-up 2 and M2 N1.
+- **Known limits:** If the tree missed the daemon and the census returns
+  zero or multiple new identities, daemon memory is unavailable. Census
+  identities are used only for measurements. macOS wait4 lifetime RSS is
+  unavailable for the Engine daemon. Unverified termination preserves
+  scratch and blocks further runs in that data root until the operator
+  verifies cleanup.
+- **Real tier, failed first attempt (Claude, 2026-12-07):** On the reference
+  Mac, unsandboxed after direct user confirmation, the reviewer copied the
+  only available release pair to `build/engines/{baseline,candidate}/` and
+  used `build/engine-klein-aa.toml` with `aa_control = true` and executable
+  paths relative to `build/`. The pair reported commit `a08c410`,
+  `dirty = false` and profile `release`. The SHA-256 prefixes were
+  `7334d1e2` for `resut` and `41b624cf` for `resutd`.
+  `resut-bench run` exited 1 after 0.27 s with status
+  `provider_failure` and detail
+  `unavailable: daemon is stopped; run resut start`.
+  `runs list` was empty and no `resutd` remained. With private Engine roots,
+  `resut --version --json` succeeded and `resut capabilities --json` returned
+  the structured `unavailable` error while the daemon was stopped.
+- **Real tier, failed second attempt (Claude, 2026-12-07):** On the same
+  reference Mac, unsandboxed after direct user confirmation, the reviewer
+  reused the A/A pair and suite from the first attempt. Run
+  `7f88d978dd0ca978842cb3c660db389a` exited 1 after 16.7 s with status
+  `failed`. The probe passed and the process-cold trial took 44.4 ms.
+  The daemon was identified by `tree`. Model-cold generation took 15.35 s
+  and produced a verified PNG, then block 0 failed on `settings_mismatch`
+  in `generate`: requested precision was `bf16` and effective precision
+  was null. The Engine reported `text_encoder`, `denoiser`, `scheduler`,
+  `vae` and `pixels`, all with `bf16` weights. The adapter had looked
+  for the fixture's `transformer` component. No `resutd` remained.
+  Binary digests and the sorted model-store stat snapshot were unchanged.
+- **Review round 4:** Claude approved the B3 fix in `6d3baee` (status commit
+  `ee68a28`) after fmt, locked Clippy and two pure-tier runs of 44 tests, with
+  no Engine crate.
+- **Real tier, passed third attempt (Claude, 2026-12-07):** reference Mac
+  (Mac17,16, 64 GB, macOS 27.2.1), unsandboxed after direct user
+  confirmation, under `logs/gpu.lock`, with the same A/A pair (`a08c410`) and
+  suite as before. Run `2cb3022b1d7679ff69d50650ab2b6bc1` completed in 136 s:
+  blocks baseline, candidate, candidate, baseline, all `complete`, no host
+  violations, the daemon identified by `tree` in every block. Each block had a
+  process-cold start (36–69 ms), a model-cold generation (13.25–13.41 s), one
+  warmup and five warm generations. Warm wall-time medians: baseline 3,359 ms
+  (3,332–3,391, n = 10), candidate 3,294 ms (3,193–3,373, n = 10); for an
+  identical build this spread is the A/A noise floor. Separate metrics per
+  trial: CLI high-water RSS about 9.6 MB; sampled daemon RSS about 14.26 GB
+  and footprint 15.85–16.31 GB (about 300 samples per warm trial at 10 ms);
+  Engine allocator `mlx_peak_bytes` 16,462,658,390 B (job scope, identical
+  for model-cold and warm), `mlx_model_load_peak_bytes` 14,078,506,566 B on
+  model-cold, admission estimate 18,310,629,830 B. No `resutd` remained,
+  both binary digests were unchanged, and the sorted model-store stat
+  snapshot was unchanged. Run record kept at
+  `build/engine-klein-data` and `../logs/M4-real-3.run.json`.
+- **Follow-ups (not blocking):** the checked-in suite still needs two real
+  builds for a true build-versus-build run; preparing a second Engine build is
+  an Engine-side step. M5 verdicts should treat the A/A spread above as the
+  noise floor when choosing budgets.
 - **Outcome:** the Engine runs as an optional resident provider through its
   public CLI only. One suite can measure two or more Engine builds in the same
   counterbalanced run. This produces the first Engine Klein baseline.
@@ -686,9 +782,5 @@ the decision.
 
 ### Next action
 
-M4 is in progress in a fresh sandboxed Codex implementation session on
-`m/M4-engine-provider`, using stand-in executables for the pure tier and
-carrying M1 follow-up 2 and M2 N1 (escaped or orphaned providers, including
-`resutd`). The real two-build Klein run on the reference Mac (unsandboxed, GPU,
-reading `resut-engine/build/g6a-model-store` only) runs only after the user
-confirms it directly in the reviewer session.
+M4 is done. M5 (reports and comparisons, including Engine build verdicts)
+waits for the decision owner's go-ahead.

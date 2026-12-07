@@ -1,7 +1,7 @@
 # ADR 0001 — Benchmark suite, run and store contracts
 
 - **Date** 2026-12-07
-- **Status** Updated by the M3 implementation candidate, pending independent review
+- **Status** Updated by the M4 implementation candidate, pending independent review
 - **Requirements** BEN-002/003/004/006/007/008/009/010, DAT-001/002/003/005, REL-002/003 and AT-10
 
 ## Suite and schedule
@@ -9,26 +9,30 @@
 `suite_revision = 1` identifies the closed TOML format. The [suite JSON Schema](../../schemas/benchmark/v1/suite.schema.json)
 describes the value obtained after parsing TOML. Runtime validation also checks
 unique instance IDs, nonblank workload labels, UTF-8 byte limits (256 per
-label, 2,048 per prompt and 256 KiB for the file), absolute executable and
-scenario paths, divisibility of rounds and a maximum of 10,000 scheduled
+label, 2,048 per prompt and 256 KiB for the file), absolute mock executable
+and scenario paths, divisibility of rounds and a maximum of 10,000 scheduled
 trials. Optional TOML fields can be omitted. `validate` reads and hashes the
-exact file bytes, checks `--sha256` when supplied, and prints the schedule
+exact file bytes, checks `--sha256` when supplied, and prints the planned schedule
 without executing a provider. The same digest pin can be used with `run`.
 
 Provider IDs are suite-local, while the build ID comes from the executable's
 discovery reply. Several instances can use the same adapter or executable.
 Revision 1 recognizes `mock`, `resut-engine`, `mflux` and `diffusers` as
-adapter kinds. M2 implements the mock and its closed settings for mode and
-scenario path. Running an instance of another adapter kind returns
-`unsupported`. Runs retain the effective host policy and comparison category. Mock settings and outputs are synthetic.
+adapter kinds. The mock accepts mode and scenario settings. The Engine
+accepts a sibling CLI and daemon pair, a model-store path, and a workload
+profile and guidance. Engine paths and the cooperating lock can be relative
+to the source suite directory. Other adapter kinds return `unsupported`.
+Runs retain the effective host policy and comparison category.
 
 Rounds default to the instance count and must be a positive multiple of
 that count. The first round follows suite order. Each subsequent round
 rotates left by one instance. This yields ABBA for two instances and balances
 position across rounds. Carryover balance is outside this schedule's
 guarantee. Every block starts and loads the provider where applicable, runs
-one resident cold trial on the first prompt and seed, runs warmups and
-measured trials, then tears down and verifies termination. Defaults are one
+one mock resident cold trial on the first prompt and seed, runs warmups and
+measured trials, then tears down and verifies termination. The Engine records
+its fresh start and first generation as distinct process-cold and model-cold
+trials. Its later trials verify residency before warm generation. Defaults are one
 warmup and five measured repetitions per prompt/seed case. Each repetition
 visits prompts first and seeds in their declared order for each prompt.
 Per-invocation generation includes its own start, load and unload. Only
@@ -36,8 +40,9 @@ warmup trials carry the warmup exclusion flag.
 
 ## Records and resume
 
-The [run JSON Schema](../../schemas/benchmark/v2/run.schema.json) identifies
-`run_revision = 2`. A run stores the exact suite copy by SHA-256, the
+The [run JSON Schema](../../schemas/benchmark/v3/run.schema.json) identifies
+`run_revision = 3`. The current runner also reads
+[revision 2](../../schemas/benchmark/v2/run.schema.json). A run stores the exact suite copy by SHA-256, the
 absolute source path for local resume checks, the schedule, environment and
 provider identities. Each trial carries its own ID, suite-local instance
 and reported build IDs, block position, warmup exclusion, start and finish
@@ -53,7 +58,8 @@ resume uses the verified immutable copy. `--suite FILE` selects an explicit
 comparison file and requires its exact bytes to match. Resume checks the
 macOS build, architecture, model, CPU, physical memory, hashed host UUID and
 runner executable digest, as well as each provider's executable and
-scenario digests and its reported build identity. A mismatch refuses resume
+scenario digests and its reported build identity. For Engine instances this
+includes the sibling daemon digest. A mismatch refuses resume
 without changing completed results. Each active block rechecks its provider
 pins before and after execution. If a change is detected, the run is
 invalidated.
@@ -78,8 +84,14 @@ consumers use the attempt's `excluded_from_statistics` flag along with
 each trial's warmup flag and kind. Outputs are verified when produced and
 when read from the store. A new attempt can produce different bytes.
 
-Provider failure ends the run. Resuming a compatible terminal run returns
-its existing result.
+Provider failure ends the run. Before admitting the measured schedule, the
+runner starts a private Engine probe per instance, validates the daemon's
+live capabilities against the interface revision and workload, then stops
+the probe and verifies termination. Probes submit zero jobs and produce zero
+trials. An incompatible revision or unverified probe termination refuses
+the run before measurement. An unsupported workload is recorded on the
+instance, and the measured schedule retains only admitted slots in their
+planned order. Resuming a compatible terminal run returns its existing result.
 
 ## Metrics and host controls
 
@@ -141,7 +153,7 @@ for scheduling and excluded from statistics. A trial's displayed
 without rewriting its committed data. Provider and cleanup failures
 still stop the run regardless of host policy.
 
-An optional absolute `cooperating_lock` file is held by the same worker
+The optional `cooperating_lock` file is held by the same worker
 before provider discovery through teardown and host recovery. Both
 runner and cooperating locks use exclusive nonblocking `flock`; use
 `lockf -k` for external holders so processes continue to lock the same
@@ -156,11 +168,16 @@ A second writer to that root receives `busy` immediately. A worker in a
 separate process group owns the lock and provider processes. If the CLI
 dies, including by SIGKILL, the worker observes parent exit and attempts
 documented shutdown followed by M1 process-tree cleanup before releasing
-the lock. This recovery requires the worker to survive. It inherits M1's
-limits on observing detached descendants.
+the lock. This recovery requires the worker to survive. Before provider
+startup for either a probe or a measured block the worker syncs a
+pending-provider record. If the worker dies or teardown is unverified, the
+next run or resume returns exit 4 and records any affected measured block
+as compromised.
+[Process observation and recovery limits](../adapters/engine.md#measurements-and-interruption)
 
-Provider scratch is in a private directory under `scratch/`, separate from
-the durable `store/` directory. Each trial gets a fresh scratch directory.
+Mock provider scratch is under private `scratch/`, separate from the durable
+`store/` directory. The Engine gets private data and runtime paths in the
+system temporary directory. Each trial gets a fresh scratch directory.
 `probe` uses private temporary scratch. The runner imports only verified
 output bytes and retained stderr. Providers receive scratch destinations.
 
@@ -172,7 +189,7 @@ reads verify referenced bytes and digests. The next writer reclaims
 unindexed object files and abandoned private scratch under the lock.
 Cleanup touches only reserved store and scratch paths. User exports live
 outside those directories and are never pruned. Object payloads are capped
-at 256 MiB total and 256 KiB per object. `RESUT_BENCH_OBJECT_LIMIT_BYTES`
+at 256 MiB total and 20 MiB per object. `RESUT_BENCH_OBJECT_LIMIT_BYTES`
 can tighten the total cap. The SQLite database is capped at 64 MiB with
 separate transient space for a rollback journal. Quota exhaustion returns
 `disk_full` and preserves committed evidence. A subsequent writer can

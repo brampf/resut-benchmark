@@ -8,8 +8,12 @@ use std::{
     mem::{MaybeUninit, size_of},
     os::{
         fd::AsFd,
-        unix::process::{CommandExt, ExitStatusExt},
+        unix::{
+            ffi::OsStrExt,
+            process::{CommandExt, ExitStatusExt},
+        },
     },
+    path::Path,
     process::{ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio},
     thread,
     time::{Duration, Instant},
@@ -19,7 +23,7 @@ const POLL: Duration = Duration::from_millis(5);
 const TERM_GRACE: Duration = Duration::from_millis(120);
 const KILL_GRACE: Duration = Duration::from_secs(1);
 pub(crate) const DIAGNOSTIC_LIMIT: usize = 64 * 1024;
-const STDOUT_LIMIT: usize = 16 * 1024;
+const STDOUT_LIMIT: usize = 1024 * 1024;
 // Selectors from the macOS SDK's sys/proc_info.h.
 const PROC_ALL_PIDS: u32 = 1;
 
@@ -85,10 +89,31 @@ impl Process {
 
     pub(crate) fn exchange(
         &mut self,
+        request: &[u8],
+        exits: bool,
+        context: PhaseContext<'_>,
+        sampler: Option<&mut Sampler>,
+    ) -> Result<Vec<u8>, Fault> {
+        self.exchange_inner(request, exits, context, sampler, None, false)
+    }
+
+    pub(crate) fn command_output(
+        &mut self,
+        context: PhaseContext<'_>,
+        daemon: Option<(OwnedProcess, &mut Sampler)>,
+    ) -> Result<(ExitStatus, Vec<u8>), Fault> {
+        let output = self.exchange_inner(&[], true, context, None, daemon, true)?;
+        Ok((self.status.expect("waited for command exit"), output))
+    }
+
+    fn exchange_inner(
+        &mut self,
         mut request: &[u8],
         exits: bool,
         context: PhaseContext<'_>,
         mut sampler: Option<&mut Sampler>,
+        mut daemon: Option<(OwnedProcess, &mut Sampler)>,
+        allow_nonzero: bool,
     ) -> Result<Vec<u8>, Fault> {
         loop {
             context.check()?;
@@ -96,7 +121,9 @@ impl Process {
             self.drain_stderr();
             let status = self.try_wait()?;
             if let Some(status) = status {
-                check_exit(status)?;
+                if !allow_nonzero || status.signal().is_some() {
+                    check_exit(status)?;
+                }
                 if !exits {
                     return Err(Fault::new(
                         Status::MissingOutput,
@@ -126,6 +153,11 @@ impl Process {
             {
                 sampler.sample(self.tree.root);
             }
+            if let Some((process, sampler)) = &mut daemon
+                && process.is_live()?
+            {
+                sampler.sample(process.pid);
+            }
             self.read_stdout()?;
             context.check()?;
             if exits && status.is_some() && self.stdout_eof {
@@ -135,8 +167,9 @@ impl Process {
                 return Ok(std::mem::take(&mut self.pending));
             }
             let next = sampler
-                .as_ref()
+                .as_deref()
                 .filter(|_| request.is_empty())
+                .or_else(|| daemon.as_ref().map(|(_, sampler)| &*(*sampler)))
                 .map_or(context.deadline, |sampler| {
                     context.deadline.min(sampler.next())
                 });
@@ -225,6 +258,11 @@ impl Process {
             pid: record.pid,
             start: record.identity.start,
         })
+    }
+
+    pub(crate) fn observe_owned(&mut self) -> Result<Vec<OwnedProcess>, Fault> {
+        self.tree.observe()?;
+        Ok(self.owned_processes().collect())
     }
 
     fn read_stdout(&mut self) -> Result<(), Fault> {
@@ -546,6 +584,60 @@ fn list_pids(kind: u32, id: Pid) -> io::Result<Vec<Pid>> {
 pub struct OwnedProcess {
     pid: Pid,
     start: (u64, u64),
+}
+
+impl OwnedProcess {
+    pub(crate) fn is_live(self) -> io::Result<bool> {
+        Ok(identity(self.pid)?.is_some_and(|current| current.start == self.start))
+    }
+
+    pub(crate) fn executable_is(self, path: &Path) -> bool {
+        executable_is(self.pid, path) && self.is_live().unwrap_or(false)
+    }
+
+    pub(crate) fn lifetime_memory(self) -> io::Result<MemoryCounters> {
+        if !self.is_live()? {
+            return Err(io::Error::other(
+                "daemon no longer has the observed identity",
+            ));
+        }
+        let usage = resource_usage(self.pid)?;
+        Ok(MemoryCounters {
+            rss_bytes: Err("macOS wait4 lifetime RSS is unavailable for the daemon".into()),
+            footprint_bytes: nonzero_counter(
+                usage.ri_lifetime_max_phys_footprint,
+                "daemon lifetime footprint",
+            ),
+        })
+    }
+}
+
+fn executable_is(pid: Pid, path: &Path) -> bool {
+    let mut buffer = [0_u8; 4096];
+    // SAFETY: libproc receives a writable buffer and its exact capacity.
+    let count = unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+    count > 0
+        && buffer[..count as usize]
+            .strip_suffix(&[0])
+            .unwrap_or(&buffer[..count as usize])
+            == path.as_os_str().as_bytes()
+}
+
+/// Census for read-only observation and termination verification. Its entries
+/// are never used as signal targets.
+pub(crate) fn executable_processes(path: &Path) -> io::Result<Vec<OwnedProcess>> {
+    let mut processes = Vec::new();
+    for pid in list_pids(PROC_ALL_PIDS, 0)? {
+        if executable_is(pid, path)
+            && let Some(record) = identity(pid)?
+        {
+            processes.push(OwnedProcess {
+                pid,
+                start: record.start,
+            });
+        }
+    }
+    Ok(processes)
 }
 
 pub struct ProcessScreen {

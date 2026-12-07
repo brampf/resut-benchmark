@@ -4,8 +4,8 @@ use crate::{
     suite::{AdapterKind, Block, Category, HostPolicy, RecoveryFailure, TrialKind},
 };
 
-pub(crate) const RUN_REVISION: u32 = 2;
-use resut_bench_adapters::{Mode, Phase, Status};
+pub(crate) const RUN_REVISION: u32 = 3;
+use resut_bench_adapters::{DaemonIdentification, Mode, Phase, Status};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -45,6 +45,13 @@ pub struct ProviderIdentity {
     pub(crate) executable_sha256: String,
     #[schemars(regex(pattern = "^[a-f0-9]{64}$"))]
     pub(crate) scenario_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) engine_build: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = "^[a-f0-9]{64}$"))]
+    pub(crate) daemon_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) admission_failure: Option<TrialFailure>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
@@ -60,7 +67,7 @@ pub(crate) enum RunStatus {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunRecord {
-    #[schemars(range(min = 2, max = 2))]
+    #[schemars(range(min = 3, max = 3))]
     pub(crate) run_revision: u32,
     #[schemars(regex(pattern = "^[a-f0-9]{32}$"))]
     pub(crate) run_id: String,
@@ -93,6 +100,8 @@ pub struct TrialRecord {
     pub(crate) block_attempt: u32,
     pub(crate) block_trial_index: usize,
     pub(crate) kind: TrialKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) engine_phase: Option<EnginePhase>,
     pub(crate) warmup_excluded: bool,
     pub(crate) started_at_unix_ms: u64,
     pub(crate) metrics: TrialMetrics,
@@ -108,7 +117,7 @@ pub struct TrialRecord {
     pub(crate) provenance: TrialProvenance,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrialFailure {
     pub(crate) phase: Option<Phase>,
@@ -137,6 +146,15 @@ pub struct TrialProvenance {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum OutputSource {
     MockVerifiedGeneratedFile,
+    EngineVerifiedArtifact,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum EnginePhase {
+    ProcessCold,
+    ModelCold,
+    Warm,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
@@ -149,6 +167,7 @@ pub(crate) enum BlockStatus {
     Invalidated,
     Compromised,
     HostRefused,
+    Unsupported,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
@@ -164,6 +183,8 @@ pub struct BlockResult {
     pub(crate) host_before: Vec<HostCheck>,
     pub(crate) host_after: Vec<HostCheck>,
     pub(crate) lifetime_memory: Option<ProcessMemory>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) daemon_identification: Option<DaemonIdentification>,
     pub(crate) failure: Option<TrialFailure>,
     pub(crate) stderr: Option<Artifact>,
 }

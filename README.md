@@ -2,8 +2,8 @@
 
 `resut-bench` is a standalone Rust CLI for controlled, sequential comparisons
 of local image-generation providers. It owns its methodology, adapters and
-evidence. The current implementation runs offline on macOS with a development
-mock. [PLAN.md](PLAN.md) tracks the work on real providers and reports.
+evidence. It runs offline on macOS with a development mock and an optional
+Resut Engine CLI adapter. [PLAN.md](PLAN.md) tracks milestone acceptance.
 
 ## Build and probe
 
@@ -66,9 +66,51 @@ it cleans up after an interruption. A concurrent run or resume returns `busy` wi
 The normal data root is
 `~/Library/Application Support/de.brampf.resut.benchmark/`. The absolute
 `RESUT_BENCH_DATA_ROOT` override isolates examples and tests. The store
-refuses writes beyond its quota and retains committed evidence. The current
-run format is revision 2 and the SQLite store is revision 3.
+refuses writes beyond its quota and retains committed evidence. New run
+records use revision 3. The SQLite store remains at revision 3 and the
+runner can read earlier revision 2 records from it.
 [Compatibility, storage limits and exit codes](docs/adr/0001-benchmark-contracts-v1.md)
+
+## Pair two Resut Engine builds
+
+The opt-in real tier uses the reference Apple Silicon Mac with 64 GB in an
+unsandboxed reviewer session after the decision owner confirms. Prepare two
+compatible release builds before starting. Set
+`BASELINE_ENGINE_RELEASE_DIR` and `CANDIDATE_ENGINE_RELEASE_DIR` to the
+directories containing the two built pairs. From the Benchmark checkout root,
+copy each pair together before rebuilding either source location.
+
+```sh
+mkdir -p build/engines/baseline build/engines/candidate
+cp "$BASELINE_ENGINE_RELEASE_DIR/resut" "$BASELINE_ENGINE_RELEASE_DIR/resutd" build/engines/baseline/
+cp "$CANDIDATE_ENGINE_RELEASE_DIR/resut" "$CANDIDATE_ENGINE_RELEASE_DIR/resutd" build/engines/candidate/
+```
+
+For an A/A control with one build, use the same release directory for both
+copies and set `aa_control = true` in the suite. To use directories named by
+commit, set `executable` and `settings.daemon` for both instances. The checked-in
+suite resolves paths from its own directory. In the reference workspace,
+`settings.model_store` points to the sibling Engine's retained
+`build/g6a-model-store` for generation, and `cooperating_lock` points to the
+workspace `logs/gpu.lock`. Set these paths in the suite if preparing a
+different layout.
+
+```sh
+export CARGO_TARGET_DIR="$PWD/build/target"
+cargo build --locked --release -p resut-bench
+bench="$CARGO_TARGET_DIR/release/resut-bench"
+"$bench" validate --suite suites/engine-klein-builds.toml
+RESUT_BENCH_DATA_ROOT="$PWD/build/engine-klein-data" RESUT_BENCH_REAL=1 \
+  "$bench" run --suite suites/engine-klein-builds.toml
+RESUT_BENCH_DATA_ROOT="$PWD/build/engine-klein-data" "$bench" runs show "$run_id"
+```
+
+Set `run_id` to the ID returned by `run` before using `runs show`. The two
+rounds run baseline, candidate, candidate, baseline. Each block records
+daemon startup, first generation and resident generations. CLI memory,
+sampled daemon memory and Engine allocator observations are separate fields.
+The runner pins both executables and holds the cooperating lock through
+teardown and recovery. [Engine adapter contract](docs/adapters/engine.md)
 
 ## Measurement and host policy
 
@@ -127,13 +169,17 @@ export RESUT_BENCH_DATA_ROOT="$(mktemp -d "$PWD/build/verify.XXXXXX")"
 cargo fmt --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
-cargo tree --locked --workspace --edges normal,build,dev
+cargo tree --locked --workspace
 ```
 
 The full suite builds both binaries and runs the pure tier with the
 external mock. For focused CLI tests after a workspace build, use
 `cargo test --locked -p resut-bench --test m2_contract`. For focused mock
 lifecycle tests, use `cargo test --locked -p mock-provider --test lifecycle`.
+The Engine contract and lifecycle checks use stand-ins, temporary data roots
+and local lock files. Run them with
+`cargo test --locked -p resut-bench-adapters engine::contract` and
+`cargo test --locked -p resut-bench --test m4_engine`.
 SIGKILL and disk-full tests use test-owned subprocesses and temporary
 stores. Disk exhaustion is simulated with the object quota.
 

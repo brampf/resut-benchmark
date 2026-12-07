@@ -3,23 +3,26 @@ use crate::{
     bench_error::{Error, Result},
     environment,
     host::{self, HostProbe, MacHost},
-    measurement::{ProcessMemory, TrialMetrics},
+    measurement::ProcessMemory,
     record::{
-        BlockResult, BlockStatus, OutputSource, ProviderIdentity, RUN_REVISION, RunRecord,
-        RunStatus, SettingMismatch, TrialFailure, TrialProvenance, TrialRecord,
+        BlockResult, BlockStatus, ProviderIdentity, RUN_REVISION, RunRecord, RunStatus,
+        SettingMismatch, TrialFailure, TrialProvenance, TrialRecord,
     },
-    store::{Store, artifact, data_root, exclusive_lock},
-    suite::{AdapterKind, Instance, LoadedSuite, RecoveryFailure, Suite, TrialKind, hash_file},
+    run_provider::RunProvider,
+    store::{PendingProvider, Store, artifact, data_root, exclusive_lock},
+    suite::{
+        AdapterKind, Block, Instance, LoadedSuite, RecoveryFailure, Suite, TrialKind, hash_file,
+    },
 };
 use resut_bench_adapters::{
-    Fault, MemoryCounters, MockProvider, Mode, Outcome, Phase, PhaseData, Provider, Status,
+    Fault, MemoryCounters, Mode, Outcome, Phase, PhaseData, Provider, Status,
 };
 use serde::Serialize;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 pub(crate) fn new_run(
@@ -29,6 +32,7 @@ pub(crate) fn new_run(
 ) -> Result<RunSummary> {
     let loaded = LoadedSuite::read(path, digest)?;
     let mut store = Store::writer(&data_root()?)?;
+    check_pending(&mut store)?;
     start_run(&mut store, loaded, path, &mut MacHost, cancelled)
 }
 
@@ -47,12 +51,24 @@ fn start_run(
         .transpose()?;
     let environment = environment::identity()?;
     let providers = identities(store, &loaded.suite, cancelled)?;
+    let schedule = admitted_schedule(&loaded.suite, &providers);
+    let failure = if schedule.is_empty() {
+        providers
+            .iter()
+            .find_map(|provider| provider.admission_failure.clone())
+    } else {
+        None
+    };
     let run = RunRecord {
         run_revision: RUN_REVISION,
         run_id: store.new_id()?,
         created_at_unix_ms: now()?,
-        status: RunStatus::InProgress,
-        failure: None,
+        status: if failure.is_some() {
+            RunStatus::Failed
+        } else {
+            RunStatus::InProgress
+        },
+        failure,
         suite: artifact(&loaded.bytes),
         suite_source: std::path::absolute(path)?,
         comparison_category: loaded.suite.comparison_category,
@@ -60,12 +76,15 @@ fn start_run(
         host_baseline: probe.snapshot(&loaded.suite.host_policy.competing_process_names, &[]),
         environment,
         providers,
-        schedule: loaded.suite.schedule(),
+        schedule,
         finished_blocks: 0,
         block_results: Vec::new(),
         trials: Vec::new(),
     };
     store.create(&run, &loaded.bytes)?;
+    if run.status == RunStatus::Failed {
+        return Ok(summary(&run.run_id, run.status, run.failure.as_ref()));
+    }
     execute(store, &run, &loaded.suite, probe, cancelled)
 }
 
@@ -75,8 +94,10 @@ pub(crate) fn resume(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<RunSummary> {
     let mut store = Store::writer(&data_root()?)?;
+    check_pending(&mut store)?;
     let run = store.show(id)?;
-    let loaded = LoadedSuite::parse(store.read_object(&run.suite)?, Some(&run.suite.sha256))?;
+    let mut loaded = LoadedSuite::parse(store.read_object(&run.suite)?, Some(&run.suite.sha256))?;
+    loaded.resolve_paths(&run.suite_source)?;
     let _cooperating = loaded
         .suite
         .cooperating_lock
@@ -105,7 +126,7 @@ pub(crate) fn resume(
     if providers != run.providers {
         return Err(incompatible("reported provider identity differs"));
     }
-    if run.schedule != loaded.suite.schedule() {
+    if run.schedule != admitted_schedule(&loaded.suite, &providers) {
         return Err(Error::new(
             "integrity_failed",
             "stored schedule differs from immutable suite",
@@ -117,17 +138,58 @@ pub(crate) fn resume(
     execute(&mut store, &run, &loaded.suite, &mut MacHost, cancelled)
 }
 
+fn check_pending(store: &mut Store) -> Result<()> {
+    let Some(pending) = store.pending_provider()? else {
+        return Ok(());
+    };
+    let detail = match &pending {
+        PendingProvider::Block {
+            run_id,
+            block_index,
+            attempt,
+            scratch,
+        } => format!(
+            "provider termination unverified for run {run_id}, block {block_index}, attempt {attempt}; preserved scratch {}",
+            scratch.display()
+        ),
+        PendingProvider::Probe {
+            instance_id,
+            scratch,
+        } => format!(
+            "preflight probe termination unverified for {instance_id}; preserved scratch {}",
+            scratch.display()
+        ),
+    };
+    let failure = trial_failure(None, Status::Compromised, detail);
+    store.record_unverified_provider(&pending, &failure)?;
+    Err(provider_error(&failure))
+}
+
+fn admitted_schedule(suite: &Suite, providers: &[ProviderIdentity]) -> Vec<Block> {
+    let rejected: BTreeSet<_> = providers
+        .iter()
+        .filter(|provider| provider.admission_failure.is_some())
+        .map(|provider| provider.instance_id.as_str())
+        .collect();
+    let mut schedule = suite.schedule();
+    schedule.retain(|block| !rejected.contains(block.instance_id.as_str()));
+    schedule
+}
+
 fn identities(
     store: &Store,
     suite: &Suite,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<ProviderIdentity>> {
     let deadlines = suite.phase_deadlines();
-    suite
+    let configured_pins = suite
         .providers
         .iter()
         .map(|instance| {
-            if instance.adapter != AdapterKind::Mock {
+            if !matches!(
+                instance.adapter,
+                AdapterKind::Mock | AdapterKind::ResutEngine
+            ) {
                 return Err(Error {
                     code: 3,
                     ..Error::new(
@@ -136,41 +198,167 @@ fn identities(
                     )
                 });
             }
-            let (executable_sha256, scenario_sha256) = pins(instance)?;
-            let scratch = store.scratch()?;
-            let mut provider = mock(instance, scratch.path());
-            let outcome = phase(&mut provider, Phase::Discover, &deadlines, cancelled)
-                .map_err(|failure| provider_error(&failure))?;
-            let Outcome::Supported(PhaseData::Discovery { build_id, mode }) = outcome else {
-                return Err(Error::new(
-                    "provider_failure",
-                    "mock discovery did not report a build identity",
-                ));
-            };
-            let identity = ProviderIdentity {
-                instance_id: instance.id.clone(),
-                adapter: instance.adapter,
-                build_id,
-                mode,
-                executable_sha256,
-                scenario_sha256,
-            };
-            check_pins(instance, &identity)?;
-            Ok(identity)
+            if instance.adapter == AdapterKind::ResutEngine
+                && std::env::var("RESUT_BENCH_REAL").as_deref() != Ok("1")
+            {
+                return Err(Error {
+                    code: 3,
+                    ..Error::new("unsupported", "Engine runs require RESUT_BENCH_REAL=1")
+                });
+            }
+            pins(instance)
         })
+        .collect::<Result<Vec<_>>>()?;
+    let mut daemons = BTreeSet::new();
+    if !suite.aa_control
+        && configured_pins
+            .iter()
+            .filter_map(|pins| pins.daemon.as_ref())
+            .any(|digest| !daemons.insert(digest))
+    {
+        return Err(Error::invalid(
+            "identical Engine resutd digests require aa_control = true",
+        ));
+    }
+    suite
+        .providers
+        .iter()
+        .zip(configured_pins)
+        .map(
+            |(
+                instance,
+                Pins {
+                    executable,
+                    scenario,
+                    daemon,
+                },
+            )| {
+                let mut scratch = RunProvider::engine_scratch(store, instance)?;
+                let mut provider = RunProvider::new(
+                    instance,
+                    scratch.path(),
+                    daemon.as_deref(),
+                    suite.sample_interval_ms,
+                )?;
+                let outcome = phase(&mut provider, Phase::Discover, &deadlines, cancelled)
+                    .map_err(|failure| provider_error(&failure))?;
+                let Outcome::Supported(PhaseData::Discovery { mut build_id, mode }) = outcome
+                else {
+                    return Err(Error::new(
+                        "provider_failure",
+                        "discovery did not report a build identity",
+                    ));
+                };
+                let mut engine_build = None;
+                let mut admission_failure = None;
+                if let RunProvider::Engine(engine) = &mut provider {
+                    let info = engine.build().expect("discovered Engine identity").clone();
+                    if info["binary_sha256"] != executable {
+                        return Err(incompatible(
+                            "reported CLI digest differs from the configured executable",
+                        ));
+                    }
+                    build_id = format!(
+                        "{} {} {} {} features={} resut={} resutd={}{}",
+                        info["engine_version"].as_str().unwrap_or_default(),
+                        build_id,
+                        info["variant"].as_str().unwrap_or_default(),
+                        info["profile"].as_str().unwrap_or_default(),
+                        info["features"],
+                        executable,
+                        daemon.as_deref().expect("daemon digest"),
+                        if info["dirty"] == true {
+                            " (dirty, not reproducible)"
+                        } else {
+                            ""
+                        },
+                    );
+                    engine_build = Some(info);
+                    engine.set_workload(suite.workload.engine_settings());
+                    admission_failure = probe_engine(
+                        engine.as_mut(),
+                        store,
+                        instance,
+                        &mut scratch,
+                        &deadlines,
+                        cancelled,
+                    )?;
+                }
+                let identity = ProviderIdentity {
+                    instance_id: instance.id.clone(),
+                    adapter: instance.adapter,
+                    build_id,
+                    mode,
+                    executable_sha256: executable,
+                    scenario_sha256: scenario,
+                    daemon_sha256: daemon,
+                    engine_build,
+                    admission_failure,
+                };
+                check_pins(instance, &identity)?;
+                Ok(identity)
+            },
+        )
         .collect()
 }
 
-fn mock(instance: &Instance, scratch: &Path) -> MockProvider {
-    MockProvider::new(
-        instance.executable.clone(),
-        scratch.to_owned(),
-        instance.settings.scenario.clone(),
-        instance.settings.mode.into(),
-    )
+fn probe_engine(
+    provider: &mut dyn Provider,
+    store: &Store,
+    instance: &Instance,
+    scratch: &mut tempfile::TempDir,
+    deadlines: &Deadlines,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Option<TrialFailure>> {
+    store.mark_provider(&PendingProvider::Probe {
+        instance_id: instance.id.clone(),
+        scratch: scratch.path().to_owned(),
+    })?;
+    let admission = phases(
+        provider,
+        &[Phase::Start, Phase::Capabilities, Phase::Preflight],
+        deadlines,
+        cancelled,
+    );
+    let teardown = phases(
+        provider,
+        &[Phase::Stop, Phase::VerifyTermination],
+        deadlines,
+        &|| false,
+    );
+    if let Err(failure) = teardown {
+        scratch.disable_cleanup(true);
+        return Err(provider_error(&trial_failure(
+            failure.phase,
+            Status::Compromised,
+            format!(
+                "Engine preflight probe for {}: {}; preserved scratch {}",
+                instance.id,
+                failure.detail,
+                scratch.path().display(),
+            ),
+        )));
+    }
+    store.clear_provider()?;
+    match admission {
+        Ok(()) => Ok(None),
+        Err(failure)
+            if failure.phase == Some(Phase::Capabilities)
+                && failure.status == Status::Unsupported =>
+        {
+            Ok(Some(failure))
+        }
+        Err(failure) => Err(provider_error(&failure)),
+    }
 }
 
-fn pins(instance: &Instance) -> Result<(String, Option<String>)> {
+struct Pins {
+    executable: String,
+    scenario: Option<String>,
+    daemon: Option<String>,
+}
+
+fn pins(instance: &Instance) -> Result<Pins> {
     let executable = hash_file(&instance.executable)?;
     let scenario = instance
         .settings
@@ -178,7 +366,17 @@ fn pins(instance: &Instance) -> Result<(String, Option<String>)> {
         .as_deref()
         .map(hash_file)
         .transpose()?;
-    Ok((executable, scenario))
+    let daemon = instance
+        .settings
+        .daemon
+        .as_deref()
+        .map(hash_file)
+        .transpose()?;
+    Ok(Pins {
+        executable,
+        scenario,
+        daemon,
+    })
 }
 
 fn check_pins(instance: &Instance, expected: &ProviderIdentity) -> Result<()> {
@@ -187,9 +385,12 @@ fn check_pins(instance: &Instance, expected: &ProviderIdentity) -> Result<()> {
     if instance.id != expected.instance_id || instance.adapter != expected.adapter {
         return Err(mismatch("instance identity differs"));
     }
-    let (binary, scenario) = pins(instance).map_err(|error| mismatch(&error.detail))?;
-    if binary != expected.executable_sha256 || scenario != expected.scenario_sha256 {
+    let pins = pins(instance).map_err(|error| mismatch(&error.detail))?;
+    if pins.executable != expected.executable_sha256 || pins.scenario != expected.scenario_sha256 {
         return Err(mismatch("executable or scenario digest differs"));
+    }
+    if pins.daemon != expected.daemon_sha256 {
+        return Err(mismatch("daemon digest differs"));
     }
     Ok(())
 }
@@ -246,6 +447,7 @@ fn begin_attempt(
         host_before: Vec::new(),
         host_after: Vec::new(),
         lifetime_memory: None,
+        daemon_identification: None,
         failure: None,
         stderr: None,
     };
@@ -288,21 +490,37 @@ fn execute(
             return refuse_block(store, run, &mut attempt, failure, &[]);
         }
 
-        let scratch = store.scratch()?;
-        let mut provider = mock(instance, scratch.path());
-        provider.enable_measurements(Duration::from_millis(u64::from(suite.sample_interval_ms)));
+        let mut scratch = RunProvider::engine_scratch(store, instance)?;
+        let mut provider = RunProvider::new(
+            instance,
+            scratch.path(),
+            identity.daemon_sha256.as_deref(),
+            suite.sample_interval_ms,
+        )?;
+        let engine = instance.adapter == AdapterKind::ResutEngine;
+        if engine {
+            provider.prepare_engine(identity);
+        }
+        store.mark_provider(&PendingProvider::Block {
+            run_id: run.run_id.clone(),
+            block_index,
+            attempt: attempt.attempt,
+            scratch: scratch.path().to_owned(),
+        })?;
         let result = (|| -> Result<Option<TrialFailure>> {
-            if let Err(failure) = phases(
-                &mut provider,
-                &[
-                    Phase::Capabilities,
-                    Phase::Preflight,
-                    Phase::Start,
-                    Phase::Load,
-                ],
-                &deadlines,
-                cancelled,
-            ) {
+            if !engine
+                && let Err(failure) = phases(
+                    &mut provider,
+                    &[
+                        Phase::Capabilities,
+                        Phase::Preflight,
+                        Phase::Start,
+                        Phase::Load,
+                    ],
+                    &deadlines,
+                    cancelled,
+                )
+            {
                 return Ok(Some(failure));
             }
 
@@ -312,9 +530,13 @@ fn execute(
                     continue;
                 }
 
-                let trial_scratch = store.scratch()?;
+                let trial_scratch = if engine {
+                    tempfile::tempdir_in(scratch.path())?
+                } else {
+                    store.scratch()?
+                };
                 let requested = suite.workload.request(slot);
-                provider.configure_trial(trial_scratch.path().to_owned(), requested.clone());
+                provider.configure_trial(trial_scratch.path(), requested.clone(), slot.kind);
                 let started = now()?;
                 // Persist admission before sending any trial request. A killed
                 // worker can leave an admitted slot without a finished record.
@@ -324,6 +546,10 @@ fn execute(
                 }
                 let mut effective = None;
                 let result = (|| -> std::result::Result<(), TrialFailure> {
+                    if slot.kind == TrialKind::ProcessCold {
+                        return phase(&mut provider, Phase::Start, &deadlines, cancelled)
+                            .map(|_| ());
+                    }
                     if slot.kind == TrialKind::Warmup {
                         phase(&mut provider, Phase::Warmup, &deadlines, cancelled)?;
                     }
@@ -338,7 +564,7 @@ fn execute(
                             return Err(trial_failure(
                                 Some(Phase::Generate),
                                 Status::MalformedOutput,
-                                "mock did not report trial settings",
+                                "provider did not report trial settings",
                             ));
                         }
                     }
@@ -346,9 +572,12 @@ fn execute(
                     Ok(())
                 })();
 
+                if slot.kind == TrialKind::ProcessCold {
+                    attempt.daemon_identification = provider.daemon_identification();
+                }
                 let mismatches = effective
                     .as_ref()
-                    .map(|effective| differences(&requested, effective))
+                    .map(|effective| differences(&requested, effective, engine))
                     .unwrap_or_default();
                 let mut failure = result.err().or_else(|| {
                     (!mismatches.is_empty()).then(|| {
@@ -365,7 +594,8 @@ fn execute(
                     failure = Some(trial_failure(None, fault.status, fault.detail));
                 }
                 let stderr = provider.take_stderr();
-                let output = provider.take_verified_output();
+                let evidence =
+                    provider.evidence(identity.mode, slot.kind, suite.sample_interval_ms);
                 if failure
                     .as_ref()
                     .is_some_and(|failure| failure.status == Status::Cancelled)
@@ -377,19 +607,16 @@ fn execute(
                     trial_id,
                     instance_id: instance.id.clone(),
                     provider_build_id: identity.build_id.clone(),
-                    provider_job_id: None,
+                    provider_job_id: evidence.job_id,
                     round: block.round,
                     position: block.position,
                     block_attempt: attempt.attempt,
                     block_trial_index: index,
                     kind: slot.kind,
+                    engine_phase: evidence.engine_phase,
                     warmup_excluded: slot.kind == TrialKind::Warmup,
                     started_at_unix_ms: started,
-                    metrics: TrialMetrics::new(
-                        provider.take_generation_measurements(),
-                        identity.mode,
-                        suite.sample_interval_ms,
-                    ),
+                    metrics: evidence.metrics,
                     host_compromised: attempt.host_compromised(&run.host_policy),
                     finished_at_unix_ms: now()?,
                     status: failure
@@ -404,12 +631,16 @@ fn execute(
                     provenance: TrialProvenance {
                         suite_sha256: run.suite.sha256.clone(),
                         provider: identity.clone(),
-                        output_source: output
-                            .as_ref()
-                            .map(|_| OutputSource::MockVerifiedGeneratedFile),
+                        output_source: evidence.output.as_ref().map(|_| evidence.source),
                     },
                 };
-                store.commit_trial(run, &attempt, &mut record, output.as_deref(), &stderr)?;
+                store.commit_trial(
+                    run,
+                    &attempt,
+                    &mut record,
+                    evidence.output.as_deref(),
+                    &stderr,
+                )?;
                 if failure.is_some() {
                     return Ok(failure);
                 }
@@ -424,6 +655,11 @@ fn execute(
         })();
 
         let cleanup = provider.cleanup();
+        if cleanup.is_ok() {
+            store.clear_provider()?;
+        } else {
+            scratch.disable_cleanup(true);
+        }
         let stderr = provider.take_stderr();
         let owned = provider.unverified_owned_processes();
         let after = host::check(
@@ -466,8 +702,13 @@ fn execute(
             store.save_attempt(run, &attempt)?;
             return Err(cancelled_error());
         }
-        let (status, block_status, failure) = if failure.is_some() {
-            (RunStatus::Failed, BlockStatus::Failed, failure)
+        let (status, block_status, failure) = if let Some(failure) = failure {
+            let block_status = if failure.status == Status::Compromised {
+                BlockStatus::Compromised
+            } else {
+                BlockStatus::Failed
+            };
+            (RunStatus::Failed, block_status, Some(failure))
         } else {
             let block_status = if attempt.host_compromised(&run.host_policy) {
                 BlockStatus::Compromised
@@ -568,12 +809,14 @@ fn invalidate(
 fn differences(
     requested: &BTreeMap<String, Value>,
     effective: &BTreeMap<String, Value>,
+    engine: bool,
 ) -> Vec<SettingMismatch> {
     requested
         .keys()
         .chain(effective.keys())
         .collect::<BTreeSet<_>>()
         .into_iter()
+        .filter(|key| !engine || !matches!(key.as_str(), "prompt" | "reported"))
         .filter_map(|key| {
             let (requested, effective) = (requested.get(key), effective.get(key));
             (requested != effective).then(|| SettingMismatch {
@@ -586,7 +829,7 @@ fn differences(
 }
 
 fn phase(
-    provider: &mut MockProvider,
+    provider: &mut dyn Provider,
     phase: Phase,
     deadlines: &Deadlines,
     cancelled: &dyn Fn() -> bool,
@@ -599,7 +842,7 @@ fn phase(
 }
 
 fn phases(
-    provider: &mut MockProvider,
+    provider: &mut dyn Provider,
     work: &[Phase],
     deadlines: &Deadlines,
     cancelled: &dyn Fn() -> bool,
@@ -622,6 +865,8 @@ fn provider_error(failure: &TrialFailure) -> Error {
     let status = match failure.status {
         Status::Cancelled => return cancelled_error(),
         Status::MissingCapability => "missing_capability",
+        Status::Unsupported => "unsupported",
+        Status::IncompatibleVersion => "incompatible_version",
         Status::Compromised => "compromised",
         Status::DeadlineExceeded => "deadline_exceeded",
         _ => "provider_failure",
@@ -630,6 +875,10 @@ fn provider_error(failure: &TrialFailure) -> Error {
         code: crate::cli::status_exit(failure.status),
         ..Error::new(status, &failure.detail)
     }
+}
+
+pub(crate) fn provider_fault(fault: Fault) -> Error {
+    provider_error(&trial_failure(None, fault.status, fault.detail))
 }
 
 fn cancelled_error() -> Error {

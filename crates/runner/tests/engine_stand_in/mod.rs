@@ -1,0 +1,407 @@
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    env, fs,
+    io::Write,
+    os::{
+        fd::FromRawFd,
+        unix::{fs::PermissionsExt, process::CommandExt},
+    },
+    path::{Path, PathBuf},
+    process::{self, Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+const MODEL: &str = "black-forest-labs/FLUX.2-klein-4B";
+const REVISION: &str = "e7b7dc27f91deacad38e78976d1f2b499d76a294";
+const PNG: &[u8] = include_bytes!("../../../../tests/fixtures/engine/solid-512.png");
+
+fn example(file: &str, label: &str) -> Value {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/engine/v1/fixtures");
+    let cases: Vec<Value> =
+        serde_json::from_slice(&fs::read(dir.join(format!("{file}.json"))).unwrap()).unwrap();
+    cases
+        .into_iter()
+        .find(|value| value["label"] == label && value["valid"] == true)
+        .unwrap()["instance"]
+        .clone()
+}
+
+fn digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn required_path(var: &str) -> PathBuf {
+    PathBuf::from(env::var_os(var).unwrap())
+}
+
+fn output(value: Value) {
+    // SAFETY: the fixture launcher passes FD 3 as the exclusive machine stdout.
+    let mut machine = unsafe { fs::File::from_raw_fd(3) };
+    writeln!(machine, "{value}").unwrap();
+}
+
+fn build(binary: &Path) -> Value {
+    let mut document = example("build-identity", "version-with-build-metadata");
+    let index = env::var("FIXTURE_INDEX").unwrap();
+    let scenario = env::var("FIXTURE_SCENARIO").unwrap();
+    document["git_commit"] = json!(if index == "0" {
+        "a".repeat(40)
+    } else {
+        "b".repeat(40)
+    });
+    document["dirty"] = json!(index == "1");
+    document["engine_version"] = json!(if scenario == "new_version" {
+        "0.2.0"
+    } else {
+        "0.1.0"
+    });
+    document["binary_sha256"] = json!(digest(&fs::read(binary).unwrap()));
+    document
+}
+
+fn daemon_status(state: &str, binary: &Path) -> Value {
+    let mut status = example("daemon-status", "ready-with-work");
+    status["engine"] = build(binary);
+    status["state"] = json!(state);
+    status["waiting_jobs"] = json!(0);
+    status.as_object_mut().unwrap().remove("active_job");
+    status
+}
+
+fn ipc(reply: Value) -> Value {
+    let mut document = example("ipc-response", "accepted");
+    document["reply"] = reply;
+    document
+}
+
+fn artifact() -> Value {
+    json!({
+        "id": "image-fixture", "media_type": "image/png", "size_bytes": PNG.len(),
+        "sha256": digest(PNG), "image": {"width": 512, "height": 512}
+    })
+}
+
+fn result(request: Value, daemon: &Path, scenario: &str) -> Value {
+    let mut document = example("generation-result", "succeeded");
+    document["engine"] = build(daemon);
+    let outcome = &mut document["outcome"];
+    outcome["outputs"] = json!([artifact()]);
+    let settings = &mut outcome["effective_settings"];
+    for field in ["model", "revision", "width", "height", "seed", "profile"] {
+        settings[field] = request[field].clone();
+    }
+    for field in ["steps", "guidance", "scheduler"] {
+        settings[field] = request["parameters"][field].clone();
+    }
+    let component = |name: &str, weights: &str| json!({"component": name, "weights": weights, "arithmetic": "bf16", "accumulator": "f32"});
+    match scenario {
+        "engine_precision" => {
+            settings["precision"] = json!(
+                ["text_encoder", "denoiser", "scheduler", "vae", "pixels"]
+                    .map(|name| component(name, "bf16"))
+            );
+        }
+        "mixed_precision" => {
+            settings["precision"] =
+                json!([component("transformer", "bf16"), component("vae", "f16")]);
+        }
+        "numeric_settings" => {
+            for field in ["width", "height", "steps"] {
+                settings[field] = json!(settings[field].as_f64().unwrap());
+            }
+            settings["guidance"] = json!(1);
+        }
+        _ => {}
+    }
+    let measurement = |metric: &str, observation| {
+        json!({
+            "metric": metric, "unit": "bytes", "source": "mlx_allocator", "stage": "generation",
+            "observation": observation
+        })
+    };
+    let measured = |value, aggregation| {
+        json!({
+            "availability": "measured", "value": value,
+            "method": {"aggregation": aggregation, "clock": "none"}
+        })
+    };
+    outcome["measurements"] = json!([
+        measurement("mlx_peak_bytes", measured(1234, "high_water")),
+        measurement("mlx_active_bytes", measured(900, "instant")),
+        measurement("mlx_cached_bytes", measured(99, "instant")),
+        {"metric":"estimated_peak_bytes","unit":"bytes","source":"admission","stage":"admission",
+         "observation":{"availability":"estimated","value":2000,"reason":"fixture plan",
+                        "method":{"aggregation":"instant","clock":"none"}}},
+    ]);
+    document
+}
+
+fn wait_until(mut condition: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !condition() {
+        assert!(
+            Instant::now() < deadline,
+            "fixture did not reach expected state"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+pub(super) fn daemon_present(runtime: &Path) -> bool {
+    runtime.join("pid").exists() || runtime.join("pid-2").exists()
+}
+
+fn daemon_command(daemon: &Path) -> Command {
+    let mut command = Command::new(daemon);
+    command
+        .args([
+            "--ignored",
+            "--exact",
+            "engine_stand_in::fixture_daemon",
+            "--nocapture",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    command
+}
+
+#[test]
+#[ignore = "stand-in CLI, invoked by the paired Engine tests"]
+fn fixture_cli() {
+    // SAFETY: the launcher passes the fixture output as its open FD 3. The
+    // daemon must not inherit that pipe or delay the startup CLI's EOF.
+    assert_eq!(
+        unsafe { libc::fcntl(3, libc::F_SETFD, libc::FD_CLOEXEC) },
+        0
+    );
+    let root = required_path("FIXTURE_ROOT");
+    let exe = required_path("FIXTURE_EXE");
+    let runtime = required_path("RESUT_RUNTIME_ROOT");
+    let data = required_path("RESUT_DATA_ROOT");
+    assert!(runtime.starts_with(&root) && data.starts_with(&root));
+    assert_ne!(runtime, data);
+    for path in [&runtime, &data] {
+        assert_eq!(
+            fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+    assert_eq!(
+        required_path("RESUT_MODEL_STORE_ROOT"),
+        root.join("fixture-store")
+    );
+    let daemon = exe.with_file_name("resutd");
+    let scenario = env::var("FIXTURE_SCENARIO").unwrap();
+    let action = env::var("FIXTURE_ACTION").unwrap();
+    let subcommand = env::var("FIXTURE_SUB").unwrap();
+    let operand = env::var("FIXTURE_VALUE").unwrap();
+    let index = env::var("FIXTURE_INDEX").unwrap();
+    let mut log = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(root.join(format!("log-{index}")))
+        .unwrap();
+    writeln!(log, "{action} {}", runtime.display()).unwrap();
+    let probe = runtime.join("version-checked").exists();
+    if matches!(
+        action.as_str(),
+        "capabilities" | "generate" | "model" | "artifact"
+    ) && !daemon_present(&runtime)
+    {
+        let mut error = example("structured-error", "unavailable");
+        error["message"] = json!("daemon is stopped; run resut start");
+        output(error);
+        process::exit(4);
+    }
+    let value = match action.as_str() {
+        "--version" => {
+            fs::write(runtime.join("version-checked"), b"version").unwrap();
+            build(&exe)
+        }
+        "capabilities" => {
+            let mut capabilities = example("capabilities", "minimal");
+            capabilities["engine"] = build(&daemon);
+            let model = &mut capabilities["models"][0];
+            model["model"] = json!(MODEL);
+            model["revision"] = json!(REVISION);
+            model["schedulers"] = json!(["flux2_euler"]);
+            model["guidance"] = json!({"min": 1.0, "max": 1.0});
+            if scenario == "unsupported" {
+                model["precision"] = json!(["f16"]);
+            }
+            if scenario == "new_revision" {
+                capabilities["interfaces"]["cli"] = json!([2]);
+            }
+            if scenario == "new_discovery" {
+                capabilities["discovery_revision"] = json!(2);
+            }
+            capabilities
+        }
+        "start" => {
+            let mut starts = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(root.join("starts"))
+                .unwrap();
+            if probe {
+                writeln!(starts, "probe start {index}").unwrap();
+            } else {
+                writeln!(starts, "{index}").unwrap();
+            }
+            fs::create_dir(data.join("objects")).unwrap();
+            if !probe && matches!(scenario.as_str(), "detached" | "detached_pair") {
+                let count = if scenario == "detached" { "1" } else { "2" };
+                fs::write(runtime.join("launch-detached"), count).unwrap();
+                wait_until(|| {
+                    runtime.join("pid").exists() && (count == "1" || runtime.join("pid-2").exists())
+                });
+                output(daemon_status("ready", &daemon));
+                return;
+            }
+            let mut command = daemon_command(&daemon);
+            if (!probe && ["escaped", "orphan"].contains(&scenario.as_str()))
+                || (probe && scenario == "probe_cannot_stop")
+            {
+                // SAFETY: setsid has no allocation or other non-async-safe operations.
+                unsafe {
+                    command.pre_exec(|| {
+                        if libc::setsid() < 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                        Ok(())
+                    })
+                };
+            }
+            let mut daemon_child = command.spawn().unwrap();
+            wait_until(|| {
+                assert!(
+                    daemon_child.try_wait().unwrap().is_none(),
+                    "stand-in daemon exited"
+                );
+                runtime.join("pid").exists()
+            });
+            // Keep the parent around for several real process-tree observations.
+            thread::sleep(Duration::from_millis(35));
+            daemon_status("ready", &daemon)
+        }
+        "model" if subcommand == "list" => ipc(json!({
+            "kind": "models", "models": [{
+                "model": MODEL, "revision": REVISION,
+                "state": if runtime.join("resident").exists() { "resident" } else { "available" },
+                "referenced": false, "store_bytes": 1
+            }]
+        })),
+        "generate" if subcommand == "--request" => {
+            if [
+                "resource_refused",
+                "unsupported_capability",
+                "incompatible_version",
+            ]
+            .contains(&scenario.as_str())
+            {
+                let fixture = example("structured-error", &scenario);
+                output(fixture);
+                process::exit(if scenario == "resource_refused" { 7 } else { 3 });
+            }
+            fs::write(runtime.join("generating"), b"running").unwrap();
+            if scenario == "orphan" {
+                wait_until(|| runtime.join("stop").exists());
+                return;
+            }
+            thread::sleep(Duration::from_millis(30));
+            let request: Value = serde_json::from_slice(&fs::read(&operand).unwrap()).unwrap();
+            assert_eq!(request["seed"], "000000000000002a");
+            assert_eq!(request["request_revision"], 1);
+            assert_eq!(request["parameters"]["guidance"], 1.0);
+            if scenario != "lost_residency" {
+                fs::write(runtime.join("resident"), b"loaded").unwrap();
+            }
+            let path = data.join("objects/image-fixture.png");
+            fs::write(
+                path,
+                if scenario == "tamper" {
+                    b"corrupt"
+                } else {
+                    PNG
+                },
+            )
+            .unwrap();
+            result(request, &daemon, &scenario)
+        }
+        "artifact" if subcommand == "inspect" => {
+            assert_eq!(operand, "image-fixture");
+            ipc(json!({"kind": "artifact", "artifact": artifact()}))
+        }
+        "stop" => {
+            let refuses_stop = if probe {
+                scenario == "probe_cannot_stop"
+            } else {
+                scenario == "escaped"
+            };
+            if !refuses_stop {
+                fs::write(runtime.join("stop"), b"stop").unwrap();
+                wait_until(|| !daemon_present(&runtime));
+                if probe {
+                    let mut starts = fs::OpenOptions::new()
+                        .append(true)
+                        .open(root.join("starts"))
+                        .unwrap();
+                    writeln!(starts, "probe stop {index}").unwrap();
+                }
+            }
+            if !probe && scenario == "mutate" {
+                fs::OpenOptions::new()
+                    .append(true)
+                    .open(&daemon)
+                    .unwrap()
+                    .write_all(b"changed after run")
+                    .unwrap();
+            }
+            daemon_status("stopped", &exe)
+        }
+        _ => panic!("unexpected fixture command {action} {subcommand}"),
+    };
+    output(value);
+}
+
+#[test]
+#[ignore = "stand-in resutd process, invoked by the fixture CLI"]
+fn fixture_daemon() {
+    let runtime = required_path("RESUT_RUNTIME_ROOT");
+    assert!(runtime.starts_with(required_path("FIXTURE_ROOT")));
+    let mut pid_file = runtime.join("pid");
+    if let Ok(slot) = env::var("FIXTURE_DETACHED_SLOT") {
+        // SAFETY: getppid is a read-only query on this fixture process.
+        wait_until(|| unsafe { libc::getppid() } == 1);
+        if slot == "2" {
+            pid_file = runtime.join("pid-2");
+        }
+    }
+    fs::write(&pid_file, process::id().to_string()).unwrap();
+    wait_until(|| runtime.join("stop").exists());
+    fs::remove_file(pid_file).unwrap();
+}
+
+#[test]
+#[ignore = "fixture parent that exits so its daemon children reparent before CLI readiness"]
+fn fixture_detached_launcher() {
+    let daemon = required_path("FIXTURE_DAEMON_PATH");
+    let count = env::var("FIXTURE_DETACHED_COUNT")
+        .unwrap()
+        .parse::<u32>()
+        .unwrap();
+    for slot in 1..=count {
+        let mut child = daemon_command(&daemon)
+            .env("FIXTURE_DETACHED_SLOT", slot.to_string())
+            .spawn()
+            .unwrap();
+        assert!(child.try_wait().unwrap().is_none());
+    }
+    process::exit(0);
+}

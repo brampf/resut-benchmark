@@ -25,3 +25,10 @@
   blocks alongside trial evidence.
 - Advance the workspace to 0.2.0, run records to revision 2 and the SQLite
   store to revision 3. Older stores are refused without writes or migration.
+- Add the optional Resut Engine CLI provider and a counterbalanced Klein
+  suite for comparing two pinned Engine builds. Record process-cold,
+  model-cold and warm observations with separate CLI, daemon and allocator
+  metrics.
+- Publish run record revision 3 and preserve reads of revision 2 records.
+  Report an unfinished provider teardown after a worker crash before
+  starting another block in that data root.

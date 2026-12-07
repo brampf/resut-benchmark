@@ -1,0 +1,54 @@
+suite_revision = 1
+comparison_category = "practical_performance"
+rounds = 2
+warmups = 1
+repetitions = 5
+aa_control = false
+cooperating_lock = "../../logs/gpu.lock"
+sample_interval_ms = 10
+
+[workload]
+model = "black-forest-labs/FLUX.2-klein-4B"
+model_revision = "e7b7dc27f91deacad38e78976d1f2b499d76a294"
+prompts = ["A blue ceramic mug on a wooden table in morning light."]
+seeds = [42]
+width = 512
+height = 512
+steps = 4
+scheduler = "flux2_euler"
+precision = "bf16"
+profile = "reference"
+guidance = 1.0
+
+[host_policy]
+minimum_free_memory_percent = 15
+maximum_swap_increase_bytes = 536870912
+require_no_thermal_warning = true
+recovery_timeout_ms = 5000
+on_recovery_failure = "refuse"
+competing_process_names = ["resutd"]
+
+[deadlines_ms]
+discover = 10000
+capabilities = 10000
+start = 30000
+generate = 300000
+stop = 30000
+
+[[providers]]
+id = "baseline"
+adapter = "resut-engine"
+executable = "../build/engines/baseline/resut"
+
+[providers.settings]
+daemon = "../build/engines/baseline/resutd"
+model_store = "../../resut-engine/build/g6a-model-store"
+
+[[providers]]
+id = "candidate"
+adapter = "resut-engine"
+executable = "../build/engines/candidate/resut"
+
+[providers.settings]
+daemon = "../build/engines/candidate/resutd"
+model_store = "../../resut-engine/build/g6a-model-store"

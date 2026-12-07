@@ -1,0 +1,693 @@
+mod engine_stand_in;
+
+use serde_json::Value;
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+const BENCH: &str = env!("CARGO_BIN_EXE_resut-bench");
+const SUITE: &str = include_str!("../../../suites/engine-klein-builds.toml");
+const CASES: [&str; 2] = ["baseline", "candidate"];
+
+struct Case {
+    temp: tempfile::TempDir,
+    suite: PathBuf,
+}
+
+impl Case {
+    fn new(baseline: &str, candidate: &str, aa: bool) -> Self {
+        let temp = tempfile::Builder::new()
+            .prefix("rbm4-")
+            .tempdir_in("/private/tmp")
+            .unwrap();
+        let suite = temp.path().join("suite.toml");
+        let text = SUITE
+            .replace("../../logs/gpu.lock", "gpu.lock")
+            .replace("../../resut-engine/build/g6a-model-store", "fixture-store")
+            .replace("../build/engines/", "engines/")
+            .replace("warmups = 1", "warmups = 0")
+            .replace("repetitions = 5", "repetitions = 1")
+            .replace(
+                "minimum_free_memory_percent = 15",
+                "minimum_free_memory_percent = 0",
+            )
+            .replace(
+                "maximum_swap_increase_bytes = 536870912",
+                "maximum_swap_increase_bytes = 9223372036854775807",
+            )
+            .replace(
+                "require_no_thermal_warning = true",
+                "require_no_thermal_warning = false",
+            )
+            .replace(
+                "competing_process_names = [\"resutd\"]",
+                "competing_process_names = []",
+            )
+            .replace("recovery_timeout_ms = 5000", "recovery_timeout_ms = 0")
+            .replace("sample_interval_ms = 10", "sample_interval_ms = 5")
+            .replace("generate = 300000", "generate = 7000")
+            .replace(
+                "aa_control = false",
+                if aa {
+                    "aa_control = true"
+                } else {
+                    "aa_control = false"
+                },
+            );
+        fs::write(&suite, text).unwrap();
+        let current = std::env::current_exe().unwrap();
+        let current = current.to_str().unwrap().replace('\'', "'\\''");
+        for (index, (label, scenario)) in CASES.into_iter().zip([baseline, candidate]).enumerate() {
+            let pair = temp.path().join("engines").join(label);
+            fs::create_dir_all(&pair).unwrap();
+            let executable = pair.join("resut");
+            fs::write(&executable, format!(
+                "#!/bin/sh\nexport FIXTURE_EXE=\"$0\" FIXTURE_ACTION=\"$1\" FIXTURE_SUB=\"$2\" FIXTURE_VALUE=\"$3\" FIXTURE_INDEX={index} FIXTURE_SCENARIO={scenario}\nexec '{current}' --ignored --exact engine_stand_in::fixture_cli --nocapture 3>&1 >/dev/null\n"
+            )).unwrap();
+            fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+            let daemon = pair.join("resutd");
+            fs::copy(std::env::current_exe().unwrap(), &daemon).unwrap();
+            if index == 1 && !aa && candidate != "identical" {
+                use std::io::Write;
+                fs::OpenOptions::new()
+                    .append(true)
+                    .open(&daemon)
+                    .unwrap()
+                    .write_all(b"candidate")
+                    .unwrap();
+            }
+        }
+        Self { temp, suite }
+    }
+
+    fn cli(&self) -> Command {
+        let mut command = Command::new(BENCH);
+        command
+            .env("RESUT_BENCH_DATA_ROOT", self.temp.path().join("bench-data"))
+            .env("TMPDIR", self.temp.path())
+            .env("RESUT_BENCH_REAL", "1")
+            .env("FIXTURE_ROOT", self.temp.path());
+        command
+    }
+
+    fn run(&self) -> (Output, Value) {
+        json_output(self.cli().arg("run").arg("--suite").arg(&self.suite))
+    }
+
+    fn show(&self, id: &str) -> Value {
+        let (output, value) = json_output(self.cli().args(["runs", "show", id]));
+        assert!(output.status.success(), "{value}");
+        value
+    }
+
+    fn log(&self, index: usize) -> String {
+        fs::read_to_string(self.temp.path().join(format!("log-{index}"))).unwrap_or_default()
+    }
+
+    fn runtime(&self) -> Option<PathBuf> {
+        self.find_runtime(engine_stand_in::daemon_present)
+    }
+
+    fn find_runtime(&self, matches: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+        fs::read_dir(self.temp.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path().join("run"))
+            .find(|path| matches(path))
+    }
+}
+
+impl Drop for Case {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime() {
+            let _ = fs::write(runtime.join("stop"), b"stop");
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while engine_stand_in::daemon_present(&runtime) && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+}
+
+fn json_output(command: &mut Command) -> (Output, Value) {
+    read_json_output(command.output().unwrap())
+}
+
+fn read_json_output(output: Output) -> (Output, Value) {
+    let value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+        panic!(
+            "stdout {:?}, stderr {:?}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+    });
+    (output, value)
+}
+
+#[test]
+fn census_samples_one_detached_daemon_and_refuses_ambiguous_measurements() {
+    let case = Case::new("detached", "detached_pair", false);
+    let worker = case
+        .cli()
+        .arg("run")
+        .arg("--suite")
+        .arg(&case.suite)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    for label in ["baseline", "candidate", "candidate", "baseline"] {
+        let runtime = wait_for(|| case.find_runtime(|path| path.join("launch-detached").exists()));
+        let request = runtime.join("launch-detached");
+        let count = fs::read_to_string(&request).unwrap();
+        fs::remove_file(request).unwrap();
+        // Launch outside the CLI's ancestry. The helper exits, and its
+        // daemon children wait for reparenting before reporting readiness.
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "engine_stand_in::fixture_detached_launcher",
+            ])
+            .env("FIXTURE_ROOT", case.temp.path())
+            .env("RESUT_RUNTIME_ROOT", runtime)
+            .env(
+                "FIXTURE_DAEMON_PATH",
+                case.temp.path().join("engines").join(label).join("resutd"),
+            )
+            .env("FIXTURE_DETACHED_COUNT", count)
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    let (output, summary) = read_json_output(worker.wait_with_output().unwrap());
+    assert!(output.status.success(), "{summary}");
+    let run = case.show(run_id(&summary));
+    for (index, block) in run["block_results"].as_array().unwrap().iter().enumerate() {
+        let singleton = index == 0 || index == 3;
+        if singleton {
+            assert_eq!(block["daemon_identification"], "census");
+            assert_eq!(
+                block["lifetime_memory"]["physical_footprint"]["observation"]["status"],
+                "measured"
+            );
+        } else {
+            assert!(block["daemon_identification"].is_null());
+            let footprint = &block["lifetime_memory"]["physical_footprint"]["observation"];
+            assert_eq!(footprint["status"], "unavailable");
+            assert!(
+                footprint["reason"]
+                    .as_str()
+                    .unwrap()
+                    .contains("2 new identities"),
+                "{footprint}"
+            );
+        }
+        for trial in &run["trials"].as_array().unwrap()[index * 3 + 1..index * 3 + 3] {
+            for metric in ["rss", "physical_footprint"] {
+                let sample = &trial["metrics"]["memory"][metric];
+                let count = sample["method"]["sample_count"].as_u64().unwrap();
+                if singleton {
+                    assert!(count > 0, "{sample}");
+                    assert_eq!(sample["observation"]["status"], "measured");
+                } else {
+                    assert_eq!(count, 0);
+                    assert_eq!(sample["observation"]["status"], "unavailable");
+                    assert!(
+                        sample["observation"]["reason"]
+                            .as_str()
+                            .unwrap()
+                            .contains("2 new identities"),
+                        "{sample}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(case.runtime().is_none());
+}
+
+fn wait_for<T>(mut ready: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        if let Some(value) = ready() {
+            return value;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for fixture state"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn run_id(summary: &Value) -> &str {
+    summary["run_id"].as_str().unwrap()
+}
+
+#[test]
+fn two_builds_finish_abba_with_cold_and_warm_metrics() {
+    let case = Case::new("ok", "ok", false);
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}, {}", case.log(0));
+    assert_eq!(summary["status"], "complete");
+    let run = case.show(run_id(&summary));
+    let schema = include_str!("../../../schemas/benchmark/v3/run.schema.json");
+    jsonschema::draft202012::new(&serde_json::from_str(schema).unwrap())
+        .unwrap()
+        .validate(&run)
+        .unwrap();
+    let blocks = run["schedule"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|block| block["instance_id"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(blocks, ["baseline", "candidate", "candidate", "baseline"]);
+    for block in run["block_results"].as_array().unwrap() {
+        assert_eq!(block["daemon_identification"], "tree");
+    }
+    assert_ne!(
+        run["providers"][0]["daemon_sha256"],
+        run["providers"][1]["daemon_sha256"]
+    );
+    assert_eq!(run["providers"][0]["engine_build"]["dirty"], false);
+    assert_eq!(run["providers"][1]["engine_build"]["dirty"], true);
+    assert!(
+        run["providers"][1]["build_id"]
+            .as_str()
+            .unwrap()
+            .contains("dirty, not reproducible")
+    );
+
+    let trials = run["trials"].as_array().unwrap();
+    assert_eq!(trials.len(), 12);
+    for [start, cold, warm] in trials.as_chunks::<3>().0 {
+        assert_eq!(start["engine_phase"], "process_cold");
+        assert_eq!(start["output"], Value::Null);
+        assert!(
+            start["metrics"]["wall_time"]["observation"]["value"]
+                .as_u64()
+                .unwrap()
+                > 0
+        );
+        assert_eq!(cold["engine_phase"], "model_cold");
+        assert_eq!(warm["engine_phase"], "warm");
+        for trial in [cold, warm] {
+            assert_eq!(trial["status"], "ok");
+            assert_eq!(trial["provider_job_id"], "job-fixture");
+            assert_eq!(
+                trial["provenance"]["output_source"],
+                "engine_verified_artifact"
+            );
+            assert_eq!(trial["requested_settings"]["guidance"], 1.0);
+            assert_eq!(trial["requested_settings"]["seed"], 42);
+            assert!(trial["setting_mismatches"].as_array().unwrap().is_empty());
+            let metrics = &trial["metrics"];
+            assert_eq!(metrics["cli_memory"]["rss"]["source"], "wait4_ru_maxrss");
+            assert_eq!(
+                metrics["cli_memory"]["physical_footprint"]["method"]["kind"],
+                "high_water"
+            );
+            assert_eq!(
+                metrics["memory"]["rss"]["source"],
+                "proc_pid_rusage_resident_size"
+            );
+            assert!(
+                metrics["memory"]["rss"]["method"]["sample_count"]
+                    .as_u64()
+                    .unwrap()
+                    > 0,
+                "{metrics}"
+            );
+            assert_eq!(
+                metrics["memory"]["physical_footprint"]["method"]["kind"],
+                "sampled_peak"
+            );
+            assert_eq!(metrics["engine"][0]["source"], "engine_result");
+            assert_eq!(metrics["engine"][0]["scope"], "job");
+            assert_eq!(metrics["engine"][0]["observation"]["value"], 1234);
+            assert_eq!(
+                metrics["engine"][3]["observation"]["availability"],
+                "estimated"
+            );
+        }
+    }
+    assert!(case.runtime().is_none());
+    assert_eq!(
+        fs::read_to_string(case.temp.path().join("starts")).unwrap(),
+        "probe start 0\nprobe stop 0\nprobe start 1\nprobe stop 1\n0\n1\n1\n0\n"
+    );
+    for index in 0..2 {
+        let log = case.log(index);
+        assert_eq!(
+            log.lines()
+                .filter(|line| line.starts_with("start "))
+                .count(),
+            3
+        );
+        assert_eq!(
+            log.lines().filter(|line| line.starts_with("stop ")).count(),
+            3
+        );
+        let roots = log
+            .lines()
+            .filter_map(|line| line.strip_prefix("start "))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            roots
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            3
+        );
+        let probe_root = roots[0];
+        let probe_commands: Vec<_> = log
+            .lines()
+            .filter_map(|line| {
+                let (action, path) = line.split_once(' ')?;
+                (path == probe_root).then_some(action)
+            })
+            .collect();
+        assert_eq!(
+            probe_commands,
+            ["--version", "start", "capabilities", "stop"]
+        );
+    }
+}
+
+#[test]
+fn identical_daemon_requires_an_explicit_aa_control() {
+    let case = Case::new("ok", "identical", false);
+    let (output, summary) = case.run();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(summary["detail"].as_str().unwrap().contains("aa_control"));
+    assert!(!case.log(0).contains("start "));
+    let case = Case::new("ok", "ok", true);
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+}
+
+#[test]
+fn rejects_incompatible_version_and_capabilities_before_measured_start() {
+    for scenario in ["new_version", "new_revision", "new_discovery"] {
+        let case = Case::new(scenario, "ok", false);
+        let (output, summary) = case.run();
+        assert_eq!(output.status.code(), Some(3), "{summary}");
+        assert_eq!(summary["status"], "incompatible_version");
+        let log = case.log(0);
+        let probe_count = usize::from(scenario != "new_version");
+        assert_eq!(
+            log.lines()
+                .filter(|line| line.starts_with("start "))
+                .count(),
+            probe_count
+        );
+        assert_eq!(
+            log.lines().filter(|line| line.starts_with("stop ")).count(),
+            probe_count
+        );
+        assert!(!case.log(0).contains("generate "));
+        assert!(case.runtime().is_none());
+    }
+}
+
+#[test]
+fn unsupported_workload_never_enters_the_measured_schedule() {
+    let case = Case::new("unsupported", "ok", false);
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+    let run = case.show(run_id(&summary));
+    assert_eq!(
+        run["providers"][0]["admission_failure"]["status"],
+        "unsupported"
+    );
+    assert_eq!(
+        run["providers"][0]["admission_failure"]["phase"],
+        "capabilities"
+    );
+    for records in ["schedule", "trials"] {
+        assert!(
+            run[records]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|record| record["instance_id"] == "candidate")
+        );
+    }
+    let log = case.log(0);
+    assert_eq!(
+        log.lines()
+            .filter(|line| line.starts_with("start "))
+            .count(),
+        1
+    );
+    assert_eq!(
+        log.lines().filter(|line| line.starts_with("stop ")).count(),
+        1
+    );
+    assert_eq!(
+        case.log(1)
+            .lines()
+            .filter(|line| line.starts_with("generate "))
+            .count(),
+        4
+    );
+}
+
+#[test]
+fn unverifiable_probe_stop_refuses_the_run_before_any_block() {
+    let case = Case::new("probe_cannot_stop", "ok", false);
+    let (output, refusal) = case.run();
+    assert_eq!(output.status.code(), Some(4), "{refusal}");
+    assert_eq!(refusal["status"], "compromised");
+    assert!(
+        refusal["detail"]
+            .as_str()
+            .unwrap()
+            .contains("preflight probe")
+    );
+    let (_, list) = json_output(case.cli().args(["runs", "list"]));
+    assert_eq!(list["runs"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        fs::read_to_string(case.temp.path().join("starts")).unwrap(),
+        "probe start 0\n"
+    );
+    assert!(
+        case.runtime().is_some(),
+        "escaped probe is only eligible for documented stop"
+    );
+    let (output, refusal) = case.run();
+    assert_eq!(output.status.code(), Some(4), "{refusal}");
+    assert_eq!(refusal["status"], "compromised");
+    assert_eq!(
+        fs::read_to_string(case.temp.path().join("starts")).unwrap(),
+        "probe start 0\n"
+    );
+}
+
+#[test]
+fn refusal_codes_are_structured_without_retry_and_tampering_is_rejected() {
+    for (scenario, status, exit) in [
+        ("resource_refused", "resource_refused", 1),
+        ("unsupported_capability", "unsupported", 3),
+        ("incompatible_version", "incompatible_version", 3),
+        ("tamper", "malformed_output", 1),
+    ] {
+        let case = Case::new(scenario, "ok", false);
+        let (output, summary) = case.run();
+        assert_eq!(output.status.code(), Some(exit), "{summary}");
+        let run = case.show(run_id(&summary));
+        assert_eq!(run["trials"][1]["status"], status);
+        assert_eq!(run["trials"][1]["output"], Value::Null);
+        assert_eq!(
+            case.log(0)
+                .lines()
+                .filter(|line| line.starts_with("generate "))
+                .count(),
+            1
+        );
+        assert!(case.runtime().is_none());
+    }
+}
+
+#[test]
+fn uniform_weight_precision_and_mathematical_integers_match_the_request() {
+    let case = Case::new("engine_precision", "numeric_settings", false);
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+    let run = case.show(run_id(&summary));
+    let generated: Vec<_> = run["trials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|trial| trial["output"].is_object())
+        .collect();
+    assert_eq!(generated.len(), 8);
+    for trial in generated {
+        let effective = &trial["effective_settings"];
+        assert_eq!(effective["precision"], "bf16");
+        assert_eq!(effective["width"], 512);
+        assert_eq!(effective["height"], 512);
+        assert_eq!(effective["steps"], 4);
+        assert_eq!(effective["guidance"], 1.0);
+        assert_eq!(trial["setting_mismatches"].as_array().unwrap().len(), 0);
+        if trial["instance_id"] == "baseline" {
+            let components = effective["reported"]["precision"].as_array().unwrap();
+            let ids: Vec<_> = components
+                .iter()
+                .map(|component| component["component"].as_str().unwrap())
+                .collect();
+            assert_eq!(
+                ids,
+                ["text_encoder", "denoiser", "scheduler", "vae", "pixels"]
+            );
+        } else {
+            assert!(effective["reported"]["width"].is_f64());
+            assert!(effective["reported"]["height"].is_f64());
+            assert!(effective["reported"]["steps"].is_f64());
+            assert!(effective["reported"]["guidance"].is_u64());
+        }
+    }
+}
+
+#[test]
+fn mixed_weight_precision_preserves_the_reported_mismatch() {
+    let case = Case::new("mixed_precision", "ok", false);
+    let (output, summary) = case.run();
+    assert_eq!(output.status.code(), Some(1), "{summary}");
+    assert_eq!(summary["failure"]["status"], "settings_mismatch");
+    let run = case.show(run_id(&summary));
+    let trial = &run["trials"][1];
+    let precision = &trial["effective_settings"]["reported"]["precision"];
+    assert_eq!(precision[0]["weights"], "bf16");
+    assert_eq!(precision[1]["weights"], "f16");
+    assert_eq!(trial["effective_settings"]["precision"], *precision);
+    assert_eq!(
+        trial["setting_mismatches"],
+        serde_json::json!([
+            {"key": "precision", "requested": "bf16", "effective": precision}
+        ])
+    );
+}
+
+#[test]
+fn warm_generation_requires_verified_residency() {
+    let case = Case::new("lost_residency", "ok", false);
+    let (output, summary) = case.run();
+    assert_eq!(output.status.code(), Some(3), "{summary}");
+    let run = case.show(run_id(&summary));
+    assert_eq!(run["trials"][1]["status"], "ok");
+    assert_eq!(run["trials"][2]["status"], "unsupported");
+    assert_eq!(run["trials"][2]["engine_phase"], "warm");
+    assert_eq!(
+        case.log(0)
+            .lines()
+            .filter(|line| line.starts_with("generate "))
+            .count(),
+        1,
+    );
+    assert!(case.runtime().is_none());
+}
+
+#[test]
+fn an_escaped_daemon_lying_about_stop_compromises_the_block() {
+    let case = Case::new("escaped", "ok", false);
+    let (output, summary) = case.run();
+    assert_eq!(output.status.code(), Some(4), "{summary}");
+    let run = case.show(run_id(&summary));
+    assert_eq!(run["block_results"][0]["status"], "compromised");
+    assert!(
+        case.runtime().is_some(),
+        "escaped daemon is only eligible for documented stop"
+    );
+    assert_eq!(
+        case.log(1)
+            .lines()
+            .filter(|line| line.starts_with("start "))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn killing_the_worker_reports_the_running_orphan_on_resume_and_new_run() {
+    let case = Case::new("orphan", "ok", false);
+    let mut child = case
+        .cli()
+        .args([
+            "--run-worker",
+            &std::process::id().to_string(),
+            "run",
+            "--suite",
+        ])
+        .arg(&case.suite)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let runtime = wait_for(|| {
+        let runtime = case.runtime()?;
+        runtime.join("generating").exists().then_some(runtime)
+    });
+    let (_, list) = json_output(case.cli().args(["runs", "list"]));
+    let id = list["runs"][0]["run_id"].as_str().unwrap().to_owned();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(runtime.join("pid").exists());
+
+    let (output, refusal) = case.run();
+    assert_eq!(output.status.code(), Some(4), "{refusal}");
+    assert_eq!(refusal["status"], "compromised");
+    let (output, refusal) = json_output(case.cli().args(["resume", &id]));
+    assert_eq!(output.status.code(), Some(4), "{refusal}");
+    assert_eq!(refusal["status"], "compromised");
+    let run = case.show(&id);
+    assert_eq!(run["block_results"][0]["status"], "compromised");
+    assert_eq!(run["failure"]["status"], "compromised");
+    assert!(
+        run["block_results"][0]["excluded_from_statistics"]
+            .as_bool()
+            .unwrap()
+    );
+    assert_eq!(
+        case.log(0)
+            .lines()
+            .filter(|line| line.starts_with("start "))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn changed_daemon_pin_invalidates_the_block_and_refuses_resume() {
+    let case = Case::new("mutate", "ok", false);
+    let (output, summary) = case.run();
+    assert_eq!(output.status.code(), Some(6), "{summary}");
+    let (_, list) = json_output(case.cli().args(["runs", "list"]));
+    let id = list["runs"][0]["run_id"].as_str().unwrap();
+    let run = case.show(id);
+    assert_eq!(run["status"], "invalidated");
+    let (output, refusal) = json_output(case.cli().args(["resume", id]));
+    assert_eq!(output.status.code(), Some(6), "{refusal}");
+    assert_eq!(refusal["status"], "incompatible_resume");
+}
+
+#[test]
+fn checked_in_suite_resolves_paths_and_schedules_two_rounds() {
+    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../suites/engine-klein-builds.toml");
+    let (output, value) = json_output(
+        Command::new(BENCH)
+            .arg("validate")
+            .arg("--suite")
+            .arg(suite),
+    );
+    assert!(output.status.success(), "{value}");
+    assert_eq!(value["schedule"].as_array().unwrap().len(), 4);
+}

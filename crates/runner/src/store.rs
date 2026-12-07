@@ -7,6 +7,7 @@ use crate::{
     suite::{hash, read_limited},
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     env,
@@ -24,7 +25,7 @@ use tempfile::{Builder, TempDir};
 const STORE_REVISION: u32 = 3;
 const OBJECT_LIMIT: u64 = 256 * 1024 * 1024;
 const MAX_PAGES: u32 = 16_384;
-pub(crate) const MAX_OBJECT_BYTES: u64 = 256 * 1024;
+pub(crate) const MAX_OBJECT_BYTES: u64 = resut_bench_adapters::MAX_ENGINE_PNG_BYTES;
 
 pub(crate) fn data_override() -> Result<Option<PathBuf>> {
     env::var_os("RESUT_BENCH_DATA_ROOT")
@@ -122,6 +123,21 @@ pub(crate) struct Store {
     before_commit: Option<fn()>,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(crate) enum PendingProvider {
+    Block {
+        run_id: String,
+        block_index: usize,
+        attempt: u32,
+        scratch: PathBuf,
+    },
+    Probe {
+        instance_id: String,
+        scratch: PathBuf,
+    },
+}
+
 impl Store {
     pub fn writer(root: &Path) -> Result<Self> {
         let index = root.join("store/index.sqlite3");
@@ -192,6 +208,79 @@ impl Store {
             .tempdir_in(&self.scratch)?)
     }
 
+    fn pending_path(&self) -> PathBuf {
+        self.scratch.with_file_name("pending-provider.json")
+    }
+
+    pub fn pending_provider(&self) -> Result<Option<PendingProvider>> {
+        let file = match OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+            .open(self.pending_path())
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        Ok(Some(serde_json::from_slice(&read_limited(file, 4096)?)?))
+    }
+
+    pub fn mark_provider(&self, pending: &PendingProvider) -> Result<()> {
+        let path = self.pending_path();
+        let parent = path.parent().expect("pending provider parent");
+        let mut file = Builder::new().prefix(".provider-").tempfile_in(parent)?;
+        file.write_all(&serde_json::to_vec(pending)?)?;
+        file.as_file().sync_all()?;
+        file.persist_noclobber(&path).map_err(|error| error.error)?;
+        File::open(parent)?.sync_all()?;
+        Ok(())
+    }
+
+    pub fn clear_provider(&self) -> Result<()> {
+        let path = self.pending_path();
+        fs::remove_file(&path)?;
+        File::open(path.parent().expect("pending provider parent"))?.sync_all()?;
+        Ok(())
+    }
+
+    pub fn record_unverified_provider(
+        &mut self,
+        pending: &PendingProvider,
+        failure: &TrialFailure,
+    ) -> Result<()> {
+        let PendingProvider::Block {
+            run_id,
+            block_index,
+            attempt,
+            ..
+        } = pending
+        else {
+            return Ok(());
+        };
+        let run = self.show(run_id)?;
+        let mut block = run
+            .block_results
+            .iter()
+            .find(|block| block.block_index == *block_index && block.attempt == *attempt)
+            .cloned()
+            .ok_or_else(|| {
+                Error::new("integrity_failed", "pending provider has no block attempt")
+            })?;
+        block.set_status(BlockStatus::Compromised);
+        block.failure = Some(failure.clone());
+        let tx = self.db.transaction()?;
+        update_attempt(&tx, &run, &block)?;
+        update_state(
+            &tx,
+            &run,
+            RunStatus::Failed,
+            Some(failure),
+            run.finished_blocks,
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     fn recover(&self) -> Result<()> {
         for entry in fs::read_dir(&self.objects)? {
             let entry = entry?;
@@ -206,6 +295,9 @@ impl Store {
         }
         // The exclusive lock also covers worker cleanup. No current trial can
         // use scratch left by a dead writer.
+        if self.pending_provider()?.is_some() {
+            return Ok(());
+        }
         for entry in fs::read_dir(&self.scratch)? {
             let entry = entry?;
             if entry.file_type()?.is_dir()
@@ -335,10 +427,12 @@ impl Store {
             failure.cloned()
         };
         let finished = block.block_index
-            + usize::from(matches!(
-                block_status,
-                BlockStatus::Complete | BlockStatus::Compromised
-            ));
+            + usize::from(
+                matches!(
+                    block_status,
+                    BlockStatus::Complete | BlockStatus::Compromised
+                ) && run_status != RunStatus::Failed,
+            );
         update_state(&tx, run, run_status, failure, finished)?;
         update_attempt(&tx, run, block)?;
         tx.commit()?;
@@ -547,7 +641,7 @@ fn check_db_revision(revision: u32) -> Result<()> {
 }
 
 fn check_run_revision(revision: u32) -> Result<()> {
-    if revision != RUN_REVISION {
+    if !matches!(revision, 2 | RUN_REVISION) {
         return Err(Error::new("unsupported_run_revision", revision.to_string()));
     }
     Ok(())
