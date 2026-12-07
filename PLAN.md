@@ -367,7 +367,7 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M3 — External measurement and host controls
 
-- **Status:** todo
+- **Status:** in progress (go-ahead from the user on 2026-12-07)
 - **Role:** Codex implementation session (sandboxed for the pure tier; one
   short unsandboxed check on the reference Mac for the macOS counters) ·
   **Branch:** `m/M3-measurement-host`
@@ -649,8 +649,8 @@ the decision.
 
 ### Next action
 
-M2 is done. M3 (external measurement and host controls) waits for the decision
-owner's go-ahead. It then runs in a fresh Codex implementation session:
-sandboxed for the pure tier, plus one short unsandboxed counter check on the
-reference Mac. Carry M1 follow-up 3 (deadline semantics with timing) into M3,
-and M1 follow-up 2 and M2 N1 (escaped or orphaned providers) into M4.
+M3 is in progress in a fresh sandboxed Codex implementation session on
+`m/M3-measurement-host`, carrying M1 follow-up 3 (deadline semantics with
+timing). The one unsandboxed counter check on the reference Mac runs only after
+the user confirms it directly in the reviewer session. M1 follow-up 2 and M2 N1
+(escaped or orphaned providers) stay with M4.
