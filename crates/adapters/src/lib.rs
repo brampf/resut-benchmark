@@ -2,17 +2,19 @@ mod mock;
 mod process;
 
 pub use mock::MockProvider;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::{fmt, time::Instant};
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     PerInvocation,
     Resident,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[repr(usize)]
 pub enum Phase {
@@ -61,14 +63,14 @@ impl Phase {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "outcome", content = "value", rename_all = "snake_case")]
 pub enum Outcome {
     Supported(PhaseData),
     NotApplicable(String),
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PhaseData {
     Done,
@@ -79,13 +81,17 @@ pub enum PhaseData {
     Capabilities {
         generate: bool,
     },
+    TrialSettings {
+        bytes: usize,
+        effective: BTreeMap<String, serde_json::Value>,
+    },
     Generated {
         bytes: usize,
         includes_start_load_unload: bool,
     },
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     Ok,
@@ -99,9 +105,10 @@ pub enum Status {
     MissingCapability,
     Compromised,
     IoFailure,
+    SettingsMismatch,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 pub struct Fault {
     pub status: Status,
     pub detail: String,

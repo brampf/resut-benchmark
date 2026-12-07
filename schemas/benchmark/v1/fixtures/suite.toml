@@ -1,0 +1,41 @@
+suite_revision = 1
+comparison_category = "regression"
+rounds = 2
+warmups = 1
+repetitions = 1
+
+[workload]
+model = "mock-image"
+model_revision = "fixture-v1"
+prompts = ["A fern beside a tide pool"]
+seeds = [42]
+width = 512
+height = 512
+steps = 4
+scheduler = "mock"
+precision = "mock"
+profile = "fixture"
+
+[host_policy]
+minimum_free_memory_percent = 15
+maximum_swap_increase_bytes = 536870912
+require_no_thermal_warning = true
+on_recovery_failure = "refuse"
+
+[[providers]]
+id = "baseline"
+adapter = "mock"
+executable = "/example/mock-provider"
+
+[providers.settings]
+mode = "per_invocation"
+scenario = "/example/baseline.json"
+
+[[providers]]
+id = "candidate"
+adapter = "mock"
+executable = "/example/mock-provider"
+
+[providers.settings]
+mode = "resident"
+scenario = "/example/candidate.json"

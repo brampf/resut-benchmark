@@ -294,9 +294,44 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M2 — Suites, run store, schedule and resume (G4 contracts)
 
-- **Status:** in-progress (go-ahead 2026-12-07)
+- **Status:** done (Claude review 2026-12-07: approve after B1 fix; merged to `main`)
 - **Role:** Codex implementation session (sandboxed) · **Branch:**
   `m/M2-suites-runs`
+- **Candidate:** `71ac92e2c5549008f6f4eef6da5ef9da13cec406`
+- **Review:** Claude requested changes on `400d6f8` (+ status commit
+  `7111601`). The reviewer ran the pure suite three times, with 15 tests
+  passing each time. B1 required visible resident block attempts. The revised
+  candidate preserves interrupted trials, excludes their attempt from
+  statistics by default, and reruns the full block under fresh trial IDs.
+  Review follow-ups N1 (direct worker SIGKILL) and N2 (stop on first failed
+  trial) retain their current behavior. N1 is tracked for M4.
+  Re-review of `71ac92e` (+ `035fbb2`): B1 resolved. Resident resume now marks
+  the earlier attempt interrupted and excluded, and reruns the whole block as
+  attempt 2 with fresh IDs above every planned ID. It no longer replays work or
+  needs identical output bytes. A SIGKILL by the worker before the status update
+  is covered because `begin_block` marks the earlier attempt interrupted in the
+  same transaction. The reviewer ran fmt, locked Clippy and the full suite three
+  times (16 tests, no flakes). Approved.
+- **Checks (pure tier, sandboxed arm64 macOS 27.2.1, Rust 1.99.1):**
+  `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
+  and `cargo test --locked --workspace` passed. Sixteen tests passed (eleven M2
+  and five M1). The two subprocess fixtures ran under their parent tests.
+  SIGKILL coverage verifies cleanup, unchanged trials in the interrupted
+  resident attempt, a complete replacement attempt with unique IDs, and
+  skipping committed per-invocation trials. Schema fixtures, position
+  balance, identity and compatibility refusals, read-only installation,
+  lock contention, quota failure and the file-to-SQLite crash window also
+  passed. The dependency tree had no Engine crate and neither Engine
+  executable was on `PATH`.
+- **Contracts:** [ADR 0001](docs/adr/0001-benchmark-contracts-v1.md) records
+  the revision freeze, exit status, storage and resume policies.
+- **Known limits:** External mock on macOS only. SIGKILL recovery covers the
+  CLI while its cleanup worker survives and inherits M1's process observation
+  limits. Disk-full evidence uses the store quota, and atomicity evidence is
+  from process termination rather than hardware power loss. SQLite store
+  revision 2 adds attempt history and refuses revision 1 stores from the
+  first review candidate read-only. Real providers, GPU, resource collectors
+  and host policy enforcement are outside this check.
 - **Outcome:** `validate`, `run`, `resume` and `runs list|show` work end to end
   with the mock, including several instances of one provider kind. Trials
   persist incrementally and survive a kill.
@@ -614,6 +649,8 @@ the decision.
 
 ### Next action
 
-M1 is done. A fresh sandboxed Codex implementation session runs M2 on
-`m/M2-suites-runs`, and Claude then reviews the candidate. M3 waits for the
-decision owner's go-ahead.
+M2 is done. M3 (external measurement and host controls) waits for the decision
+owner's go-ahead. It then runs in a fresh Codex implementation session:
+sandboxed for the pure tier, plus one short unsandboxed counter check on the
+reference Mac. Carry M1 follow-up 3 (deadline semantics with timing) into M3,
+and M1 follow-up 2 and M2 N1 (escaped or orphaned providers) into M4.

@@ -1,7 +1,6 @@
 # Mock adapter
 
-M1 defines this repository-owned development interface at revision 1 on
-2026-12-07. It uses no external provider interface sources. The mock executable
+M1 and M2 define this repository-owned development interface on 2026-12-07. It uses no external provider interface sources. The mock executable
 is a separate, unpublished workspace package. Build both binaries with
 `cargo build --locked --workspace`.
 
@@ -15,6 +14,13 @@ termination as short commands. It sends start through stop as one
 newline-terminated phase name per request to the same process on stdin. The
 resident process exits after replying to stop.
 
+M2 trial generation adds an optional `--requested JSON` settings object to
+the per-invocation command. In resident mode, a trial generate request is a
+JSON line with `phase = "generate"`, `output` (the private trial directory)
+and `requested` (the settings object). With either request, the generate
+reply includes the mock's synthetic `effective` settings. Ordinary probes
+continue to use the M1 request and reply shapes.
+
 - A successful response is one newline-terminated JSON object on stdout with
   a matching `phase`. Discover includes `build_id` and `mode`, capabilities
   includes the required `generate` boolean, and generate includes `bytes`.
@@ -27,7 +33,9 @@ resident process exits after replying to stop.
   is `exit_failure`. Empty stdout or a missing declared file is
   `missing_output`. Additional bytes after the response are `extra_output`.
 - The adapter retains the first 64 KiB of stderr per probe for diagnostics.
-  Stderr is never parsed and the CLI writes diagnostics to its own stderr.
+  During a run, the same limit applies per trial and at block teardown.
+  Probe diagnostics go to stderr and run diagnostics go into the object store.
+  The adapter never parses stderr.
 - In per-invocation mode, start, load and unload are `not_applicable` as
   separate phases. Their work belongs to generate. The result labels this
   relationship explicitly. Resident mode has separate supported results for
@@ -64,3 +72,7 @@ mock build and successful execution. A failure scenario can be run with
 | `stderr` | Arbitrary text emitted during each executed phase. |
 | `tree` | Makes an injected hang spawn a child and grandchild that ignore SIGTERM. |
 | `ready_file` | Optional test observation file for an injected hang. With a tree, it records the three mock PIDs once ready. The adapter never reads it. |
+
+| `effective_overrides` | Synthetic overrides merged into the requested settings and returned as effective settings. |
+| `hang_seed` | Optional seed filter for an injected hang in M2 generation. |
+| `hang_once_marker` | Optional test-owned path created on the first hang. When it already exists, the mock skips later hangs. |

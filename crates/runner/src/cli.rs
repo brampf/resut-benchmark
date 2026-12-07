@@ -1,16 +1,35 @@
-use crate::{Deadlines, probe, run};
+use crate::{
+    Deadlines,
+    bench_error::{Error, Result},
+    execute::{self, RunSummary},
+    probe,
+    record::RunStatus,
+    run,
+    store::{Store, data_override, data_root},
+    suite::LoadedSuite,
+};
 use resut_bench_adapters::{MockProvider, Mode, Phase, Provider, Status};
+use serde::Serialize;
 use serde_json::json;
 use std::{
     ffi::OsString,
     io::{self, Write},
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     sync::atomic::{AtomicI32, Ordering},
+    thread,
+    time::Duration,
 };
 
 const USAGE: &str = "Usage:
   resut-bench engines discover --json
-  resut-bench probe --provider mock [--mode per-invocation|resident] [--scenario FILE]";
+  resut-bench probe --provider mock [--mode per-invocation|resident] [--scenario FILE]
+  resut-bench validate --suite FILE [--sha256 DIGEST]
+  resut-bench run --suite FILE [--sha256 DIGEST]
+  resut-bench resume RUN_ID [--suite FILE]
+  resut-bench runs list
+  resut-bench runs show RUN_ID";
 
 static SIGNAL: AtomicI32 = AtomicI32::new(0);
 
@@ -38,6 +57,20 @@ fn install_handlers() -> io::Result<()> {
 enum Request {
     Help,
     Discover,
+    Validate {
+        path: PathBuf,
+        digest: Option<String>,
+    },
+    Run {
+        path: PathBuf,
+        digest: Option<String>,
+    },
+    Resume {
+        id: String,
+        path: Option<PathBuf>,
+    },
+    List,
+    Show(String),
     Probe {
         mode: Mode,
         scenario: Option<PathBuf>,
@@ -55,6 +88,48 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Request> {
         && args.next().is_none()
     {
         return Some(Request::Discover);
+    }
+    if first == "validate" || first == "run" {
+        if args.next()? != "--suite" {
+            return None;
+        }
+        let path = PathBuf::from(args.next()?);
+        let digest = match args.next() {
+            None => None,
+            Some(flag) if flag == "--sha256" => Some(args.next()?.into_string().ok()?),
+            _ => return None,
+        };
+        if args.next().is_some() {
+            return None;
+        }
+        return Some(if first == "validate" {
+            Request::Validate { path, digest }
+        } else {
+            Request::Run { path, digest }
+        });
+    }
+    if first == "resume" {
+        let id = args.next()?.into_string().ok()?;
+        let path = match args.next() {
+            None => None,
+            Some(flag) if flag == "--suite" => Some(PathBuf::from(args.next()?)),
+            _ => return None,
+        };
+        return args
+            .next()
+            .is_none()
+            .then_some(Request::Resume { id, path });
+    }
+    if first == "runs" {
+        let command = args.next()?;
+        return match command.to_str()? {
+            "list" if args.next().is_none() => Some(Request::List),
+            "show" => {
+                let id = args.next()?.into_string().ok()?;
+                args.next().is_none().then_some(Request::Show(id))
+            }
+            _ => None,
+        };
     }
     if first != "probe" || args.next()? != "--provider" || args.next()? != "mock" {
         return None;
@@ -82,7 +157,23 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Request> {
 
 /// CLI entry point. The executable directory contains the development mock.
 pub fn main_entry(args: impl Iterator<Item = OsString>, executable_dir: &Path) -> u8 {
-    let Some(request) = parse(args) else {
+    let mut args: Vec<OsString> = args.collect();
+    let parent = if args.first().is_some_and(|arg| arg == "--run-worker") {
+        if args.len() < 3 {
+            return 2;
+        }
+        let parent = args[1]
+            .to_str()
+            .and_then(|pid| pid.parse::<libc::pid_t>().ok());
+        let Some(parent) = parent.filter(|parent| *parent > 1) else {
+            return 2;
+        };
+        args.drain(..2);
+        Some(parent)
+    } else {
+        None
+    };
+    let Some(request) = parse(args.iter().cloned()) else {
         eprintln!("{USAGE}");
         return 2;
     };
@@ -90,16 +181,109 @@ pub fn main_entry(args: impl Iterator<Item = OsString>, executable_dir: &Path) -
         println!("{USAGE}");
         return 0;
     }
-    match install_handlers().and_then(|()| execute(request, executable_dir)) {
+    let mutating = matches!(request, Request::Run { .. } | Request::Resume { .. });
+    let outcome = install_handlers().map_err(Error::from).and_then(|()| {
+        if mutating && parent.is_none() {
+            supervise(&args).map_err(Error::from)
+        } else {
+            execute_request(request, executable_dir, parent)
+        }
+    });
+    match outcome {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("resut-bench: {error}");
-            1
+            let _ = write_json(json!({"status": error.status, "detail": error.detail}));
+            error.code
         }
     }
 }
 
-fn execute(request: Request, executable_dir: &Path) -> io::Result<u8> {
+fn supervise(args: &[OsString]) -> io::Result<u8> {
+    let mut child = Command::new(std::env::current_exe()?)
+        .arg("--run-worker")
+        .arg(std::process::id().to_string())
+        .args(args)
+        .stdin(Stdio::null())
+        .process_group(0)
+        .spawn()?;
+    let mut forwarded = false;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            use std::os::unix::process::ExitStatusExt;
+            return Ok(status
+                .code()
+                .unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
+                as u8);
+        }
+        let signal = SIGNAL.load(Ordering::Relaxed);
+        if signal != 0 && !forwarded {
+            // SAFETY: this is our direct child and it has not been reaped.
+            unsafe { libc::kill(child.id() as libc::pid_t, signal) };
+            forwarded = true;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn execute_request(
+    request: Request,
+    executable_dir: &Path,
+    parent: Option<libc::pid_t>,
+) -> Result<u8> {
+    let cancelled = || {
+        // SAFETY: getppid has no arguments or caller safety conditions.
+        SIGNAL.load(Ordering::Relaxed) != 0
+            || parent.is_some_and(|pid| unsafe { libc::getppid() } != pid)
+    };
+    match request {
+        Request::Validate { path, digest } => {
+            let loaded = LoadedSuite::read(&path, digest.as_deref())?;
+            write_json(
+                json!({"status": "ok", "suite_sha256": loaded.digest, "schedule": loaded.suite.schedule()}),
+            )?;
+        }
+        Request::List => {
+            let runs = Store::reader(&data_root()?)?
+                .map_or_else(|| Ok(Vec::new()), |store| store.list())?;
+            write_json(json!({"runs": runs}))?;
+        }
+        Request::Show(id) => {
+            let store =
+                Store::reader(&data_root()?)?.ok_or_else(|| Error::new("run_not_found", &id))?;
+            write_json(serde_json::to_value(store.show(&id)?)?)?;
+        }
+        Request::Run { path, digest } => {
+            return write_run(execute::new_run(&path, digest.as_deref(), &cancelled)?);
+        }
+        Request::Resume { id, path } => {
+            return write_run(execute::resume(&id, path.as_deref(), &cancelled)?);
+        }
+        Request::Discover | Request::Probe { .. } => {
+            return execute_probe(request, executable_dir, &cancelled);
+        }
+        Request::Help => unreachable!("help is handled before executing"),
+    }
+    Ok(0)
+}
+
+fn write_run(summary: RunSummary) -> Result<u8> {
+    let code = if summary.status == RunStatus::Invalidated {
+        6
+    } else {
+        summary
+            .failure
+            .as_ref()
+            .map_or(0, |failure| status_exit(failure.status))
+    };
+    write_json(summary)?;
+    Ok(code)
+}
+
+fn execute_probe(
+    request: Request,
+    executable_dir: &Path,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<u8> {
     let mock = executable_dir.join("mock-provider");
     let (mode, scenario) = match &request {
         Request::Discover => match mock.try_exists()? {
@@ -110,18 +294,22 @@ fn execute(request: Request, executable_dir: &Path) -> io::Result<u8> {
             }
         },
         Request::Probe { mode, scenario } => (*mode, scenario.clone()),
-        Request::Help => unreachable!("help is handled before executing"),
+        _ => unreachable!("not a probe request"),
     };
-    let scratch = tempfile::Builder::new()
-        .prefix("resut-bench-")
-        .tempdir_in(executable_dir)?;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("resut-bench-");
+    let scratch = if let Some(root) = data_override()? {
+        std::fs::create_dir_all(&root)?;
+        builder.tempdir_in(root)?
+    } else {
+        builder.tempdir()?
+    };
     let mut provider = MockProvider::new(mock, scratch.path().to_owned(), scenario, mode);
-    let cancelled = || SIGNAL.load(Ordering::Relaxed) != 0;
     let deadlines = Deadlines::default();
     let report = if matches!(request, Request::Discover) {
-        run(&mut provider, &[Phase::Discover], &deadlines, &cancelled)
+        run(&mut provider, &[Phase::Discover], &deadlines, cancelled)
     } else {
-        probe(&mut provider, &deadlines, &cancelled)
+        probe(&mut provider, &deadlines, cancelled)
     };
     // Deliver the result even if the caller has closed the diagnostic stream.
     let _ = io::stderr().lock().write_all(&provider.take_stderr());
@@ -133,17 +321,26 @@ fn execute(request: Request, executable_dir: &Path) -> io::Result<u8> {
     } else {
         write_json(serde_json::to_value(report)?)?;
     }
-    Ok(match status {
+    Ok(status_exit(status))
+}
+
+pub(crate) fn status_exit(status: Status) -> u8 {
+    match status {
         Status::Ok => 0,
         Status::MissingCapability => 3,
         Status::Compromised => 4,
         Status::DeadlineExceeded => 124,
-        Status::Cancelled => 128 + SIGNAL.load(Ordering::Relaxed) as u8,
+        Status::Cancelled => {
+            128 + match SIGNAL.load(Ordering::Relaxed) {
+                0 => libc::SIGTERM as u8,
+                signal => signal as u8,
+            }
+        }
         _ => 1,
-    })
+    }
 }
 
-fn write_json(document: serde_json::Value) -> io::Result<()> {
+fn write_json(document: impl Serialize) -> io::Result<()> {
     let mut out = io::stdout().lock();
     serde_json::to_writer(&mut out, &document)?;
     writeln!(out)

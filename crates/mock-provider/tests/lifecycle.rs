@@ -214,6 +214,7 @@ fn interrupted_runner_terminates_only_its_own_tree() {
         let mut runner = OwnedChild(
             Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "runner_subprocess", "--ignored", "--nocapture"])
+                .env("RESUT_BENCH_DATA_ROOT", case.path("probe-data"))
                 .env("MOCK_TEST_CLI_SCENARIO", scenario)
                 .env("MOCK_TEST_CLI_MODE", mode)
                 .stdout(fs::File::create(&stdout).unwrap())
