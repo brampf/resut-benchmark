@@ -28,8 +28,8 @@ Planned 2026-12-07 by Claude from the requirements, the G2 report and review, an
 the Resut Engine's public interface at `c5b8643`. Revised the same day for the
 user's priority: the Benchmark should measure the effect of Engine speed and
 memory optimizations between builds and compare progress with other providers.
-Nothing below is implemented. M1 starts only after the decision owner approves
-it (decision U1).
+Nothing below is implemented yet. The decision owner decided U1–U6 as recommended
+on 2026-12-07 and approved M1.
 
 **Primary goal: Engine build-versus-build comparison.** One run can measure
 several Engine builds side by side. Separate runs can be compared across builds.
@@ -235,7 +235,7 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M1 — Workspace, provider lifecycle and mock provider
 
-- **Status:** todo (starts after U1)
+- **Status:** in-progress (approved 2026-12-07, U1)
 - **Role:** Codex implementation session (sandboxed; no GPU) · **Branch:**
   `m/M1-workspace-mock`
 - **Outcome:** a building Cargo workspace whose `resut-bench` binary drives the
@@ -330,7 +330,7 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M4 — Resut Engine provider and build-versus-build runs
 
-- **Status:** todo (needs U3 and U5 before the real tier)
+- **Status:** todo (U3 and U5 decided)
 - **Role:** Codex implementation session (unsandboxed on the reference Mac for
   the real tier) · **Branch:** `m/M4-engine-provider`
 - **Outcome:** the Engine runs as an optional resident provider through its
@@ -499,7 +499,8 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M9 — Siliconed resident-provider qualification (conditional)
 
-- **Status:** needs-user (U4). Not started without explicit authorization.
+- **Status:** todo (deferred by U4 until M4 is accepted; then starts within the
+  U4 scope after the decision owner's go-ahead for this milestone)
 - **Role:** Codex implementation session (unsandboxed on the reference Mac) ·
   **Branch:** `spike/m9-siliconed`
 - **Outcome:** a go/no-go finding on Siliconed as a resident provider, through
@@ -516,12 +517,18 @@ infeasible records the evidence and stops instead of substituting another.
 - **Stop:** no GUI automation, no license acceptance by an agent, no model
   downloads inside Siliconed, and no writes outside the authorized scope.
 
-### Decisions for the decision owner
+### Decisions (decided by the user on 2026-12-07)
+
+The decision owner accepted every recommendation below ("go with your
+recommendations and start M1"). Each entry keeps its context and ends with
+the decision.
 
 - **U1 — Start development with M1.** M1 is sandboxed, uses no GPU, installs
   nothing outside Cargo dependencies and touches no provider.
   *Recommendation:* approve M1 now. Approve M2–M8 one at a time after each
   review, as with the Engine gates.
+  **Decided:** M1 approved. Each later milestone is approved separately after the
+  previous milestone's review.
 - **U2 — Exporting non-Engine trials.** The Engine's evidence bundle revision 1
   requires an `engine` build identity, including the Engine version, git
   commit, Cargo.lock digest, profile and variant. An MFLUX or Diffusers trial
@@ -534,6 +541,8 @@ infeasible records the evidence and stops instead of substituting another.
     from BEN-013.
   *Recommendation:* option a. It ships a verified export now, keeps the schema
   Engine-owned, and needs a small Engine follow-up milestone.
+  **Decided:** option a. Export Engine-provider trials only. Engine follow-up:
+  a provider-neutral producer identity in a later bundle revision.
 - **U3 — Recovery tolerances (OD-07).** The Engine provider now lands in M4, so
   the Klein host policy is needed then, before MFLUX and Diffusers.
   *Recommendation:* adopt the G2 screening values (15% free-memory floor,
@@ -541,11 +550,16 @@ infeasible records the evidence and stops instead of substituting another.
   M4's real tier starts. Revisit them after M6, once three providers have run
   under them. Freeze the Z-Image policy from M7's evidence before any Z-Image
   baseline or build verdict.
+  **Decided:** the G2 screening values are the provisional Klein host policy from
+  M4 onward. The Z-Image policy is frozen from the recovery evidence (M7 after the
+  reorder) before any Z-Image baseline.
 - **U4 — Siliconed qualification.** Qualifying Siliconed launches its GUI app
   and writes to its own application state, and it may need interactive license
   acceptance. *Recommendation:* defer until M6 is accepted. Then authorize M9
   with writes limited to Siliconed's own container, no license acceptance by the
   agent, and no model downloads.
+  **Decided:** Siliconed is deferred until the Engine provider (M4) is accepted.
+  M9 then runs only within the scope above.
 - **U5 — Engine model store for M4 onward.** A Benchmark-owned Engine store
   needs about 78 GiB for both models. The reference Mac had 58 GiB free on
   2026-12-07, and a FLUX-only store needs about 28 GiB. *Recommendation:* point
@@ -555,6 +569,8 @@ infeasible records the evidence and stops instead of substituting another.
   so they never overlap an Engine session. This is a runtime path setting, not a
   build dependency. Builds being compared must accept the same store conversion
   revision. Otherwise the run reports that instance as unsupported.
+  **Decided:** the Benchmark uses `resut-engine/build/g6a-model-store` read-only.
+  Keep that store. Workspace cleanup treats the Benchmark as a live consumer.
 - **U6 — Engine measurement lock (REL-015 / Engine REL-014).** The Engine's
   published maintenance lock grants an idle lease that stops new work, so it
   cannot protect a generating run. The Engine has no managed activation yet.
@@ -562,8 +578,10 @@ infeasible records the evidence and stops instead of substituting another.
   after each block as the interim REL-015 control (decision 13). Ask the Engine
   for a lease that is compatible with measurement before it ships managed
   installation.
+  **Decided:** digest pinning is the interim REL-015 control. Engine follow-up:
+  a measurement lease that still allows generation.
 
 ### Next action
 
-The decision owner answers U1–U6, or approves M1 and defers the others to their
-milestones. Then a fresh Codex implementation session runs M1 from this plan.
+A fresh Codex implementation session runs M1 on `m/M1-workspace-mock`. Claude then
+reviews the candidate. M2 starts only after the decision owner's go-ahead.
