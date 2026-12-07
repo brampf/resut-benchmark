@@ -49,12 +49,16 @@ fn build(binary: &Path) -> Value {
     let mut document = example("build-identity", "version-with-build-metadata");
     let index = env::var("FIXTURE_INDEX").unwrap();
     let scenario = env::var("FIXTURE_SCENARIO").unwrap();
-    document["git_commit"] = json!(if index == "0" {
+    document["git_commit"] = json!(if index == "0" || scenario == "instrumentation" {
         "a".repeat(40)
     } else {
         "b".repeat(40)
     });
-    document["dirty"] = json!(index == "1");
+    document["dirty"] = json!(index == "1" && scenario != "instrumentation");
+    if scenario == "instrumentation" {
+        document["variant"] = json!("observable");
+        document["features"] = json!(["telemetry"]);
+    }
     document["engine_version"] = json!(if scenario == "new_version" {
         "0.2.0"
     } else {

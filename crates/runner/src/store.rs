@@ -5,6 +5,7 @@ use crate::{
         TrialRecord,
     },
     suite::{hash, read_limited},
+    thresholds::ThresholdCommitment,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -318,7 +319,12 @@ impl Store {
             .query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))?)
     }
 
-    pub fn create(&mut self, run: &RunRecord, suite_bytes: &[u8]) -> Result<()> {
+    pub fn create(
+        &mut self,
+        run: &RunRecord,
+        suite_bytes: &[u8],
+        thresholds: Option<&ThresholdCommitment>,
+    ) -> Result<()> {
         let tx = self.db.transaction()?;
         let suite = publish(&tx, &self.objects, self.object_limit, suite_bytes)?;
         if suite != run.suite {
@@ -331,8 +337,42 @@ impl Store {
             "INSERT INTO runs (id, metadata) VALUES (?1, ?2)",
             params![run.run_id, serde_json::to_string(run)?],
         )?;
+        if let Some(thresholds) = thresholds {
+            // Additive extension to store revision 3. Older stores may lack
+            // this table and older writers leave its rows intact on resume.
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS threshold_commitments (
+                    run_id TEXT PRIMARY KEY REFERENCES runs(id),
+                    record TEXT NOT NULL
+                 );",
+            )?;
+            tx.execute(
+                "INSERT INTO threshold_commitments (run_id, record) VALUES (?1, ?2)",
+                params![run.run_id, serde_json::to_string(thresholds)?],
+            )?;
+        }
         tx.commit()?;
         Ok(())
+    }
+
+    pub fn threshold_commitment(&self, id: &str) -> Result<Option<ThresholdCommitment>> {
+        let exists: bool = self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'threshold_commitments' AND type = 'table')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Ok(None);
+        }
+        let record: Option<String> = self
+            .db
+            .query_row(
+                "SELECT record FROM threshold_commitments WHERE run_id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(record.as_deref().map(serde_json::from_str).transpose()?)
     }
 
     pub fn begin_block(

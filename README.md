@@ -112,6 +112,69 @@ sampled daemon memory and Engine allocator observations are separate fields.
 The runner pins both executables and holds the cooperating lock through
 teardown and recovery. [Engine adapter contract](docs/adapters/engine.md)
 
+## Offline reports and build verdicts
+
+Point `RESUT_BENCH_DATA_ROOT` at the run's store before rendering.
+
+```sh
+"$bench" report "$run_id" --format json > run-report.json
+"$bench" report "$run_id" --format html > run-report.html
+```
+
+Open the HTML file locally, or copy it to another directory with no assets
+beside it. The reports align prompts, seeds and generated images and show
+statistics, failures, exclusions, schedules, host checks and provenance.
+
+Supply a thresholds file to `run` before measuring a candidate. Use either
+comparison form with a file whose bytes match the recorded SHA-256. A fresh
+checkout or copy works because the run's stored commitment supplies the
+pre-measurement timestamps.
+
+```sh
+"$bench" compare --run "$run_id" \
+  --baseline-instance baseline --candidate-instance candidate --thresholds "$thresholds"
+"$bench" compare --baseline "$baseline_run_id" --candidate "$candidate_run_id" \
+  --thresholds "$thresholds"
+```
+
+Cross-run compatibility differences require the labelled
+`--allow-incompatible` override. The aggregate verdict exits 0 for
+`within_budget`, 8 for `improved`, 9 for `regressed` and 10 for `inconclusive`.
+Per-metric verdicts are in the JSON. [Report and comparison contracts](docs/reports.md)
+
+### Pending real A/A verdict check
+
+After the decision owner confirms, run the following in the unsandboxed
+reviewer session on the reference Mac from the Benchmark checkout root.
+It assumes the existing M4 A/A suite at `build/engine-klein-aa.toml`, which
+points at the two copies of the same pinned build and the cooperating GPU lock.
+Use a fresh store and copy the thresholds before running the suite.
+
+```sh
+export CARGO_TARGET_DIR="$PWD/build/target"
+cargo build --locked --release -p resut-bench
+bench="$CARGO_TARGET_DIR/release/resut-bench"
+check=$(mktemp -d "$PWD/build/m5-aa.XXXXXX")
+thresholds="$check/engine-klein.toml"
+cp suites/thresholds/engine-klein.toml "$thresholds"
+export RESUT_BENCH_DATA_ROOT="$check/data"
+
+"$bench" validate --suite build/engine-klein-aa.toml
+RESUT_BENCH_REAL=1 "$bench" run --suite build/engine-klein-aa.toml \
+  --thresholds "$thresholds" > "$check/run.json"
+run_id=$(jq -er 'select(.status == "complete") | .run_id' "$check/run.json")
+"$bench" report "$run_id" --format json > "$check/report.json"
+"$bench" report "$run_id" --format html > "$check/report.html"
+compare_status=0
+"$bench" compare --run "$run_id" --baseline-instance baseline \
+  --candidate-instance candidate --thresholds "$thresholds" \
+  > "$check/compare.json" || compare_status=$?
+printf 'Compare exit %s\n' "$compare_status"
+```
+
+Review each phase and metric. In particular, short startup samples can
+produce an inconclusive verdict even in an A/A control.
+
 ## Measurement and host policy
 
 `runs show` includes wall time in nanoseconds from provider spawn or request
@@ -180,6 +243,9 @@ The Engine contract and lifecycle checks use stand-ins, temporary data roots
 and local lock files. Run them with
 `cargo test --locked -p resut-bench-adapters engine::contract` and
 `cargo test --locked -p resut-bench --test m4_engine`.
+The reported comparison goldens and read-only report tests run with
+`cargo test --locked -p resut-bench --test m5_reporting`.
+Distribution tests run with `cargo test --locked -p resut-bench-reporting`.
 SIGKILL and disk-full tests use test-owned subprocesses and temporary
 stores. Disk exhaustion is simulated with the object quota.
 

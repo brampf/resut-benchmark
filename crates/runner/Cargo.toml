@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 libc.workspace = true
 resut-bench-adapters = { path = "../adapters" }
+resut-bench-reporting = { path = "../reporting" }
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
@@ -16,4 +17,5 @@ toml = "0.9"
 schemars.workspace = true
 
 [dev-dependencies]
+base64 = "0.13"
 jsonschema = { version = "0.64", default-features = false }

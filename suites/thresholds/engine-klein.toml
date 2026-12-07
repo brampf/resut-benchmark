@@ -1,0 +1,29 @@
+thresholds_revision = 1
+
+# M4 Klein A/A warm wall medians were 3,359 ms and 3,294 ms (~2% apart).
+# A 5% warm time budget leaves headroom over that observed floor. Startup
+# had a 36–69 ms range, so allow 50% there. Model-cold took 13.25–13.41 s
+# (~1.2% range); use 5% until more cold samples are available.
+# Warm footprint ranged 15.85–16.31 GB (~3%); use 5% for generation
+# memory. The allocator peak was identical in A/A. The same 5% budget
+# gives the memory counters a common material-change target.
+[budgets.process_cold]
+wall_time = 0.50
+cli_rss = 0.10
+cli_physical_footprint = 0.10
+
+[budgets.model_cold]
+wall_time = 0.05
+cli_rss = 0.05
+cli_physical_footprint = 0.05
+daemon_rss = 0.05
+daemon_physical_footprint = 0.05
+mlx_peak_bytes = 0.05
+
+[budgets.warm]
+wall_time = 0.05
+cli_rss = 0.05
+cli_physical_footprint = 0.05
+daemon_rss = 0.05
+daemon_physical_footprint = 0.05
+mlx_peak_bytes = 0.05
