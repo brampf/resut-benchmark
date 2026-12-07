@@ -1,5 +1,30 @@
 # Session provenance
 
+## 2026-12-07 — M4 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed, CPU-only, on
+  `m/M4-engine-provider` from `8f3c372`. The decision owner's go-ahead covers M4.
+- Engine source revision: `deb3d234567fc6231f57396a7324814ff584d661`.
+  Engine file contents read from that commit:
+  - `README.md`
+  - `docs/adr/0001-local-ipc-and-cli.md`
+  - `docs/adr/0002-paths-and-permissions.md`
+  - `docs/adr/0004-compatibility.md`
+  - `docs/adr/0006-schema-conformance.md`
+  - `docs/adr/0011-local-flux-daemon.md`
+  - `docs/adr/0015-two-model-serving.md`
+  - `schemas/v1/capabilities.schema.json`
+  - `schemas/v1/daemon-status.schema.json`
+  - `tests/fixtures/contracts/evidence/outputs/notes.txt` (bytes hashed,
+    SHA-256 `eb7e2ea0a754bc647c7048506ab57881b3cf00de6bc3fb7c8240bab6e97fb6d1`).
+- Inspected Git tree metadata for the permitted public paths and the
+  contract fixture directory listing in the checkout. The fixture directory
+  contains one text payload and no JSON documents. No fixture corpus was
+  copied or replayed. M4 stopped at decision 11 as recorded in
+  [PLAN.md](../../PLAN.md#m4--resut-engine-provider-and-build-versus-build-runs).
+- No Engine source, research corpus or provider source was read. No Engine
+  binary was executed. No GPU, Engine model store or shared GPU lock was used.
+
 ## 2026-12-07 — M3 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed, CPU-only, on

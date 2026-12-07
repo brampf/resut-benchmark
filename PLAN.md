@@ -433,9 +433,26 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M4 — Resut Engine provider and build-versus-build runs
 
-- **Status:** in progress (go-ahead from the user on 2026-12-07; U3 and U5 decided)
-- **Role:** Codex implementation session (unsandboxed on the reference Mac for
-  the real tier) · **Branch:** `m/M4-engine-provider`
+- **Status:** blocked (decision 11 requires published Engine conformance JSON
+  fixtures, which are missing at the pinned revision)
+- **Role:** Codex implementation session (sandboxed, pure tier) · **Branch:**
+  `m/M4-engine-provider`. The real tier is pending in the reviewer session
+  after direct user confirmation.
+- **Blocker evidence:** Engine HEAD was
+  `deb3d234567fc6231f57396a7324814ff584d661`.
+  `git -C ../resut-engine ls-tree -r --name-only deb3d23 -- schemas/v1 tests/fixtures/contracts`
+  lists 18 schemas and a single fixture payload,
+  `tests/fixtures/contracts/evidence/outputs/notes.txt`.
+  `find ../resut-engine/tests/fixtures/contracts -type f -print` also finds
+  only that payload in the checkout. Engine ADR 0006 calls for validation of
+  the published fixture documents. The pinned checkout supplies no JSON
+  documents under that directory for validation or stand-in replay.
+  See the [M4 input record](docs/provenance/sessions.md#2026-12-07--m4-implementation).
+- **Baseline checks (sandboxed pure tier, Rust 1.99.1):**
+  `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`
+  and `cargo test --locked --workspace` passed (28 tests) with neither
+  `resut` nor `resutd` on PATH. `cargo tree --locked --workspace` showed no
+  Engine crate. M4 has no implementation candidate or acceptance results.
 - **Outcome:** the Engine runs as an optional resident provider through its
   public CLI only. One suite can measure two or more Engine builds in the same
   counterbalanced run. This produces the first Engine Klein baseline.
@@ -686,9 +703,9 @@ the decision.
 
 ### Next action
 
-M4 is in progress in a fresh sandboxed Codex implementation session on
-`m/M4-engine-provider`, using stand-in executables for the pure tier and
-carrying M1 follow-up 2 and M2 N1 (escaped or orphaned providers, including
-`resutd`). The real two-build Klein run on the reference Mac (unsandboxed, GPU,
-reading `resut-engine/build/g6a-model-store` only) runs only after the user
-confirms it directly in the reviewer session.
+M4 can resume when the Engine publishes its revision 1 conformance JSON
+fixtures at a recorded commit, or the decision owner supplies an authorized
+published handoff for that revision. The pure tier still carries M1 follow-up
+2 and M2 N1 (escaped or orphaned providers, including `resutd`). The real
+two-build Klein run remains pending in the reviewer session and requires
+direct user confirmation.
