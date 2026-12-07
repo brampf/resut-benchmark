@@ -570,7 +570,7 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M5 — Reports and comparisons, including Engine build verdicts
 
-- **Status:** review (go-ahead from the user on 2026-12-07)
+- **Status:** done (approved by Claude on 2026-12-07 after the reference tier; merged to `main`)
 - **Role:** Codex implementation session (sandboxed; read-only replay of
   M4 evidence) · **Branch:** `m/M5-reports-compare`
 - **Candidate:** `f76a8869d18f7eb07cef469ff7c8d4781733851f`
@@ -599,10 +599,36 @@ infeasible records the evidence and stops instead of substituting another.
   as independent and the interval reflects that assumption. Offline HTML
   verification used a network-disabled parser and byte checks of embedded
   assets. Graphical browser verification remains pending.
-- **Pending reference tier:** After the user confirms directly in the Claude
-  reviewer session, run a fresh Klein A/A with a pre-run threshold commitment
-  and review the resulting phase verdicts. The
-  [README gives the command sequence](README.md#pending-real-aa-verdict-check).
+- **Review:** round 1 requested changes on `dbe2026`: B1, compare rejected
+  an identical, precommitted thresholds file whenever its own timestamps were
+  newer (fresh clone, CI checkout or copy). Round 2 approved `f76a886`
+  (status commit `ce06357`): the stored commitment and a digest match are the
+  authority. Claude reran fmt, locked Clippy and two runs of 50 tests, and
+  rendered the M4 run to HTML from a copy of its store: 20 MB, 28 embedded
+  PNGs, no external references. Graphical browser verification was not done
+  (the browser pane would not open a 20 MB file); the structure was checked as
+  text. Optional follow-up: show readable units (ms, GiB) next to the raw
+  nanoseconds and bytes in the HTML summaries.
+- **Reference tier (Claude, unsandboxed after direct user confirmation,
+  2026-12-07):** a fresh A/A run with the example thresholds copied first:
+  `run --thresholds` recorded the commitment 39 s before the candidate's first
+  measured trial. Run `c854565acb68fc3d569760ee294f4384` completed (ABBA,
+  4 blocks, no host violations). Reports rendered in JSON and HTML.
+  `compare --run … --baseline-instance baseline --candidate-instance candidate`
+  exited 10 (`inconclusive`): 13 metric cases `within_budget`, and two
+  `inconclusive` (warm wall time +4.6%, interval 0.999–1.109; model-cold CLI
+  footprint +4.8%, n = 2). Warm times were 3.7–4.5 s and drifted upward within
+  blocks (M4: 3.3 s). During the run an animated aerial wallpaper
+  (`WallpaperAerialsExtension`, `VTDecoderXPCService`) was decoding video at a
+  load average of about 4, and the IOKit thermal level was unavailable. So the
+  verdict correctly refused to call a difference on an identical build under
+  host noise. No `resutd` remained; binary digests and the model store were
+  unchanged. Evidence in `build/m5-aa/`.
+- **Follow-ups (not blocking):** add GPU-using background processes such as
+  `WallpaperAerialsExtension` to the Klein suite's `competing_process_names`
+  (or tell the operator to pause them) before real build comparisons. With two
+  samples per side, process-cold and model-cold verdicts will often be
+  inconclusive; more rounds are needed when those phases matter.
 - **Outcome:** offline JSON and self-contained HTML reports, and a CI-usable
   `compare` that gives speed and memory verdicts between Engine builds, within
   one paired run or across separate runs.
@@ -812,6 +838,5 @@ the decision.
 
 ### Next action
 
-Claude re-reviews M5 on `m/M5-reports-compare`. The user must
-confirm the pending fresh reference-Mac A/A run in that session. Use the
-thresholds commitment sequence in the README and retain the phase verdicts.
+M5 is done. M6 (MFLUX and Diffusers adapters and the cross-provider Klein
+baseline) waits for the decision owner's go-ahead.
