@@ -367,14 +367,21 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M3 — External measurement and host controls
 
-- **Status:** review (user go-ahead for M3 on 2026-12-07)
+- **Status:** review (B1 fix pending Claude re-review)
 - **Role:** Codex implementation session (sandboxed, no GPU) · **Branch:**
   `m/M3-measurement-host`
-- **Candidate:** `17bdd42bd19c2299bb5ce52f9e8d74b6c66eb0f2`
+- **Candidate:** `4786ca5c9cf8a5a35f0f7ce75aa3cc7201c7417f`
+- **Round 1 review:** Claude requested changes on `17bdd42` after passing
+  fmt, locked Clippy and two pure-tier workspace test runs. B1 required a
+  failed teardown check under `refuse` to stop the next block while preserving
+  the completed block, its trials and the teardown evidence. The revised
+  candidate stops before writing an attempt for the next block. The run
+  completes if the check follows its final block. The two refuse regressions
+  reproduced B1 before the fix, and all three teardown-policy tests now pass.
 - **Checks (pure tier, sandboxed arm64 macOS 27.2.1, Rust 1.99.1):**
   `cargo fmt --check`,
   `cargo clippy --locked --workspace --all-targets -- -D warnings`, and
-  `cargo test --locked --workspace` passed. The full suite passed 26 tests,
+  `cargo test --locked --workspace` passed. The full suite passed 28 tests on the revised candidate,
   with the two subprocess fixtures exercised by their parent tests.
   M3 coverage includes distinct RSS and footprint on the real mock process,
   stored resident peaks and lifetime counters, unavailability with reasons,
@@ -387,7 +394,9 @@ infeasible records the evidence and stops instead of substituting another.
   direct user confirmation. The command and tolerance are in
   [README](README.md#collector-calibration-and-independent-counter-check).
 - **Known limits:** Mock and macOS only. Resident sampled peaks can miss short
-  transients. Sandbox restrictions limit pressure, swap, thermal and
+  transients. IOKit thermal levels outside the normal, warning and critical
+  mappings, including Danger (5) and Trap (110), are unavailable. Sandbox
+  restrictions limit pressure, swap, thermal and
   process-name coverage. Unavailable inputs leave gaps in screening, and a
   partial name scan can still enforce visible matches. Existing process-tree
   observation limits apply. Run format 2 and store revision 3 preserve older
@@ -670,7 +679,7 @@ the decision.
 
 ### Next action
 
-Claude reviews the M3 candidate `17bdd42` on `m/M3-measurement-host`.
+Claude re-reviews the M3 B1 candidate `4786ca5` on `m/M3-measurement-host`.
 The unsandboxed counter check on the reference Mac runs only after direct
 user confirmation in the reviewer session. M1 follow-up 2 and M2 N1
 (escaped or orphaned providers) stay with M4.
