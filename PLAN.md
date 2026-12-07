@@ -28,8 +28,7 @@ Planned 2026-12-07 by Claude from the requirements, the G2 report and review, an
 the Resut Engine's public interface at `c5b8643`. Revised the same day for the
 user's priority: the Benchmark should measure the effect of Engine speed and
 memory optimizations between builds and compare progress with other providers.
-Nothing below is implemented yet. The decision owner decided U1–U6 as recommended
-on 2026-12-07 and approved M1.
+The decision owner decided U1–U6 as recommended on 2026-12-07 and approved M1.
 
 **Primary goal: Engine build-versus-build comparison.** One run can measure
 several Engine builds side by side. Separate runs can be compared across builds.
@@ -235,9 +234,23 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M1 — Workspace, provider lifecycle and mock provider
 
-- **Status:** in-progress (approved 2026-12-07, U1)
+- **Status:** review (approved 2026-12-07, U1)
 - **Role:** Codex implementation session (sandboxed; no GPU) · **Branch:**
   `m/M1-workspace-mock`
+- **Candidate:** `868fa582dc548016296a5d6544306b31c0e949a0`
+- **Checks (pure tier, sandboxed arm64 macOS 27.2.1, Rust 1.99.1):**
+  `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
+  and `cargo test --locked --workspace` passed with no `resut` or `resutd` on
+  `PATH`. Five integration tests passed, including 19 applicable phase
+  deadlines. The subprocess fixture runs under the interruption test.
+  `cargo tree --locked --workspace --edges normal,build,dev` showed no Engine
+  crate. The built CLI passed discovery and probes in both modes. Actual CLI
+  SIGINT and SIGTERM during generate returned 130 and 143 with the three owned
+  PIDs gone in each case.
+- **Known limits:** macOS process backend and external mock only. Verification
+  covers the observed owned tree and process group. A process that detaches and
+  reparents between observations can escape a snapshot. Real providers, GPU,
+  and other platforms were not tested.
 - **Outcome:** a building Cargo workspace whose `resut-bench` binary drives the
   mock provider through every lifecycle phase as a real external process, with
   owned-process cleanup proven by tests.
@@ -583,5 +596,5 @@ the decision.
 
 ### Next action
 
-A fresh Codex implementation session runs M1 on `m/M1-workspace-mock`. Claude then
-reviews the candidate. M2 starts only after the decision owner's go-ahead.
+Claude reviews the M1 candidate on `m/M1-workspace-mock`. M2 starts only after
+the decision owner's go-ahead.
