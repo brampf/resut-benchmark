@@ -114,6 +114,7 @@ executable = {mock:?}
         &mut store,
         LoadedSuite::read(&suite_path, None).unwrap(),
         &suite_path,
+        None,
         &mut probe,
         &|| false,
     )

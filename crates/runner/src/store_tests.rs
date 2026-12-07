@@ -27,7 +27,7 @@ fn crash_after_object_rename_and_before_sqlite_commit_can_retry() {
     let (mut run, mut first) = fixture();
     let mut block = run.block_results.pop().unwrap();
     let mut writer = Store::writer(root.path()).unwrap();
-    writer.create(&run, SUITE).unwrap();
+    writer.create(&run, SUITE, None).unwrap();
     writer.begin_block(&run, &block, None).unwrap();
     writer
         .commit_trial(&run, &block, &mut first, Some(FIRST), &[])

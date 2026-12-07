@@ -23,7 +23,7 @@ impl Case {
     fn new(baseline: &str, candidate: &str, aa: bool) -> Self {
         let temp = tempfile::Builder::new()
             .prefix("rbm4-")
-            .tempdir_in("/private/tmp")
+            .tempdir_in(Path::new(BENCH).parent().unwrap())
             .unwrap();
         let suite = temp.path().join("suite.toml");
         let text = SUITE
@@ -251,10 +251,77 @@ fn run_id(summary: &Value) -> &str {
     summary["run_id"].as_str().unwrap()
 }
 
+fn fixture_thresholds(case: &Case) -> PathBuf {
+    let path = case.temp.path().join("thresholds.toml");
+    fs::write(
+        &path,
+        "thresholds_revision = 1\n[budgets.warm]\nmlx_peak_bytes = 0.05\n",
+    )
+    .unwrap();
+    path
+}
+
+fn run_with_thresholds(case: &Case, thresholds: &Path) -> (Output, Value) {
+    json_output(
+        case.cli()
+            .args(["run", "--suite"])
+            .arg(&case.suite)
+            .arg("--thresholds")
+            .arg(thresholds),
+    )
+}
+
+fn compare_with_thresholds(case: &Case, id: &str, thresholds: &Path) -> (Output, Value) {
+    json_output(
+        case.cli()
+            .args([
+                "compare",
+                "--run",
+                id,
+                "--baseline-instance",
+                "baseline",
+                "--candidate-instance",
+                "candidate",
+                "--thresholds",
+            ])
+            .arg(thresholds),
+    )
+}
+
+#[test]
+fn same_commit_instrumentation_pair_keeps_variant_and_features() {
+    let case = Case::new("ok", "instrumentation", false);
+    let suite = fs::read_to_string(&case.suite).unwrap();
+    fs::write(
+        &case.suite,
+        suite.replace("practical_performance", "instrumentation_overhead"),
+    )
+    .unwrap();
+    let thresholds = fixture_thresholds(&case);
+    let (output, summary) = run_with_thresholds(&case, &thresholds);
+    assert!(output.status.success(), "{summary}");
+    let (output, comparison) = compare_with_thresholds(&case, run_id(&summary), &thresholds);
+    assert!(output.status.success(), "{comparison}");
+    assert_eq!(comparison["same_commit_instrumentation_pair"], true);
+    assert_eq!(
+        comparison["baseline"]["identity"]["recorded"]["engine_build"]["variant"],
+        "minimal"
+    );
+    assert_eq!(
+        comparison["candidate"]["identity"]["recorded"]["engine_build"]["variant"],
+        "observable"
+    );
+    assert_eq!(
+        comparison["candidate"]["identity"]["recorded"]["engine_build"]["features"],
+        serde_json::json!(["telemetry"])
+    );
+}
+
 #[test]
 fn two_builds_finish_abba_with_cold_and_warm_metrics() {
     let case = Case::new("ok", "ok", false);
-    let (output, summary) = case.run();
+    let thresholds = fixture_thresholds(&case);
+    let (output, summary) = run_with_thresholds(&case, &thresholds);
     assert!(output.status.success(), "{summary}, {}", case.log(0));
     assert_eq!(summary["status"], "complete");
     let run = case.show(run_id(&summary));
@@ -339,6 +406,58 @@ fn two_builds_finish_abba_with_cold_and_warm_metrics() {
             );
         }
     }
+    let id = run_id(&summary);
+    let (output, comparison) = compare_with_thresholds(&case, id, &thresholds);
+    assert!(output.status.success(), "{comparison}");
+    assert_eq!(
+        comparison["candidate"]["identity"]["labels"],
+        serde_json::json!(["dirty · build not reproducible"])
+    );
+    assert_eq!(comparison["same_commit_instrumentation_pair"], false);
+    assert_eq!(comparison["metrics"][0]["baseline_median"], 1234.0);
+    assert_eq!(
+        comparison["metrics"][0]["ratio_interval"],
+        serde_json::json!([1.0, 1.0])
+    );
+
+    let output = case
+        .cli()
+        .args(["report", id, "--format", "html"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let original = case.temp.path().join("report.html");
+    fs::write(&original, output.stdout).unwrap();
+    let isolated = case.temp.path().join("offline");
+    fs::create_dir(&isolated).unwrap();
+    let copied = isolated.join("copy.html");
+    fs::copy(&original, &copied).unwrap();
+    fs::remove_file(original).unwrap();
+    let html = fs::read_to_string(copied).unwrap();
+    assert!(html.contains("dirty · build not reproducible"));
+    assert!(html.contains("default-src 'none'; img-src data:"));
+    for label in [
+        " href=", " srcset=", " url(", "<script", "<iframe", "<link", " @import", "http://",
+        "https://",
+    ] {
+        assert!(
+            !html.contains(label),
+            "unexpected external reference {label}"
+        );
+    }
+    let pngs: Vec<_> = html
+        .split(" src=\"")
+        .skip(1)
+        .map(|attribute| {
+            let uri = attribute.split('"').next().unwrap();
+            let data = uri.strip_prefix("data:image/png;base64,").unwrap();
+            base64::decode(data).unwrap()
+        })
+        .collect();
+    let expected = include_bytes!("../../../tests/fixtures/engine/solid-512.png");
+    assert_eq!(pngs.len(), 8);
+    assert!(pngs.iter().all(|png| png == expected));
+
     assert!(case.runtime().is_none());
     assert_eq!(
         fs::read_to_string(case.temp.path().join("starts")).unwrap(),

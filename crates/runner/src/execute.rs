@@ -13,6 +13,7 @@ use crate::{
     suite::{
         AdapterKind, Block, Instance, LoadedSuite, RecoveryFailure, Suite, TrialKind, hash_file,
     },
+    thresholds::{ThresholdCommitment, ThresholdFile},
 };
 use resut_bench_adapters::{
     Fault, MemoryCounters, Mode, Outcome, Phase, PhaseData, Provider, Status,
@@ -28,18 +29,30 @@ use std::{
 pub(crate) fn new_run(
     path: &Path,
     digest: Option<&str>,
+    thresholds: Option<&Path>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<RunSummary> {
     let loaded = LoadedSuite::read(path, digest)?;
+    let thresholds = thresholds
+        .map(|path| ThresholdFile::read(path).and_then(|(file, _)| file.commit()))
+        .transpose()?;
     let mut store = Store::writer(&data_root()?)?;
     check_pending(&mut store)?;
-    start_run(&mut store, loaded, path, &mut MacHost, cancelled)
+    start_run(
+        &mut store,
+        loaded,
+        path,
+        thresholds.as_ref(),
+        &mut MacHost,
+        cancelled,
+    )
 }
 
 fn start_run(
     store: &mut Store,
     loaded: LoadedSuite,
     path: &Path,
+    thresholds: Option<&ThresholdCommitment>,
     probe: &mut dyn HostProbe,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<RunSummary> {
@@ -81,7 +94,7 @@ fn start_run(
         block_results: Vec::new(),
         trials: Vec::new(),
     };
-    store.create(&run, &loaded.bytes)?;
+    store.create(&run, &loaded.bytes, thresholds)?;
     if run.status == RunStatus::Failed {
         return Ok(summary(&run.run_id, run.status, run.failure.as_ref()));
     }

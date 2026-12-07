@@ -1,0 +1,447 @@
+use super::{
+    Run, identity, same,
+    samples::{Evidence, Key, Samples},
+};
+use crate::{
+    bench_error::{Error, Result},
+    record::{ProviderIdentity, RunRecord},
+    store::Store,
+    suite::Category,
+    thresholds::{ThresholdCommitment, ThresholdFile},
+};
+use resut_bench_reporting::{Bootstrap, Case, Estimate, Identity, Verdict};
+use serde::Serialize;
+use serde_json::Value;
+use std::{collections::BTreeSet, path::Path};
+
+pub(crate) enum Selection {
+    Within {
+        run: String,
+        baseline: String,
+        candidate: String,
+    },
+    Cross {
+        baseline_run: String,
+        candidate_run: String,
+        baseline: Option<String>,
+        candidate: Option<String>,
+        allow_incompatible: bool,
+    },
+}
+
+#[derive(Serialize)]
+pub(crate) struct Comparison {
+    comparison_revision: u8,
+    kind: &'static str,
+    baseline: Side,
+    candidate: Side,
+    comparability_override: bool,
+    compatibility_issues: Vec<&'static str>,
+    same_commit_instrumentation_pair: bool,
+    thresholds: ThresholdFile,
+    commitment: ThresholdCommitment,
+    candidate_first_measured_at_unix_ms: u64,
+    bootstrap: Bootstrap,
+    pub verdict: Verdict,
+    metrics: Vec<MetricVerdict>,
+}
+
+#[derive(Serialize)]
+struct Side {
+    run_id: String,
+    identity: Identity,
+    suite_sha256: String,
+    category: Category,
+    comparability: Vec<String>,
+    environment: Value,
+    workload: Value,
+    host_policy: Value,
+}
+
+impl Side {
+    fn new(run: &Run, provider: &ProviderIdentity) -> Self {
+        Self {
+            run_id: run.record.run_id.clone(),
+            identity: identity(provider),
+            suite_sha256: run.record.suite.sha256.clone(),
+            category: run.record.comparison_category,
+            environment: serde_json::json!(run.record.environment),
+            workload: serde_json::json!(run.suite.suite.workload),
+            host_policy: serde_json::json!(run.record.host_policy),
+            comparability: run.labels(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct MetricVerdict {
+    case: Case,
+    phase: resut_bench_reporting::Phase,
+    metric: resut_bench_reporting::Metric,
+    relative_budget: f64,
+    baseline_measurement: Option<Value>,
+    candidate_measurement: Option<Value>,
+    #[serde(flatten)]
+    estimate: Estimate,
+}
+
+pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Result<Comparison> {
+    let (baseline_id, candidate_id, baseline, candidate, allow_incompatible) = match &selection {
+        Selection::Within {
+            run,
+            baseline,
+            candidate,
+        } => (
+            run,
+            run,
+            Some(baseline.as_str()),
+            Some(candidate.as_str()),
+            false,
+        ),
+        Selection::Cross {
+            baseline_run,
+            candidate_run,
+            baseline,
+            candidate,
+            allow_incompatible,
+        } => {
+            if baseline_run == candidate_run {
+                return Err(Error::new(
+                    "invalid_comparison",
+                    "use --run for two instances of one run",
+                ));
+            }
+            (
+                baseline_run,
+                candidate_run,
+                baseline.as_deref(),
+                candidate.as_deref(),
+                *allow_incompatible,
+            )
+        }
+    };
+    let baseline_run = Run::load(store, baseline_id)?;
+    let other_run = (baseline_id != candidate_id)
+        .then(|| Run::load(store, candidate_id))
+        .transpose()?;
+    let candidate_run = other_run.as_ref().unwrap_or(&baseline_run);
+    let baseline = select(&baseline_run.record, baseline, "baseline")?;
+    let candidate = select(&candidate_run.record, candidate, "candidate")?;
+    if other_run.is_none() && baseline.instance_id == candidate.instance_id {
+        return Err(Error::new(
+            "invalid_comparison",
+            "comparison requires two different instances",
+        ));
+    }
+
+    let (file, thresholds) = ThresholdFile::read(path)?;
+    let first = first_measurement(&candidate_run.record, candidate)?;
+    let commitment = verify_commitment(store, candidate_run, &file, first)?;
+    check_eligibility(&baseline_run, candidate_run)?;
+    let mut compatibility_issues = other_run.as_ref().map_or_else(Vec::new, |other| {
+        compatibility(&baseline_run, other, baseline, candidate)
+    });
+    let instrumentation = instrumentation_pair(baseline, candidate);
+    if (matches!(
+        baseline_run.record.comparison_category,
+        Category::InstrumentationOverhead
+    ) || matches!(
+        candidate_run.record.comparison_category,
+        Category::InstrumentationOverhead
+    )) && !instrumentation
+    {
+        compatibility_issues.push("instrumentation requires the same Engine commit, lock, toolchain, build settings and an instrumentation variant or feature change");
+    }
+    if !compatibility_issues.is_empty() && !allow_incompatible {
+        return Err(Error::new(
+            "incompatible_comparison",
+            compatibility_issues.join(", "),
+        ));
+    }
+
+    let baseline_evidence = Evidence::collect(&baseline_run, false)?;
+    let other_evidence = other_run
+        .as_ref()
+        .map(|run| Evidence::collect(run, false))
+        .transpose()?;
+    let candidate_evidence = other_evidence.as_ref().unwrap_or(&baseline_evidence);
+    let bootstrap = Bootstrap::default();
+    let mut metrics = Vec::new();
+    let missing = Samples::default();
+    for (phase, budgets) in thresholds.budgets {
+        let baseline_cases = baseline_evidence
+            .planned_cases
+            .get(&(baseline.instance_id.clone(), phase));
+        let candidate_cases = candidate_evidence
+            .planned_cases
+            .get(&(candidate.instance_id.clone(), phase));
+        let mut cases: BTreeSet<_> = baseline_cases
+            .into_iter()
+            .chain(candidate_cases)
+            .flatten()
+            .cloned()
+            .collect();
+        if cases.is_empty() {
+            cases.insert(Case {
+                prompt: None,
+                seed: None,
+            });
+        }
+        for case in cases {
+            for (&metric, &budget) in &budgets {
+                let key = Key {
+                    case: case.clone(),
+                    phase,
+                    metric,
+                };
+                let a = baseline_evidence
+                    .groups
+                    .get(&(baseline.instance_id.clone(), key.clone()))
+                    .unwrap_or(&missing);
+                let b = candidate_evidence
+                    .groups
+                    .get(&(candidate.instance_id.clone(), key))
+                    .unwrap_or(&missing);
+                let incompatible = if a.mixed_definitions
+                    || b.mixed_definitions
+                    || matches!((&a.measurement, &b.measurement), (Some(a), Some(b)) if a != b)
+                {
+                    Some("measurement definitions differ")
+                } else {
+                    None
+                };
+                let estimate = bootstrap.estimate(
+                    comparable_values(a),
+                    comparable_values(b),
+                    budget,
+                    incompatible,
+                );
+                metrics.push(MetricVerdict {
+                    case: case.clone(),
+                    phase,
+                    metric,
+                    relative_budget: budget,
+                    baseline_measurement: a.measurement.clone(),
+                    candidate_measurement: b.measurement.clone(),
+                    estimate,
+                });
+            }
+        }
+    }
+    let verdict = metrics.iter().fold(Verdict::WithinBudget, |verdict, row| {
+        verdict.combine(row.estimate.verdict)
+    });
+    Ok(Comparison {
+        comparison_revision: 1,
+        kind: if other_run.is_some() {
+            "cross_run"
+        } else {
+            "within_run"
+        },
+        baseline: Side::new(&baseline_run, baseline),
+        candidate: Side::new(candidate_run, candidate),
+        comparability_override: !compatibility_issues.is_empty(),
+        compatibility_issues,
+        same_commit_instrumentation_pair: instrumentation,
+        thresholds: file,
+        commitment,
+        candidate_first_measured_at_unix_ms: first,
+        bootstrap,
+        verdict,
+        metrics,
+    })
+}
+
+fn comparable_values(samples: &Samples) -> &[u64] {
+    if samples.mixed_definitions {
+        &[]
+    } else {
+        &samples.values
+    }
+}
+
+fn select<'a>(run: &'a RunRecord, id: Option<&str>, side: &str) -> Result<&'a ProviderIdentity> {
+    if id.is_none()
+        && let [provider] = run.providers.as_slice()
+    {
+        return Ok(provider);
+    }
+    let name = id.unwrap_or(side);
+    run.providers
+        .iter()
+        .find(|provider| provider.instance_id == name)
+        .ok_or_else(|| {
+            Error::new(
+                "instance_not_found",
+                format!(
+                    "{side} instance {name} was not found in run {}. Supply --{side}-instance.",
+                    run.run_id
+                ),
+            )
+        })
+}
+
+fn first_measurement(run: &RunRecord, candidate: &ProviderIdentity) -> Result<u64> {
+    run.trials
+        .iter()
+        .filter(|trial| {
+            trial.instance_id == candidate.instance_id
+                && !trial.warmup_excluded
+                && trial.kind != crate::suite::TrialKind::Warmup
+        })
+        .map(|trial| trial.started_at_unix_ms)
+        .min()
+        .ok_or_else(|| {
+            Error::new(
+                "candidate_not_measured",
+                "candidate has no recorded measured trials",
+            )
+        })
+}
+
+fn verify_commitment(
+    store: &Store,
+    candidate: &Run,
+    file: &ThresholdFile,
+    first: u64,
+) -> Result<ThresholdCommitment> {
+    if file.is_late(first) {
+        return Err(Error::new(
+            "late_thresholds",
+            format!(
+                "thresholds SHA-256 {} has creation {}, modification {}, and metadata change {} (Unix ms). Candidate first measured trial started at {}",
+                file.sha256,
+                file.created_at_unix_ms,
+                file.modified_at_unix_ms,
+                file.metadata_changed_at_unix_ms,
+                first
+            ),
+        ));
+    }
+    let commitment = store
+        .threshold_commitment(&candidate.record.run_id)?
+        .ok_or_else(|| {
+            Error::new(
+                "thresholds_not_recorded",
+                "candidate run has no pre-measurement threshold commitment",
+            )
+        })?;
+    if commitment.recorded_at_unix_ms > candidate.record.created_at_unix_ms
+        || commitment.recorded_at_unix_ms > first
+        || commitment.file.is_late(commitment.recorded_at_unix_ms)
+    {
+        return Err(Error::new(
+            "late_thresholds",
+            "recorded threshold commitment does not predate candidate measurement",
+        ));
+    }
+    if file.sha256 != commitment.file.sha256 {
+        return Err(Error::new(
+            "thresholds_digest_mismatch",
+            "supplied thresholds SHA-256 differs from the pre-run commitment",
+        ));
+    }
+    Ok(commitment)
+}
+
+fn check_eligibility(baseline: &Run, candidate: &Run) -> Result<()> {
+    for run in [baseline, candidate] {
+        let model: String = run
+            .suite
+            .suite
+            .workload
+            .model
+            .to_ascii_lowercase()
+            .chars()
+            .filter(|ch| ch.is_ascii_alphanumeric())
+            .collect();
+        if model.contains("zimage") {
+            return Err(Error::new(
+                "incompatible_comparison",
+                "Z-Image baseline verdicts are gated on M7",
+            ));
+        }
+    }
+    if baseline.record.providers.len() > 1 && !baseline.balanced() {
+        return Err(Error::new(
+            "incompatible_comparison",
+            "a single-order or unbalanced multi-instance run is ineligible as a baseline",
+        ));
+    }
+    Ok(())
+}
+
+fn compatibility(
+    a: &Run,
+    b: &Run,
+    baseline: &ProviderIdentity,
+    candidate: &ProviderIdentity,
+) -> Vec<&'static str> {
+    let a_env = &a.record.environment;
+    let b_env = &b.record.environment;
+    [
+        (a.record.suite != b.record.suite, "suite digest differs"),
+        (
+            !same(&a.suite.suite.workload, &b.suite.suite.workload),
+            "workload differs",
+        ),
+        (
+            !same(&a.record.comparison_category, &b.record.comparison_category),
+            "comparison category differs",
+        ),
+        (
+            !same(&a.record.host_policy, &b.record.host_policy),
+            "host policy differs",
+        ),
+        (
+            a_env.os != b_env.os || a_env.os_build != b_env.os_build,
+            "OS version differs",
+        ),
+        (
+            a_env.architecture != b_env.architecture
+                || a_env.hardware_model != b_env.hardware_model
+                || a_env.cpu != b_env.cpu
+                || a_env.memory_bytes != b_env.memory_bytes
+                || a_env.machine_sha256 != b_env.machine_sha256,
+            "hardware identity differs",
+        ),
+        (
+            baseline.adapter != candidate.adapter || baseline.mode != candidate.mode,
+            "provider adapter or lifecycle differs",
+        ),
+        (
+            b.record.providers.len() > 1 && !b.balanced(),
+            "candidate multi-instance schedule is unbalanced",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(differs, reason)| differs.then_some(reason))
+    .collect()
+}
+
+fn instrumentation_pair(baseline: &ProviderIdentity, candidate: &ProviderIdentity) -> bool {
+    let (Some(a), Some(b)) = (&baseline.engine_build, &candidate.engine_build) else {
+        return false;
+    };
+    [
+        "git_commit",
+        "cargo_lock_sha256",
+        "toolchain",
+        "target",
+        "profile",
+        "engine_version",
+        "compiler_flags",
+    ]
+    .iter()
+    .all(|key| !a[key].is_null() && a[key] == b[key])
+        && (a["variant"] != b["variant"] || build_features(a) != build_features(b))
+}
+
+fn build_features(build: &Value) -> BTreeSet<&str> {
+    build["features"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
+}

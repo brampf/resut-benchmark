@@ -32,3 +32,8 @@
 - Publish run record revision 3 and preserve reads of revision 2 records.
   Report an unfinished provider teardown after a worker crash before
   starting another block in that data root.
+- Render read-only JSON and self-contained HTML reports with aligned cases,
+  recorded build identities, and phase-specific performance summaries.
+- Add within-run and cross-run comparison verdicts, including dirty labels
+  and same-commit instrumentation pairs. Commit threshold hashes and file
+  timestamps at run creation and report deterministic bootstrap intervals.

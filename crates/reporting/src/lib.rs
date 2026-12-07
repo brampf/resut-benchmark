@@ -1,0 +1,104 @@
+//! Static reports and deterministic comparison statistics for recorded runs.
+mod html;
+mod statistics;
+
+pub use html::write_html;
+pub use statistics::{Bootstrap, Distribution, Estimate, Verdict};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    ProcessCold,
+    ModelCold,
+    Warm,
+    Cold,
+    PerInvocation,
+    UnverifiedWarm,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Metric {
+    WallTime,
+    CliRss,
+    CliPhysicalFootprint,
+    DaemonRss,
+    DaemonPhysicalFootprint,
+    ProcessRss,
+    ProcessPhysicalFootprint,
+    MlxPeakBytes,
+    MlxModelLoadPeakBytes,
+    MlxActiveBytes,
+    MlxCachedBytes,
+    EstimatedPeakBytes,
+}
+
+pub type Budgets = BTreeMap<Phase, BTreeMap<Metric, f64>>;
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct Case {
+    pub prompt: Option<String>,
+    pub seed: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Report {
+    pub report_revision: u8,
+    pub p95_min_samples: usize,
+    pub threshold_commitment: Value,
+    pub comparability: Vec<String>,
+    pub workload: Value,
+    pub identities: Vec<Identity>,
+    pub counts: BTreeMap<&'static str, usize>,
+    pub summaries: Vec<Summary>,
+    pub cases: Vec<CaseReport>,
+    pub run: Value,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Identity {
+    pub instance_id: String,
+    pub labels: Vec<&'static str>,
+    pub recorded: Value,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Summary {
+    pub case: Case,
+    pub instance_id: String,
+    pub phase: Phase,
+    pub metric: Metric,
+    pub measurement: Option<Value>,
+    pub eligible: usize,
+    pub excluded: usize,
+    pub missing: BTreeMap<String, usize>,
+    pub distribution: Distribution,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CaseReport {
+    pub case: Case,
+    pub instances: BTreeMap<String, Vec<Trial>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Trial {
+    pub trial_id: u32,
+    pub phase: Phase,
+    pub status: Value,
+    pub exclusions: Vec<&'static str>,
+    pub settings_missing_reason: Option<&'static str>,
+    pub effective_settings: Value,
+    pub image: Option<Image>,
+    pub image_missing_reason: Option<&'static str>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Image {
+    pub sha256: String,
+    pub bytes: u64,
+}

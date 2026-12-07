@@ -1,5 +1,24 @@
 # Session provenance
 
+## 2026-12-07 — M5 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed and CPU-only on
+  `m/M5-reports-compare` from `589c557`. The user authorized M5 on 2026-12-07.
+- Inputs read: this repository's instructions, full plan, requirements
+  sections and IDs for M5, README, change log, provenance ledger, run store,
+  CLI, measurement and record types, mock and Engine interface and fixture
+  code, published build identity and generation-result schema copies under
+  `schemas/engine/v1/`, benchmark suite and run fixtures and schemas, and the
+  brampf development, Rust and Cargo skills.
+- Read-only evidence input: M4 run `2cb3022b1d7679ff69d50650ab2b6bc1`
+  and its referenced objects in `build/engine-klein-data`. Its stored images
+  were assembled into a local HTML report. See the [M4 replay](../reports.md#m4-read-only-replay)
+  for checks and local output paths.
+- No separate research handoff or handoff hashes. No research workspace,
+  Engine checkout, provider source, or real model store was opened. Only
+  the external mock and Benchmark-owned stand-ins executed in tests.
+  No accidental exposure observed.
+
 ## 2026-12-07 — M4 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed, CPU-only, on

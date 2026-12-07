@@ -5,7 +5,9 @@ mod measurement;
 mod run_provider;
 
 pub mod record;
+mod reporting;
 mod store;
+mod thresholds;
 
 mod bench_error;
 pub mod suite;

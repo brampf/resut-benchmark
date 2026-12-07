@@ -4,6 +4,7 @@ use crate::{
     execute::{self, RunSummary},
     probe,
     record::RunStatus,
+    reporting::{self, Selection},
     run,
     store::{Store, data_override, data_root},
     suite::LoadedSuite,
@@ -26,10 +27,14 @@ const USAGE: &str = "Usage:
   resut-bench engines discover --json
   resut-bench probe --provider mock [--mode per-invocation|resident] [--scenario FILE]
   resut-bench validate --suite FILE [--sha256 DIGEST]
-  resut-bench run --suite FILE [--sha256 DIGEST]
+  resut-bench run --suite FILE [--sha256 DIGEST] [--thresholds FILE]
   resut-bench resume RUN_ID [--suite FILE]
   resut-bench runs list
-  resut-bench runs show RUN_ID";
+  resut-bench runs show RUN_ID
+  resut-bench report RUN_ID --format json|html
+  resut-bench compare --run RUN_ID --baseline-instance A --candidate-instance B --thresholds FILE
+  resut-bench compare --baseline RUN_ID --candidate RUN_ID --thresholds FILE
+      [--baseline-instance A] [--candidate-instance B] [--allow-incompatible]";
 
 static SIGNAL: AtomicI32 = AtomicI32::new(0);
 
@@ -64,6 +69,15 @@ enum Request {
     Run {
         path: PathBuf,
         digest: Option<String>,
+        thresholds: Option<PathBuf>,
+    },
+    Report {
+        id: String,
+        html: bool,
+    },
+    Compare {
+        selection: Selection,
+        thresholds: PathBuf,
     },
     Resume {
         id: String,
@@ -94,19 +108,44 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Request> {
             return None;
         }
         let path = PathBuf::from(args.next()?);
-        let digest = match args.next() {
-            None => None,
-            Some(flag) if flag == "--sha256" => Some(args.next()?.into_string().ok()?),
-            _ => return None,
-        };
-        if args.next().is_some() {
-            return None;
+        let mut digest = None;
+        let mut thresholds = None;
+        while let Some(flag) = args.next() {
+            match flag.to_str()? {
+                "--sha256" if digest.is_none() => digest = Some(args.next()?.into_string().ok()?),
+                "--thresholds" if first == "run" && thresholds.is_none() => {
+                    thresholds = Some(PathBuf::from(args.next()?));
+                }
+                _ => return None,
+            }
         }
         return Some(if first == "validate" {
             Request::Validate { path, digest }
         } else {
-            Request::Run { path, digest }
+            Request::Run {
+                path,
+                digest,
+                thresholds,
+            }
         });
+    }
+    if first == "report" {
+        let id = args.next()?.into_string().ok()?;
+        if args.next()? != "--format" {
+            return None;
+        }
+        let html = match args.next()?.to_str()? {
+            "html" => true,
+            "json" => false,
+            _ => return None,
+        };
+        return args
+            .next()
+            .is_none()
+            .then_some(Request::Report { id, html });
+    }
+    if first == "compare" {
+        return parse_compare(args);
     }
     if first == "resume" {
         let id = args.next()?.into_string().ok()?;
@@ -152,6 +191,57 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Request> {
     Some(Request::Probe {
         mode: mode.unwrap_or(Mode::PerInvocation),
         scenario,
+    })
+}
+
+fn parse_compare(mut args: impl Iterator<Item = OsString>) -> Option<Request> {
+    let mut options = std::collections::BTreeMap::new();
+    let mut allow_incompatible = false;
+    while let Some(flag) = args.next() {
+        match flag.to_str()? {
+            "--allow-incompatible" if !allow_incompatible => allow_incompatible = true,
+            "--run"
+            | "--baseline"
+            | "--candidate"
+            | "--baseline-instance"
+            | "--candidate-instance"
+            | "--thresholds" => {
+                if options.insert(flag, args.next()?).is_some() {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    let thresholds = PathBuf::from(options.remove(std::ffi::OsStr::new("--thresholds"))?);
+    let mut take = |flag| {
+        options
+            .remove(std::ffi::OsStr::new(flag))
+            .and_then(|value| value.into_string().ok())
+    };
+    let baseline = take("--baseline-instance");
+    let candidate = take("--candidate-instance");
+    let selection = if let Some(run) = take("--run") {
+        if allow_incompatible {
+            return None;
+        }
+        Selection::Within {
+            run,
+            baseline: baseline?,
+            candidate: candidate?,
+        }
+    } else {
+        Selection::Cross {
+            baseline_run: take("--baseline")?,
+            candidate_run: take("--candidate")?,
+            baseline,
+            candidate,
+            allow_incompatible,
+        }
+    };
+    options.is_empty().then_some(Request::Compare {
+        selection,
+        thresholds,
     })
 }
 
@@ -252,8 +342,33 @@ fn execute_request(
                 Store::reader(&data_root()?)?.ok_or_else(|| Error::new("run_not_found", &id))?;
             write_json(serde_json::to_value(store.show(&id)?)?)?;
         }
-        Request::Run { path, digest } => {
-            return write_run(execute::new_run(&path, digest.as_deref(), &cancelled)?);
+        Request::Report { id, html } => {
+            let store =
+                Store::reader(&data_root()?)?.ok_or_else(|| Error::new("run_not_found", &id))?;
+            reporting::report(&store, &id, html, io::stdout().lock())?;
+        }
+        Request::Compare {
+            selection,
+            thresholds,
+        } => {
+            let store = Store::reader(&data_root()?)?
+                .ok_or_else(|| Error::new("run_not_found", "run store is empty"))?;
+            let comparison = reporting::compare(&store, selection, &thresholds)?;
+            let code = comparison.verdict.exit_code();
+            write_json(comparison)?;
+            return Ok(code);
+        }
+        Request::Run {
+            path,
+            digest,
+            thresholds,
+        } => {
+            return write_run(execute::new_run(
+                &path,
+                digest.as_deref(),
+                thresholds.as_deref(),
+                &cancelled,
+            )?);
         }
         Request::Resume { id, path } => {
             return write_run(execute::resume(&id, path.as_deref(), &cancelled)?);
