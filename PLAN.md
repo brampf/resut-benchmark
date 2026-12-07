@@ -663,10 +663,35 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M6 — MFLUX and Diffusers adapters and the cross-provider Klein baseline
 
-- **Status:** in progress (go-ahead from the user on 2026-12-07, "Yes, run
-  through M9": M6–M9 in order without a go-ahead between milestones)
-- **Role:** Codex implementation session (unsandboxed on the reference Mac for
-  the real tier) · **Branch:** `m/M6-mflux-diffusers`
+- **Status:** review (user go-ahead 2026-12-07; pure-tier acceptance passed)
+- **Role:** Codex implementation session (sandboxed, pure tier) · **Branch:**
+  `m/M6-mflux-diffusers`
+- **Candidate:** `c4a48dc9e6044b3bb58b6b7511d6780f65a635e2`
+- **Checks (pure tier, sandboxed arm64 macOS 27.2.1, Rust 1.99.1):**
+  `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
+  and `cargo test --locked --workspace` passed (56 tests). The full locked
+  dependency tree has no Engine crate. Neither `resut` nor `resutd` was on
+  PATH. Stand-ins verified stored ABBA and Latin-square schedules, separated
+  memory observations, PNG decoding and SHA-256, preflight pin refusals,
+  freeze changes at teardown, and AT-11. Both checked-in suites validated
+  through the CLI. A CLI run with a temporary missing-venv path refused
+  with `incompatible_version`, pointed to setup and created no run.
+  System Python 3.9.6 passed `py_compile` on the entry point.
+- **Pending reference tier:** The reviewer must obtain the user's direct
+  confirmation before recreating the G2 environments, reading the Hub
+  snapshot or running either Klein suite on the reference Mac. The two
+  real schedules, real-provider behavior and timings, host recovery and
+  observed deltas from G2 remain pending.
+  [Reviewer command sequence](README.md#run-the-real-klein-tier)
+- **Known limits:** MFLUX's qualified CLI exports neither resolved timesteps
+  nor RNG identity. Diffusers reports timesteps and uses a CPU Torch generator
+  for initial sampling. The comparison establishes practical performance
+  only. Snapshot preflight reads the 18 pinned files before timing and can
+  affect filesystem-cache state. Live venv metadata verifies the G2 freeze;
+  installed module contents are outside that digest. The MFLUX launcher
+  pin assumes the G2-generated launcher at its original checkout path.
+  [Adapter contracts](docs/adapters/klein.md) ·
+  [Fixture provenance](docs/provenance/m6-g2-inputs.md)
 - **Outcome:** `resut-bench` runs the pinned Klein 4B workload on MFLUX and
   Diffusers. One counterbalanced run compares them with the Engine in the
   practical-performance category, replacing the G2 single-order figures.
@@ -839,10 +864,8 @@ the decision.
 
 ### Next action
 
-M6 is in progress in a fresh sandboxed Codex implementation session on
-`m/M6-mflux-diffusers` (pure tier). The G2 project-local environments
-(`build/venvs/`, `build/g2/tools/uv`) no longer exist; the pinned Hub snapshots
-remain. Recreating the environments with the G2 setup commands, and every real
-run, happen only after the user confirms them directly in the reviewer session.
-M7, M8 and M9 follow in order under the same go-ahead; M7 ends `needs-user`
-for U3, and M9 stays within the U4 scope.
+Claude reviews M6 candidate `c4a48dc` against the pure-tier evidence.
+The G2 project-local environments (`build/venvs/` and `build/g2/tools/uv`)
+need recreation. Obtain the user's direct confirmation in the reviewer session
+before provisioning, reading the Hub cache or running the reference tier.
+The review records the reference results and any findings before merge.
