@@ -433,10 +433,10 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M4 — Resut Engine provider and build-versus-build runs
 
-- **Status:** review (B1 revised candidate, pure-tier acceptance passed)
+- **Status:** review (B2 revised candidate, pure-tier acceptance passed)
 - **Role:** Codex implementation session (sandboxed, pure tier) · **Branch:**
   `m/M4-engine-provider`
-- **Candidate:** `dd78f7950999ea922666968fb975ecc3a679dc55`
+- **Candidate:** `b60ad5700a962cc22f93c0ff7fa9ea329c414e1c`
 - **Review round 1:** Claude requested changes on `8648008` (status commit
   `ca097df`) after passing the pure-tier checks. B1 required measurements
   for a daemon that detaches before the start CLI's process tree captures it.
@@ -445,13 +445,21 @@ infeasible records the evidence and stops instead of substituting another.
   collection. A detached stand-in yielded sampled RSS and footprint and
   lifetime footprint. Two new identities yielded unavailable observations
   with the count as their reason.
+- **Review round 2:** Claude approved the B1 fix in `dd78f79` (status commit
+  `b236b51`) after fmt, locked Clippy and two pure-tier runs of 41 tests.
+  The first real-tier attempt found B2. The revised candidate verifies live
+  capabilities in an unmeasured probe for each instance and verifies probe
+  termination before measured work. A stand-in reproduced the stopped-daemon
+  error before the fix. Tests cover probe ordering and cleanup,
+  incompatibility, excluded unsupported instances and refusal when probe
+  termination cannot be verified.
 - **Contract source:** Engine commit
   `deb3d234567fc6231f57396a7324814ff584d661`.
   [Copy manifest](schemas/engine/v1/SHA256SUMS) ·
   [M4 input record](docs/provenance/sessions.md#2026-12-07--m4-implementation).
 - **Checks (sandboxed pure tier, arm64 macOS 27.2.1, Rust 1.99.1):**
   `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`
-  and `cargo test --locked --workspace` passed (41 tests), with neither
+  and `cargo test --locked --workspace` passed (42 tests), with neither
   `resut` nor `resutd` on PATH. The vendored manifest verified and the tests
   checked 94 labelled cases across 18 fixture documents.
   `cargo tree --locked --workspace` showed no Engine crate. Tests ran the
@@ -466,10 +474,22 @@ infeasible records the evidence and stops instead of substituting another.
   unavailable for the Engine daemon. Unverified termination preserves
   scratch and blocks further runs in that data root until the operator
   verifies cleanup.
-- **Real tier:** pending in the independent reviewer session after direct
-  user confirmation. The reviewer prepares two release pairs or an A/A
-  control and runs the opt-in suite on the reference Mac under the
-  cooperating GPU lock, using the retained model store for generation.
+- **Real tier, failed first attempt (Claude, 2026-12-07):** On the reference
+  Mac, unsandboxed after direct user confirmation, the reviewer copied the
+  only available release pair to `build/engines/{baseline,candidate}/` and
+  used `build/engine-klein-aa.toml` with `aa_control = true` and executable
+  paths relative to `build/`. The pair reported commit `a08c410`,
+  `dirty = false` and profile `release`. The SHA-256 prefixes were
+  `7334d1e2` for `resut` and `41b624cf` for `resutd`.
+  `resut-bench run` exited 1 after 0.27 s with status
+  `provider_failure` and detail
+  `unavailable: daemon is stopped; run resut start`.
+  `runs list` was empty and no `resutd` remained. With private Engine roots,
+  `resut --version --json` succeeded and `resut capabilities --json` returned
+  the structured `unavailable` error while the daemon was stopped.
+- **Real-tier retry:** pending in the independent reviewer session. Repeat
+  the opt-in suite on the reference Mac under the cooperating GPU lock,
+  using the retained model store for generation.
   [Preparation and commands](README.md#pair-two-resut-engine-builds)
 - **Outcome:** the Engine runs as an optional resident provider through its
   public CLI only. One suite can measure two or more Engine builds in the same
@@ -721,6 +741,6 @@ the decision.
 
 ### Next action
 
-Claude reviews the M4 candidate and runs the real two-build Klein suite
-after direct user confirmation. Keep M5 pending until M4 is independently
+Claude reviews the B2 candidate and retries the real Engine Klein suite in
+the authorized reviewer session. Keep M5 pending until M4 is independently
 approved and merged.
