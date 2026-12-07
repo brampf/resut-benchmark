@@ -1,11 +1,12 @@
 use crate::{
     Fault, Mode, Outcome, Phase, PhaseContext, PhaseData, Provider, Status,
-    process::{DIAGNOSTIC_LIMIT, Process},
+    measurement::{GenerationMeasurements, MemoryCounters, Sampler, TrialMemory},
+    process::{DIAGNOSTIC_LIMIT, OwnedProcess, Process},
 };
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, OpenOptions},
     io::{self, Read},
     os::unix::fs::OpenOptionsExt,
@@ -26,6 +27,13 @@ pub struct MockProvider {
     diagnostic: Vec<u8>,
     trial: Option<(PathBuf, BTreeMap<String, Value>)>,
     verified_output: Option<Vec<u8>>,
+    sample_interval: Option<Duration>,
+    generation: Option<GenerationMeasurements>,
+    generation_memory: Option<TrialMemory>,
+    generation_started_at: Option<Instant>,
+    failed_exchange_at: Option<Instant>,
+    block_high_water: Option<MemoryCounters>,
+    unverified_owned: BTreeSet<OwnedProcess>,
 }
 
 impl MockProvider {
@@ -45,12 +53,35 @@ impl MockProvider {
             diagnostic: Vec::new(),
             trial: None,
             verified_output: None,
+            sample_interval: None,
+            generation: None,
+            generation_memory: None,
+            generation_started_at: None,
+            failed_exchange_at: None,
+            block_high_water: None,
+            unverified_owned: BTreeSet::new(),
         }
     }
 
     pub fn configure_trial(&mut self, scratch: PathBuf, requested: BTreeMap<String, Value>) {
         self.trial = Some((scratch, requested));
         self.verified_output = None;
+    }
+
+    pub fn enable_measurements(&mut self, sample_interval: Duration) {
+        self.sample_interval = Some(sample_interval);
+    }
+
+    pub fn take_generation_measurements(&mut self) -> Option<GenerationMeasurements> {
+        self.generation.take()
+    }
+
+    pub fn take_block_high_water(&mut self) -> Option<MemoryCounters> {
+        self.block_high_water.take()
+    }
+
+    pub fn unverified_owned_processes(&self) -> Vec<OwnedProcess> {
+        self.unverified_owned.iter().copied().collect()
     }
 
     pub fn take_verified_output(&mut self) -> Option<Vec<u8>> {
@@ -90,10 +121,20 @@ impl MockProvider {
     }
 
     fn run_short(&mut self, phase: Phase, context: PhaseContext<'_>) -> Result<Reply, Fault> {
-        let mut process = Process::spawn(&mut self.command(phase.name()), false)?;
-        let response = process.exchange(&[], true, context);
-        let teardown = process.terminate();
-        self.retain_stderr(process.take_stderr());
+        let measure = phase == Phase::Generate && self.sample_interval.is_some();
+        let mut command = self.command(phase.name());
+        if measure {
+            self.generation_started_at = Some(Instant::now());
+        }
+        let mut process = Process::spawn(&mut command, false, measure)?;
+        let response = process.exchange(&[], true, context, None);
+        if measure && response.is_err() {
+            self.failed_exchange_at = Some(Instant::now());
+        }
+        let teardown = self.terminate(&mut process);
+        if measure {
+            self.generation_memory = process.take_high_water().map(TrialMemory::HighWater);
+        }
         teardown?;
         parse_reply(phase, response?)
     }
@@ -106,7 +147,11 @@ impl MockProvider {
                     "resident session already started",
                 ));
             }
-            self.resident = Some(Process::spawn(&mut self.command("resident"), true)?);
+            self.resident = Some(Process::spawn(
+                &mut self.command("resident"),
+                true,
+                self.sample_interval.is_some(),
+            )?);
         }
         let process = self
             .resident
@@ -127,17 +172,41 @@ impl MockProvider {
             }
             _ => format!("{}\n", phase.name()),
         };
-        let bytes = process.exchange(request.as_bytes(), phase == Phase::Stop, context)?;
-        parse_reply(phase, bytes)
+        let mut sampler = self
+            .sample_interval
+            .filter(|_| phase == Phase::Generate)
+            .map(Sampler::new);
+        if sampler.is_some() {
+            self.generation_started_at = Some(Instant::now());
+        }
+        let bytes = process.exchange(
+            request.as_bytes(),
+            phase == Phase::Stop,
+            context,
+            sampler.as_mut(),
+        );
+        if let Some(sampler) = sampler {
+            self.generation_memory = Some(TrialMemory::Sampled(sampler.finish()));
+        }
+        parse_reply(phase, bytes?)
     }
 
     fn finish_resident(&mut self) -> Result<(), Fault> {
         if let Some(mut process) = self.resident.take() {
-            let result = process.terminate();
-            self.retain_stderr(process.take_stderr());
+            let result = self.terminate(&mut process);
+            self.block_high_water = process.take_high_water();
             result?;
         }
         Ok(())
+    }
+
+    fn terminate(&mut self, process: &mut Process) -> Result<(), Fault> {
+        let result = process.terminate();
+        if result.is_err() {
+            self.unverified_owned.extend(process.owned_processes());
+        }
+        self.retain_stderr(process.take_stderr());
+        result
     }
 
     fn retain_stderr(&mut self, bytes: Vec<u8>) {
@@ -146,9 +215,8 @@ impl MockProvider {
     }
 }
 
-impl Provider for MockProvider {
-    fn phase(&mut self, phase: Phase, context: PhaseContext<'_>) -> Result<Outcome, Fault> {
-        context.check()?;
+impl MockProvider {
+    fn perform_phase(&mut self, phase: Phase, context: PhaseContext<'_>) -> Result<Outcome, Fault> {
         if self.mode == Mode::PerInvocation
             && matches!(phase, Phase::Start | Phase::Load | Phase::Unload)
         {
@@ -227,8 +295,52 @@ impl Provider for MockProvider {
             }
             _ => PhaseData::Done,
         };
-        context.check()?;
         Ok(Outcome::Supported(data))
+    }
+}
+
+impl MockProvider {
+    fn finish_generation(
+        &mut self,
+        outcome: Result<Outcome, Fault>,
+        context: PhaseContext<'_>,
+    ) -> Result<Outcome, Fault> {
+        if let Some(start) = self.generation_started_at.take() {
+            let wall_time = self.failed_exchange_at.take().unwrap_or_else(Instant::now) - start;
+            self.generation = Some(GenerationMeasurements {
+                wall_time,
+                memory: self
+                    .generation_memory
+                    .take()
+                    .unwrap_or_else(|| match self.mode {
+                        Mode::PerInvocation => TrialMemory::HighWater(MemoryCounters::unavailable(
+                            "child resource usage was not obtained",
+                        )),
+                        Mode::Resident => TrialMemory::Sampled(crate::measurement::SampledMemory {
+                            peaks: MemoryCounters::unavailable("resident request was not sampled"),
+                            sample_count: 0,
+                            interval: self.sample_interval.expect("measurement enabled"),
+                        }),
+                    }),
+            });
+        }
+        let outcome = outcome?;
+        // A verified result can still miss its deadline. Keep the actual duration.
+        context.check()?;
+        Ok(outcome)
+    }
+}
+
+impl Provider for MockProvider {
+    fn phase(&mut self, phase: Phase, context: PhaseContext<'_>) -> Result<Outcome, Fault> {
+        context.check()?;
+        let outcome = self.perform_phase(phase, context);
+        if phase == Phase::Generate && self.sample_interval.is_some() {
+            return self.finish_generation(outcome, context);
+        }
+        let outcome = outcome?;
+        context.check()?;
+        Ok(outcome)
     }
 
     fn cleanup(&mut self) -> Result<(), Fault> {
@@ -356,4 +468,33 @@ fn verify_file(path: &Path, declared_bytes: usize) -> Result<Vec<u8>, Fault> {
         ));
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn late_success_retains_actual_wall_time_and_misses_the_deadline() {
+        let start = Instant::now() - Duration::from_millis(80);
+        let budget = Duration::from_millis(25);
+        let mut provider =
+            MockProvider::new(PathBuf::new(), PathBuf::new(), None, Mode::PerInvocation);
+        provider.enable_measurements(Duration::from_millis(10));
+        provider.generation_started_at = Some(start);
+        let result = provider.finish_generation(
+            Ok(Outcome::Supported(PhaseData::Generated {
+                bytes: 21,
+                includes_start_load_unload: true,
+            })),
+            PhaseContext {
+                deadline: start + budget,
+                cancelled: &|| false,
+            },
+        );
+        assert_eq!(result.unwrap_err().status, Status::DeadlineExceeded);
+        assert!(
+            provider.take_generation_measurements().unwrap().wall_time >= Duration::from_millis(80)
+        );
+    }
 }

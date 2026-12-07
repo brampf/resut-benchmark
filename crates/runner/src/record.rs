@@ -1,4 +1,10 @@
-use crate::suite::{AdapterKind, Block, Category, HostPolicy, TrialKind};
+use crate::{
+    host::{HostCheck, HostSnapshot},
+    measurement::{ProcessMemory, TrialMetrics},
+    suite::{AdapterKind, Block, Category, HostPolicy, TrialKind},
+};
+
+pub(crate) const RUN_REVISION: u32 = 2;
 use resut_bench_adapters::{Mode, Phase, Status};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -48,12 +54,13 @@ pub(crate) enum RunStatus {
     Complete,
     Failed,
     Invalidated,
+    HostRefused,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunRecord {
-    #[schemars(range(min = 1, max = 1))]
+    #[schemars(range(min = 2, max = 2))]
     pub(crate) run_revision: u32,
     #[schemars(regex(pattern = "^[a-f0-9]{32}$"))]
     pub(crate) run_id: String,
@@ -65,6 +72,7 @@ pub struct RunRecord {
     pub(crate) suite_source: PathBuf,
     pub(crate) comparison_category: Category,
     pub(crate) host_policy: HostPolicy,
+    pub(crate) host_baseline: HostSnapshot,
     pub(crate) environment: Environment,
     pub(crate) providers: Vec<ProviderIdentity>,
     pub(crate) schedule: Vec<Block>,
@@ -87,6 +95,8 @@ pub struct TrialRecord {
     pub(crate) kind: TrialKind,
     pub(crate) warmup_excluded: bool,
     pub(crate) started_at_unix_ms: u64,
+    pub(crate) metrics: TrialMetrics,
+    pub(crate) host_compromised: bool,
     pub(crate) finished_at_unix_ms: u64,
     pub(crate) status: Status,
     pub(crate) failure: Option<TrialFailure>,
@@ -137,6 +147,8 @@ pub(crate) enum BlockStatus {
     Complete,
     Failed,
     Invalidated,
+    Compromised,
+    HostRefused,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
@@ -149,11 +161,21 @@ pub struct BlockResult {
     pub(crate) first_trial_id: u32,
     pub(crate) trial_count: usize,
     pub(crate) started_trials: usize,
+    pub(crate) host_before: Vec<HostCheck>,
+    pub(crate) host_after: Vec<HostCheck>,
+    pub(crate) lifetime_memory: Option<ProcessMemory>,
     pub(crate) failure: Option<TrialFailure>,
     pub(crate) stderr: Option<Artifact>,
 }
 
 impl BlockResult {
+    pub(crate) fn host_compromised(&self) -> bool {
+        self.host_before
+            .iter()
+            .chain(self.host_after.iter())
+            .any(|check| !check.violations.is_empty())
+    }
+
     pub(crate) fn set_status(&mut self, status: BlockStatus) {
         self.status = status;
         self.excluded_from_statistics = status != BlockStatus::Complete;

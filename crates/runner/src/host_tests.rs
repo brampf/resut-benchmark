@@ -1,0 +1,249 @@
+use super::*;
+use crate::{
+    host::{Competitor, HostSnapshot, Level, Violation, snapshot},
+    measurement::{Source, Unit},
+};
+use resut_bench_adapters::OwnedProcess;
+use serde_json::json;
+use std::{collections::VecDeque, fs, io};
+
+struct Script(VecDeque<HostSnapshot>);
+
+impl HostProbe for Script {
+    fn snapshot(&mut self, names: &[String], owned: &[OwnedProcess]) -> HostSnapshot {
+        assert_eq!(names, ["mock-provider"]);
+        assert!(owned.is_empty(), "clean teardown leaves no owned processes");
+        self.0.pop_front().expect("unexpected host probe")
+    }
+}
+
+fn state(violation: Option<Violation>) -> HostSnapshot {
+    let bad = |kind| violation == Some(kind);
+    HostSnapshot {
+        observed_at_unix_ms: now().unwrap(),
+        pressure: snapshot(
+            Ok(if bad(Violation::MemoryPressure) {
+                Level::Warning
+            } else {
+                Level::Normal
+            }),
+            Unit::Level,
+            Source::MemorystatusPressureSysctl,
+        ),
+        free_memory: snapshot(
+            Ok(if bad(Violation::FreeMemory) { 14 } else { 15 }),
+            Unit::Percent,
+            Source::MemorystatusGetLevel,
+        ),
+        swap_used: snapshot(
+            Ok(if bad(Violation::SwapGrowth) {
+                100 + 512 * 1024 * 1024 + 1
+            } else {
+                100
+            }),
+            Unit::Bytes,
+            Source::SwapUsageSysctl,
+        ),
+        thermal: snapshot(
+            Ok(if bad(Violation::ThermalWarning) {
+                Level::Warning
+            } else {
+                Level::Normal
+            }),
+            Unit::Level,
+            Source::IopmThermalWarningLevel,
+        ),
+        competitors: snapshot(
+            Ok(if bad(Violation::CompetingProcesses) {
+                vec![Competitor {
+                    pid: 1234,
+                    name: "mock-provider".into(),
+                }]
+            } else {
+                Vec::new()
+            }),
+            Unit::ProcessList,
+            Source::LibprocProcessNames,
+        ),
+    }
+}
+
+fn run_with(snapshots: Vec<HostSnapshot>, action: &str, window_ms: u32) -> RunRecord {
+    let executable = std::env::current_exe().unwrap();
+    let target = executable.parent().unwrap().parent().unwrap();
+    let mock = target.join("mock-provider");
+    let temp = tempfile::Builder::new()
+        .prefix("m3-host-")
+        .tempdir_in(target)
+        .unwrap();
+    let suite_path = temp.path().join("suite.toml");
+    fs::write(
+        &suite_path,
+        format!(
+            r#"
+suite_revision = 1
+comparison_category = "regression"
+rounds = 2
+warmups = 0
+repetitions = 1
+[workload]
+model = "test"
+model_revision = "v1"
+prompts = ["host controls"]
+seeds = [42]
+width = 16
+height = 16
+steps = 1
+scheduler = "mock"
+precision = "mock"
+[host_policy]
+competing_process_names = ["mock-provider"]
+on_recovery_failure = "{action}"
+recovery_timeout_ms = {window_ms}
+[[providers]]
+id = "test"
+adapter = "mock"
+executable = {mock:?}
+"#
+        ),
+    )
+    .unwrap();
+    let mut store = Store::writer(&temp.path().join("data")).unwrap();
+    let mut probe = Script(snapshots.into());
+    let summary = start_run(
+        &mut store,
+        LoadedSuite::read(&suite_path, None).unwrap(),
+        &suite_path,
+        &mut probe,
+        &|| false,
+    )
+    .unwrap();
+    assert!(
+        probe.0.is_empty(),
+        "expected all host snapshots to be recorded"
+    );
+    store.show(&summary.run_id).unwrap()
+}
+
+#[test]
+fn each_host_violation_refuses_or_compromises_the_next_block() {
+    for violation in [
+        Violation::MemoryPressure,
+        Violation::FreeMemory,
+        Violation::SwapGrowth,
+        Violation::ThermalWarning,
+        Violation::CompetingProcesses,
+    ] {
+        let healthy = || state(None);
+        let unhealthy = || state(Some(violation));
+        let before_next = vec![healthy(), healthy(), healthy(), unhealthy()];
+        let run = run_with(before_next.clone(), "refuse", 0);
+        assert_eq!(run.status, RunStatus::HostRefused);
+        assert_eq!(run.trials.len(), 1);
+        assert!(!run.trials[0].host_compromised);
+        let blocked = &run.block_results[1];
+        assert_eq!(blocked.status, BlockStatus::HostRefused);
+        assert_eq!(blocked.started_trials, 0);
+        assert_eq!(blocked.host_before[0].violations, [violation]);
+        assert!(blocked.host_after.is_empty());
+
+        let mut compromised = before_next;
+        compromised.push(healthy());
+        let run = run_with(compromised, "compromised", 0);
+        assert_eq!(run.status, RunStatus::Complete);
+        assert_eq!(run.trials.len(), 2);
+        assert!(!run.trials[0].host_compromised);
+        assert!(run.trials[1].host_compromised);
+        assert_eq!(run.block_results[1].status, BlockStatus::Compromised);
+        assert!(run.block_results[1].excluded_from_statistics);
+    }
+}
+
+#[test]
+fn recovery_after_teardown_uses_the_run_baseline_and_allows_next_block() {
+    let run = run_with(
+        vec![
+            state(None),
+            state(None),
+            state(Some(Violation::SwapGrowth)),
+            state(None),
+            state(None),
+            state(None),
+        ],
+        "refuse",
+        1_000,
+    );
+    let after = &run.block_results[0].host_after[0];
+    assert!(
+        after.initial.swap_used.value().unwrap() > run.host_baseline.swap_used.value().unwrap()
+    );
+    assert_eq!(
+        after.final_snapshot.as_ref().unwrap().swap_used.value(),
+        run.host_baseline.swap_used.value()
+    );
+    assert!(after.violations.is_empty());
+    assert_eq!(run.status, RunStatus::Complete);
+    assert_eq!(run.finished_blocks, 2);
+    assert!(run.trials.iter().all(|trial| !trial.host_compromised));
+}
+
+#[test]
+fn failed_teardown_screen_qualifies_committed_trials_and_refuses_next_block() {
+    let script = vec![
+        state(None),
+        state(None),
+        state(Some(Violation::MemoryPressure)),
+    ];
+    let run = run_with(script, "refuse", 0);
+    assert_eq!(run.status, RunStatus::HostRefused);
+    assert_eq!(run.block_results.len(), 1);
+    assert!(run.trials[0].host_compromised);
+    assert_eq!(
+        run.block_results[0].host_after[0].violations,
+        [Violation::MemoryPressure]
+    );
+}
+
+#[test]
+fn unavailable_host_and_memory_observations_keep_their_reason() {
+    let mut withheld = state(None);
+    withheld.swap_used = snapshot(
+        Err(io::Error::from_raw_os_error(libc::EPERM)),
+        Unit::Bytes,
+        Source::SwapUsageSysctl,
+    );
+    let run = run_with(vec![withheld; 5], "refuse", 0);
+    let doc = json!(run);
+    for snapshot in [
+        &doc["host_baseline"],
+        &doc["block_results"][0]["host_after"][0]["initial"],
+    ] {
+        let swap = &snapshot["swap_used"]["observation"];
+        assert_eq!(swap["status"], "unavailable");
+        assert!(swap["value"].is_null());
+        assert!(
+            swap["reason"]
+                .as_str()
+                .unwrap()
+                .contains("Operation not permitted")
+        );
+    }
+    let metric = json!(TrialMetrics::new(
+        Some(resut_bench_adapters::GenerationMeasurements {
+            wall_time: Duration::from_millis(20),
+            memory: resut_bench_adapters::TrialMemory::HighWater(MemoryCounters {
+                rss_bytes: Ok(17),
+                footprint_bytes: Err("kernel withheld footprint".into()),
+            }),
+        }),
+        Mode::PerInvocation,
+        10
+    ));
+    assert_eq!(metric["memory"]["rss"]["observation"]["value"], 17);
+    assert_eq!(
+        metric["memory"]["physical_footprint"]["observation"],
+        json!({
+            "status": "unavailable", "value": null, "reason": "kernel withheld footprint"
+        })
+    );
+}

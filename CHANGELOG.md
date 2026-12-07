@@ -17,3 +17,11 @@
   and verified teardown active when the run CLI is interrupted.
 - Record interrupted resident block attempts and restart them with fresh
   trial IDs, preserving the earlier trials and their exclusion status.
+- Measure monotonic generation time and separate child RSS and physical
+  footprint high-water counters. Record resident trial sampled peaks and
+  resident block lifetime counters.
+- Screen the host at block boundaries with configurable recovery and an
+  optional cooperating `flock`. Persist host refusals and compromised
+  blocks alongside trial evidence.
+- Advance the workspace to 0.2.0, run records to revision 2 and the SQLite
+  store to revision 3. Older stores are refused without writes or migration.

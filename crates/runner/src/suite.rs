@@ -27,6 +27,11 @@ pub struct Suite {
     pub comparison_category: Category,
     #[serde(default)]
     pub host_policy: HostPolicy,
+    #[serde(default = "sample_interval")]
+    #[schemars(range(min = 1, max = 60000))]
+    pub sample_interval_ms: u32,
+    #[schemars(regex(pattern = "^/"))]
+    pub cooperating_lock: Option<PathBuf>,
     #[serde(default = "one")]
     #[schemars(range(max = 10000))]
     warmups: u32,
@@ -39,6 +44,10 @@ pub struct Suite {
     deadlines_ms: PhaseLimits,
     #[schemars(length(min = 1, max = 10000))]
     pub providers: Vec<Instance>,
+}
+
+fn sample_interval() -> u32 {
+    10
 }
 
 fn one() -> u32 {
@@ -87,21 +96,35 @@ pub enum Category {
     InstrumentationOverhead,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct HostPolicy {
     #[schemars(range(max = 100))]
-    minimum_free_memory_percent: Option<u8>,
-    maximum_swap_increase_bytes: Option<u64>,
-    require_no_thermal_warning: Option<bool>,
-    recovery_timeout_ms: Option<u32>,
-    competing_process_names: Vec<String>,
-    on_recovery_failure: Option<RecoveryFailure>,
+    pub(crate) minimum_free_memory_percent: u8,
+    pub(crate) maximum_swap_increase_bytes: u64,
+    pub(crate) require_no_thermal_warning: bool,
+    #[schemars(range(max = 300000))]
+    pub(crate) recovery_timeout_ms: u32,
+    pub(crate) competing_process_names: Vec<String>,
+    pub(crate) on_recovery_failure: RecoveryFailure,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+impl Default for HostPolicy {
+    fn default() -> Self {
+        Self {
+            minimum_free_memory_percent: 15,
+            maximum_swap_increase_bytes: 512 * 1024 * 1024,
+            require_no_thermal_warning: true,
+            recovery_timeout_ms: 5_000,
+            competing_process_names: Vec::new(),
+            on_recovery_failure: RecoveryFailure::Refuse,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-enum RecoveryFailure {
+pub(crate) enum RecoveryFailure {
     Refuse,
     Compromised,
 }
@@ -300,10 +323,18 @@ impl Suite {
             || workload.seeds.is_empty()
             || [workload.width, workload.height, workload.steps].contains(&0)
             || self.repetitions == 0
+            || self.host_policy.minimum_free_memory_percent > 100
+            || self.host_policy.recovery_timeout_ms > 300_000
             || self
                 .host_policy
-                .minimum_free_memory_percent
-                .is_some_and(|value| value > 100)
+                .competing_process_names
+                .iter()
+                .any(|name| invalid_label(name))
+            || !(1..=60_000).contains(&self.sample_interval_ms)
+            || self
+                .cooperating_lock
+                .as_ref()
+                .is_some_and(|path| !path.is_absolute())
             || self
                 .deadlines()
                 .any(|(_, ms)| !(1..=3_600_000).contains(&ms))

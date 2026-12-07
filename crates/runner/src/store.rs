@@ -1,6 +1,9 @@
 use crate::{
     bench_error::{Error, Result},
-    record::{Artifact, BlockResult, BlockStatus, RunRecord, RunStatus, TrialFailure, TrialRecord},
+    record::{
+        Artifact, BlockResult, BlockStatus, RUN_REVISION, RunRecord, RunStatus, TrialFailure,
+        TrialRecord,
+    },
     suite::{hash, read_limited},
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
@@ -9,13 +12,16 @@ use std::{
     env,
     fs::{self, File, OpenOptions},
     io::{self, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    os::{
+        fd::AsRawFd,
+        unix::fs::{DirBuilderExt, OpenOptionsExt},
+    },
     path::{Path, PathBuf},
     time::Duration,
 };
 use tempfile::{Builder, TempDir};
 
-const STORE_REVISION: u32 = 2;
+const STORE_REVISION: u32 = 3;
 const OBJECT_LIMIT: u64 = 256 * 1024 * 1024;
 const MAX_PAGES: u32 = 16_384;
 pub(crate) const MAX_OBJECT_BYTES: u64 = 256 * 1024;
@@ -71,6 +77,40 @@ fn verify_owned_dir(path: &Path) -> io::Result<()> {
     }
 }
 
+pub(crate) fn exclusive_lock(path: &Path) -> Result<File> {
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(Error::invalid(format!(
+            "lock is not a regular file: {}",
+            path.display()
+        )));
+    }
+    loop {
+        // SAFETY: this live descriptor stays open for the scope of the run.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Ok(file);
+        }
+        let error = io::Error::last_os_error();
+        match error.kind() {
+            io::ErrorKind::Interrupted => continue,
+            io::ErrorKind::WouldBlock => {
+                return Err(Error {
+                    code: 5,
+                    ..Error::new("busy", format!("lock already held: {}", path.display()))
+                });
+            }
+            _ => return Err(error.into()),
+        }
+    }
+}
+
 pub(crate) struct Store {
     db: Connection,
     objects: PathBuf,
@@ -89,24 +129,7 @@ impl Store {
         // any paths, even if a future revision's journal needs recovery.
         inspect_revision(&index)?;
         make_private(root)?;
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(root.join("runner.lock"))?;
-        match lock.try_lock() {
-            Ok(()) => {}
-            Err(std::fs::TryLockError::WouldBlock) => {
-                return Err(Error {
-                    code: 5,
-                    ..Error::new("busy", "another runner holds the data root lock")
-                });
-            }
-            Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
-        }
+        let lock = exclusive_lock(&root.join("runner.lock"))?;
         let exists = inspect_revision(&index)?;
         let objects = root.join("store/objects");
         let scratch = root.join("scratch");
@@ -304,12 +327,20 @@ impl Store {
             Some(publish(&tx, &self.objects, self.object_limit, stderr)?)
         };
         block.set_status(match status {
+            RunStatus::InProgress | RunStatus::Complete if block.host_compromised() => {
+                BlockStatus::Compromised
+            }
             RunStatus::InProgress | RunStatus::Complete => BlockStatus::Complete,
+            RunStatus::HostRefused => BlockStatus::HostRefused,
             RunStatus::Failed => BlockStatus::Failed,
             RunStatus::Invalidated => BlockStatus::Invalidated,
         });
         block.failure = failure;
-        let finished = block.block_index + usize::from(block.status == BlockStatus::Complete);
+        let finished = block.block_index
+            + usize::from(matches!(
+                status,
+                RunStatus::InProgress | RunStatus::Complete
+            ));
         update_state(&tx, run, status, block.failure.as_ref(), finished)?;
         update_attempt(&tx, run, block)?;
         tx.commit()?;
@@ -347,8 +378,12 @@ impl Store {
             })
             .optional()?
             .ok_or_else(|| Error::new("run_not_found", id))?;
+        #[derive(serde::Deserialize)]
+        struct Revision {
+            run_revision: u32,
+        }
+        check_run_revision(serde_json::from_str::<Revision>(&metadata)?.run_revision)?;
         let mut run: RunRecord = serde_json::from_str(&metadata)?;
-        check_run_revision(run.run_revision)?;
         let mut stmt =
             tx.prepare(
                 "SELECT record FROM trials WHERE run_id = ?1
@@ -374,7 +409,22 @@ impl Store {
                 self.read_object(stderr)?;
             }
         }
-        for trial in &run.trials {
+        // Post-teardown findings qualify earlier trials without rewriting their rows.
+        let mut compromised = std::collections::BTreeSet::new();
+        for block in run
+            .block_results
+            .iter()
+            .filter(|block| block.host_compromised())
+        {
+            let slot = run
+                .schedule
+                .get(block.block_index)
+                .ok_or_else(|| Error::new("integrity_failed", "block missing from schedule"))?;
+            compromised.insert((slot.round, slot.position, block.attempt));
+        }
+        for trial in &mut run.trials {
+            trial.host_compromised =
+                compromised.contains(&(trial.round, trial.position, trial.block_attempt));
             for object in [&trial.output, &trial.stderr].into_iter().flatten() {
                 self.read_object(object)?;
             }
@@ -499,7 +549,7 @@ fn check_db_revision(revision: u32) -> Result<()> {
 }
 
 fn check_run_revision(revision: u32) -> Result<()> {
-    if revision != 1 {
+    if revision != RUN_REVISION {
         return Err(Error::new("unsupported_run_revision", revision.to_string()));
     }
     Ok(())

@@ -14,9 +14,9 @@ use std::{
 const BENCH: &str = env!("CARGO_BIN_EXE_resut-bench");
 const SUITE: &str = include_str!("../../../schemas/benchmark/v1/fixtures/suite.toml");
 const SUITE_SHA: &str = "1646a89b88cc743ad95eb206d78d25f3a315e14704bc8daeb64bfc0a461e19b1";
-const RUN: &str = include_str!("../../../schemas/benchmark/v1/fixtures/run.json");
+const RUN: &str = include_str!("../../../schemas/benchmark/v2/fixtures/run.json");
 const SUITE_SCHEMA: &str = include_str!("../../../schemas/benchmark/v1/suite.schema.json");
-const RUN_SCHEMA: &str = include_str!("../../../schemas/benchmark/v1/run.schema.json");
+const RUN_SCHEMA: &str = include_str!("../../../schemas/benchmark/v2/run.schema.json");
 
 struct Case {
     dir: tempfile::TempDir,
@@ -120,6 +120,10 @@ fn published_schemas_match_types_and_validate_fixtures() {
     );
     let suite = json!(toml::from_str::<toml::Value>(SUITE).unwrap());
     validator(SUITE_SCHEMA).validate(&suite).unwrap();
+    let configured = include_str!("../../../schemas/benchmark/v1/fixtures/m3-host-suite.toml");
+    let configured = json!(toml::from_str::<toml::Value>(configured).unwrap());
+    validator(SUITE_SCHEMA).validate(&configured).unwrap();
+
     let run: Value = serde_json::from_str(RUN).unwrap();
     validator(RUN_SCHEMA).validate(&run).unwrap();
     let _: RunRecord = serde_json::from_value(run).unwrap();
@@ -700,7 +704,7 @@ fn quota_refuses_partial_trial_and_recovery_only_removes_unreferenced_objects() 
 
 #[test]
 fn unknown_store_revisions_are_inspected_read_only() {
-    for revision in [0, 1, 99] {
+    for revision in [0, 1, 2, 99] {
         let case = Case::new();
         let index = case.path("data/store/index.sqlite3");
         fs::create_dir_all(index.parent().unwrap()).unwrap();
