@@ -8,7 +8,8 @@
   `.gitignore`, requirements revision 1.0, this session log, the M1 workspace
   code and tests, Cargo manifests and lockfile, and the mock adapter contract.
 - Workflow inputs read: `brampf-develop-project`, `brampf-develop-rust` and
-  `brampf-toolchain-cargo`. Platform input: the installed macOS SDK's public
+  `brampf-toolchain-cargo`, and the risk-based verification guidance.
+  Platform input: the installed macOS SDK's public
   `gethostuuid.h` declaration. Cargo resolved and built the locked dependencies.
 - No research handoff or fixture consumed, so there are no handoff hashes.
   Revision 1 fixture bytes and schemas were authored here using the M2 mock.

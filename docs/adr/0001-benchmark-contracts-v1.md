@@ -1,12 +1,8 @@
 # ADR 0001 — Benchmark suite, run and store contracts
 
-**Date** 2026-12-07
-
-
-
-
-**Status** M2 implementation candidate, pending independent review
-**Requirements** BEN-002/003/004/006/007/008/010, DAT-001/002/003, REL-002/003 and AT-10
+- **Date** 2026-12-07
+- **Status** M2 implementation candidate, pending independent review
+- **Requirements** BEN-002/003/004/006/007/008/010, DAT-001/002/003, REL-002/003 and AT-10
 
 ## Suite and schedule
 

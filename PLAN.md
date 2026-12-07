@@ -294,9 +294,27 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M2 — Suites, run store, schedule and resume (G4 contracts)
 
-- **Status:** in-progress (go-ahead 2026-12-07)
+- **Status:** review (go-ahead 2026-12-07)
 - **Role:** Codex implementation session (sandboxed) · **Branch:**
   `m/M2-suites-runs`
+- **Candidate:** `400d6f8b01c54fe15cd9164d87ba13625036b161`
+- **Checks (pure tier, sandboxed arm64 macOS 27.2.1, Rust 1.99.1):**
+  `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`,
+  and `cargo test --locked --workspace` passed. Fifteen tests passed (ten M2 and
+  five M1). The two subprocess fixtures ran under their parent tests.
+  M2 coverage includes checked-in schemas and fixtures, ABBA and three-instance
+  position balance, two mock identities, exact-byte suite and provider pins,
+  environment refusal, read-only installation and unknown store revisions,
+  lock contention, SIGKILL and resume, quota failure and the file-to-SQLite
+  crash window. The dependency tree had no Engine crate and neither Engine
+  executable was on `PATH`.
+- **Contracts:** [ADR 0001](docs/adr/0001-benchmark-contracts-v1.md) records
+  the revision freeze, exit status, storage and resume policies.
+- **Known limits:** External mock on macOS only. SIGKILL recovery covers the
+  CLI while its cleanup worker survives and inherits M1's process observation
+  limits. Disk-full evidence uses the store quota, and atomicity evidence is
+  from process termination rather than hardware power loss. Real providers,
+  GPU, resource collectors and host policy enforcement are outside this check.
 - **Outcome:** `validate`, `run`, `resume` and `runs list|show` work end to end
   with the mock, including several instances of one provider kind. Trials
   persist incrementally and survive a kill.
@@ -614,6 +632,6 @@ the decision.
 
 ### Next action
 
-M1 is done. A fresh sandboxed Codex implementation session runs M2 on
-`m/M2-suites-runs`, and Claude then reviews the candidate. M3 waits for the
-decision owner's go-ahead.
+Claude independently reviews the M2 candidate on `m/M2-suites-runs`.
+The milestone branch waits for review before merge. M3 waits for the decision
+owner's go-ahead.
