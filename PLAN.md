@@ -433,17 +433,25 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M4 — Resut Engine provider and build-versus-build runs
 
-- **Status:** review (pure-tier acceptance passed)
+- **Status:** review (B1 revised candidate, pure-tier acceptance passed)
 - **Role:** Codex implementation session (sandboxed, pure tier) · **Branch:**
   `m/M4-engine-provider`
-- **Candidate:** `8648008c4087a3a6b1eb3ae85f4be11c318ff82f`
+- **Candidate:** `dd78f7950999ea922666968fb975ecc3a679dc55`
+- **Review round 1:** Claude requested changes on `8648008` (status commit
+  `ca097df`) after passing the pure-tier checks. B1 required measurements
+  for a daemon that detaches before the start CLI's process tree captures it.
+  The revised candidate records `tree` or `census` as the identification
+  method. A unique new identity at the pinned daemon path supports read-only
+  collection. A detached stand-in yielded sampled RSS and footprint and
+  lifetime footprint. Two new identities yielded unavailable observations
+  with the count as their reason.
 - **Contract source:** Engine commit
   `deb3d234567fc6231f57396a7324814ff584d661`.
   [Copy manifest](schemas/engine/v1/SHA256SUMS) ·
   [M4 input record](docs/provenance/sessions.md#2026-12-07--m4-implementation).
 - **Checks (sandboxed pure tier, arm64 macOS 27.2.1, Rust 1.99.1):**
   `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`
-  and `cargo test --locked --workspace` passed (40 tests), with neither
+  and `cargo test --locked --workspace` passed (41 tests), with neither
   `resut` nor `resutd` on PATH. The vendored manifest verified and the tests
   checked 94 labelled cases across 18 fixture documents.
   `cargo tree --locked --workspace` showed no Engine crate. Tests ran the
@@ -452,10 +460,12 @@ infeasible records the evidence and stops instead of substituting another.
   residency checks, and recorded distinct CLI, daemon and allocator metrics.
   The escaped-daemon and direct-worker-SIGKILL regressions reported
   compromised blocks, covering M1 follow-up 2 and M2 N1.
-- **Known limits:** A daemon that reparents before observation can leave
-  daemon samples unavailable. macOS wait4 lifetime RSS is unavailable for
-  the Engine daemon. Unverified termination preserves scratch and blocks
-  further runs in that data root until the operator verifies cleanup.
+- **Known limits:** If the tree missed the daemon and the census returns
+  zero or multiple new identities, daemon memory is unavailable. Census
+  identities are used only for measurements. macOS wait4 lifetime RSS is
+  unavailable for the Engine daemon. Unverified termination preserves
+  scratch and blocks further runs in that data root until the operator
+  verifies cleanup.
 - **Real tier:** pending in the independent reviewer session after direct
   user confirmation. The reviewer prepares two release pairs or an A/A
   control and runs the opt-in suite on the reference Mac under the
