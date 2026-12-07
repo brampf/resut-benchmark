@@ -19,11 +19,30 @@ Status values: `todo` · `in-progress` · `review` · `needs-user` · `done` · 
   wording moved verbatim to [G2 provider validation](docs/validation/G2-providers.md#gate-record).
   Raw evidence: ignored `artifacts/g2/` with `SHA256SUMS`.
 
-## Headless benchmark core (M1–M8)
+## Headless benchmark core (M1–M9)
+
+**Focus:** the Benchmark is the current priority for the program. Resut Studio is
+deferred to the end of the program.
 
 Planned 2026-12-07 by Claude from the requirements, the G2 report and review, and
-the Resut Engine's public interface at `c5b8643`. Nothing below is implemented.
-M1 starts only after the decision owner approves it (decision U1).
+the Resut Engine's public interface at `c5b8643`. Revised the same day for the
+user's priority: the Benchmark should measure the effect of Engine speed and
+memory optimizations between builds and compare progress with other providers.
+Nothing below is implemented. M1 starts only after the decision owner approves
+it (decision U1).
+
+**Primary goal: Engine build-versus-build comparison.** One run can measure
+several Engine builds side by side. Separate runs can be compared across builds.
+`compare` flags speed and memory changes against thresholds declared before the
+candidate is measured. This lands in M4 (Engine provider instances and paired
+runs) and M5 (compare and reports). The cross-provider comparison follows in M6.
+
+**Order.** M1 → M2 → M3 → M4 Engine provider → M5 reports and compare → M6
+MFLUX and Diffusers → M7 Z-Image swap recovery → M8 evidence export → M9
+Siliconed (conditional). This is the requested order, and no dependency forces
+another. M4 needs only M1–M3. M5's golden tests use mock runs, and its real check
+uses M4's Engine runs. M6 reuses M3's collectors and M5's reports. M7 needs all
+three Z-Image providers from M4 and M6. M8 needs real Engine trials from M4.
 
 Milestones use `M` IDs so they do not collide with the requirement gates. M2
 delivers G4's suite and run contracts, and M8 completes G4's export conformance.
@@ -35,10 +54,10 @@ work and are not planned here.
 These carry the five G2 follow-ups into every milestone.
 
 - **Engine independence (BEN-001, ARC-002).** No Cargo dependency, path,
-  submodule or build step refers to `resut-engine`. The Engine provider is an
-  external executable at an explicitly configured path. The workspace builds and
-  its full suite passes on a machine with no Engine installed and no sibling
-  checkout. Copied Engine schemas and fixtures are data under
+  submodule or build step refers to `resut-engine`. Each Engine provider instance
+  is an external executable at an explicitly configured path. The workspace
+  builds and its full suite passes on a machine with no Engine installed and no
+  sibling checkout. Copied Engine schemas and fixtures are data under
   `schemas/engine/v1/`, with their Engine commit and SHA-256 recorded.
 - **Interface-only adapters (G2 follow-up 5, GOV-001).** An adapter acts only on
   documented outputs: exit status, declared machine-readable stdout, declared
@@ -52,12 +71,14 @@ These carry the five G2 follow-ups into every milestone.
   separate metrics with their own source, scope and method. They are never
   summed, substituted for each other or reported under one label. A counter
   the OS cannot provide is `unavailable` with a reason and never zero.
-- **Counterbalanced order (G2 follow-up 1, BEN-008).** Every multi-provider run
-  uses the recorded schedule from M2. A single-order comparison is labelled as
-  such and is not accepted as a baseline.
-- **Z-Image gate (G2 follow-up 3).** No Z-Image timing or memory baseline before
-  M6 is accepted and the decision owner has frozen its recovery policy (U3).
-  Z-Image smoke generation is allowed and is not a baseline.
+- **Counterbalanced order (G2 follow-up 1, BEN-008).** Every run with more than
+  one provider instance uses the recorded schedule from M2. This includes two
+  builds of the same Engine. A single-order comparison is labelled as such and
+  is not accepted as a baseline.
+- **Z-Image gate (G2 follow-up 3).** No Z-Image timing or memory baseline, and no
+  Z-Image build-versus-build verdict, before M7 is accepted and the decision
+  owner has frozen its recovery policy (U3). Z-Image smoke generation is allowed
+  and is not a baseline.
 - **Siliconed (G2 follow-up 4).** No milestone launches, queries or writes to
   Siliconed or its helper unless the decision owner has authorized M9 (U4).
 - Real-provider runs are opt-in with `RESUT_BENCH_REAL=1` and take place only on
@@ -78,7 +99,7 @@ infeasible records the evidence and stops instead of substituting another.
    `rust-toolchain.toml`, a committed `Cargo.lock` and
    `CARGO_TARGET_DIR=build/target`. The crates are `crates/runner` (library and
    the `resut-bench` binary), `crates/adapters` (provider trait and adapters) and
-   `crates/reporting` (added in M7), following requirements §13. The mock
+   `crates/reporting` (added in M5), following requirements §13. The mock
    provider is a separate unpublished workspace binary,
    `crates/mock-provider`, and is never part of a distributed artifact. This
    keeps the §13 layout. A test-only binary is the only way to exercise real
@@ -87,8 +108,10 @@ infeasible records the evidence and stops instead of substituting another.
    same spawn, pipe, signal and wait path as real providers. A scenario file or
    arguments select its behavior: per-invocation or resident lifecycle, hang in
    any phase, crash, nonzero exit, malformed or missing output, missing
-   capability, slow start, child and grandchild processes, and memory growth.
-   An in-process fake would not test BEN-004.
+   capability, slow start, child and grandchild processes, memory growth, and
+   a configurable build identity and speed or memory factor. The last two let
+   the build-comparison path be tested without an Engine. An in-process fake
+   would not test BEN-004.
 3. **Provider lifecycle.** The interface has the BEN-002 phases: discover,
    capabilities, preflight, start, load, warmup, generate, collect, unload, stop
    and verify termination. Each phase returns `Supported(outcome)` or
@@ -115,21 +138,26 @@ infeasible records the evidence and stops instead of substituting another.
    library version. No provider ever receives a writable path inside the store.
    Provider output goes to a per-trial scratch directory, which the runner
    verifies and then imports.
-6. **Suites.** Suites are TOML with `suite_revision = 1`. Unknown keys are
-   rejected. The digest is SHA-256 over the exact file bytes, and the run keeps
-   an immutable copy. The JSON Schema for suites and run records is published
-   under `schemas/benchmark/v1/`. Provider mappings carry the
-   provider-specific requested settings. The runner stores both requested and
-   effective settings and reports every mismatch (BEN-006, BEN-007).
+6. **Suites and provider instances.** Suites are TOML with
+   `suite_revision = 1`. Unknown keys are rejected. The digest is SHA-256 over
+   the exact file bytes, and the run keeps an immutable copy. The JSON Schema
+   for suites and run records is published under `schemas/benchmark/v1/`.
+   A suite lists provider *instances*, not provider kinds. Each instance has a
+   suite-local ID, an adapter kind (`mock`, `resut-engine`, `mflux`,
+   `diffusers`), its explicit executable paths and its provider-specific
+   requested settings. The same kind may appear several times. The runner stores
+   requested and effective settings and reports every mismatch (BEN-006,
+   BEN-007).
 7. **Counterbalanced schedule.** A run consists of `rounds` rounds. Each round
-   runs every provider's full block once: start, cold trial where applicable,
+   runs every instance's full block once: start, cold trial where applicable,
    warmups, measured repetitions, teardown and recovery check. Block order
    follows a cyclic Latin square, so `rounds` must be a multiple of the number
-   of providers. For two providers this gives the ABBA pattern. The default is
-   one warmup and five measured repetitions per block (requirements §9.3), with
-   `rounds` equal to the number of providers. The schedule is computed before the
-   first trial and stored in the run. This balances position against drift. It
-   does not claim carryover balance, and the report says so.
+   of instances. For two instances, such as a baseline and a candidate Engine
+   build, this gives the ABBA pattern. The default is one warmup and five
+   measured repetitions per block (requirements §9.3), with `rounds` equal to the
+   number of instances. The schedule is computed before the first trial and
+   stored in the run. This balances position against drift. It does not claim
+   carryover balance, and the report says so.
 8. **External measurement.** Wall time uses the host monotonic clock from spawn
    or request to verified output. For per-invocation providers, the runner
    collects the child's `ru_maxrss` and its lifetime maximum physical footprint
@@ -162,7 +190,7 @@ infeasible records the evidence and stops instead of substituting another.
     `resut --version --json` and `resut capabilities --json` against a pinned
     inclusive revision range before any work (Engine ADR 0004). It validates
     every machine document it reads against the copied schemas. It branches on
-    exit codes and stable error codes only (Engine ADR 0001). Each run uses its
+    exit codes and stable error codes only (Engine ADR 0001). Each block uses its
     own `RESUT_DATA_ROOT` and `RESUT_RUNTIME_ROOT`. The model store root is
     explicit configuration and is opened only for reading generation. The
     adapter never runs `model import`, `convert` or `remove` during a run.
@@ -175,8 +203,35 @@ infeasible records the evidence and stops instead of substituting another.
     process metrics and never replace them.
 13. **Binary pinning (REL-015).** Every provider entry point, Python
     interpreter and venv lock (`pip freeze` digest) is hashed at preflight and
-    again at teardown. A change invalidates the block, and `resume` refuses
-    incompatible trials. See U6 for the Engine measurement lock.
+    again at teardown. For an Engine instance this covers both `resut` and the
+    sibling `resutd` it launches. A change invalidates the block, and `resume`
+    refuses incompatible trials. See U6 for the Engine measurement lock.
+14. **Engine build identity and instances.** An Engine instance's label comes
+    from what the build reports: `git_commit`, `dirty`, `variant`,
+    `engine_version`, `profile` and `features` from `resut --version --json`,
+    plus the measured digests of `resut` and `resutd`. The suite-local ID is
+    only a name. A Cargo rebuild overwrites `build/target/release` in place, so
+    each build to be compared must be in its own directory (for example a copied
+    pair under `build/engines/<commit>/`). Preflight refuses two instances with
+    the same `resutd` digest unless the suite declares an explicit A/A control,
+    which is useful for measuring noise. A `dirty` build is accepted but labelled
+    not reproducible in every report and comparison. If an instance's
+    capabilities do not accept the suite's model revision, profile or settings,
+    that instance is `unsupported` for the workload and is never coerced.
+15. **Comparison verdicts.** `compare` reads a thresholds file whose SHA-256
+    and creation time are recorded before the candidate's first measured trial
+    (BEN-012). It holds a relative budget per metric and phase: process-cold,
+    model-cold and warm wall time; external RSS and footprint; and the Engine
+    allocator peak. For each metric it reports both medians, the relative delta
+    with its denominator, and a 95% percentile-bootstrap interval for the ratio
+    of medians. The bootstrap uses a fixed seed, recorded with the resample
+    count. The verdict is `regressed` or `improved` when the whole interval lies
+    beyond the budget, `within_budget` when it lies inside, and `inconclusive`
+    when it straddles a bound. Each outcome has its own exit status, so CI can
+    gate on `regressed` and treat `inconclusive` separately. An interval rather
+    than a bare median stops a five-sample run from claiming a change it cannot
+    support (requirements §9.3 step 6). Fixing the seed makes verdicts
+    reproducible.
 
 ### M1 — Workspace, provider lifecycle and mock provider
 
@@ -191,8 +246,8 @@ infeasible records the evidence and stops instead of substituting another.
   interface-only adapter contract (stdout, exit, declared files; stderr retained
   only). Implement process-group spawning, per-phase deadlines, cancellation on
   SIGINT/SIGTERM and verified termination (decision 4). Build the mock provider
-  with per-invocation and resident modes and the failure scenarios from
-  decision 2. Implement `resut-bench engines discover --json` and a minimal
+  with per-invocation and resident modes and the scenarios from decision 2.
+  Implement `resut-bench engines discover --json` and a minimal
   `resut-bench probe --provider mock` that runs one lifecycle without a store.
   Document the exit codes this milestone introduces.
 - **Acceptance:** tests exercise every phase in both lifecycle modes, including
@@ -212,31 +267,35 @@ infeasible records the evidence and stops instead of substituting another.
 - **Role:** Codex implementation session (sandboxed) · **Branch:**
   `m/M2-suites-runs`
 - **Outcome:** `validate`, `run`, `resume` and `runs list|show` work end to end
-  with the mock. Trials persist incrementally and survive a kill.
-- **Do:** implement suite revision 1 (decision 6), including model identity and
-  revision, prompts, dimensions, seeds, steps, scheduler, precision,
-  repetition and warmup policy, rounds, host policy, comparison category and
-  provider mappings. Publish the suite and run JSON Schemas with fixtures. Build
-  the run store (decision 5), the runner lock (decision 10, without the
-  cooperating option), the counterbalanced schedule (decision 7) and per-trial
-  records. Records include trial ID, provider job ID when available, schedule
-  position, timestamps, warmup exclusion, status, failure reason, requested and
-  effective settings, output hashes and provenance (DAT-001/002, BEN-008).
-  Record the environment identity, and treat any environment change on resume as
-  a new run or an explicit invalidation (BEN-010). Bound disk use, keep user
-  exports, and handle unknown store revisions read-only (DAT-003). Record the
-  M2 contract freeze, exit codes and compatibility policy in an ADR under
-  `docs/adr/`.
+  with the mock, including several instances of one provider kind. Trials
+  persist incrementally and survive a kill.
+- **Do:** implement suite revision 1 with provider instances (decision 6). It
+  covers model identity and revision, prompts, dimensions, seeds, steps,
+  scheduler, precision, repetition and warmup policy, rounds, host policy,
+  comparison category and per-instance settings. Publish the suite and run JSON
+  Schemas with fixtures. Build the run store (decision 5), the runner lock
+  (decision 10, without the cooperating option), the counterbalanced schedule
+  over instances (decision 7) and per-trial records. Records include instance
+  ID, the build identity the instance reported, trial ID, provider job ID when
+  available, schedule position, timestamps, warmup exclusion, status, failure
+  reason, requested and effective settings, output hashes and provenance
+  (DAT-001/002, BEN-008). Record the environment identity, and treat any
+  environment change on resume as a new run or an explicit invalidation
+  (BEN-010). Bound disk use, keep user exports, and handle unknown store
+  revisions read-only (DAT-003). Record the M2 contract freeze, exit codes and
+  compatibility policy in an ADR under `docs/adr/`.
 - **Acceptance:** suite tests accept valid fixtures and reject unknown keys,
-  wrong types, a digest mismatch and an unsupported revision. Schedule tests
-  prove position balance for two and three providers and reject `rounds` that
-  are not a multiple of the provider count. The same suite and seed reproduce the
-  same schedule. Killing the runner mid-run (SIGKILL in a test) and then
-  resuming keeps every finished trial, accepts no duplicate trial ID and leaves
-  no orphan process (AT-10). Resume after a changed suite digest or provider
-  digest is refused. A second runner instance gets a structured `busy` status
-  and does not contend (BEN-003). Tests cover a disk-full write (simulated
-  quota or injected error) and an atomic-commit crash window.
+  wrong types, a digest mismatch, an unsupported revision and duplicate instance
+  IDs. A run with two mock instances that report different build identities
+  stores each trial under the right instance and identity. Schedule tests prove
+  position balance for two and three instances and reject `rounds` that are not
+  a multiple of the instance count. The same suite and seed reproduce the same
+  schedule. Killing the runner mid-run (SIGKILL in a test) and then resuming keeps
+  every finished trial, accepts no duplicate trial ID and leaves no orphan
+  process (AT-10). Resume after a changed suite digest or provider digest is
+  refused. A second runner instance gets a structured `busy` status and does not
+  contend (BEN-003). Tests cover a disk-full write (simulated quota or injected
+  error) and an atomic-commit crash window.
 - **Stop:** no external memory collectors, host checks or real providers. Report
   output is JSON records only.
 
@@ -269,14 +328,92 @@ infeasible records the evidence and stops instead of substituting another.
   check is recorded with its tier.
 - **Stop:** no real image providers yet.
 
-### M4 — MFLUX and Diffusers adapters and the Engine-absent Klein baseline
+### M4 — Resut Engine provider and build-versus-build runs
+
+- **Status:** todo (needs U3 and U5 before the real tier)
+- **Role:** Codex implementation session (unsandboxed on the reference Mac for
+  the real tier) · **Branch:** `m/M4-engine-provider`
+- **Outcome:** the Engine runs as an optional resident provider through its
+  public CLI only. One suite can measure two or more Engine builds in the same
+  counterbalanced run. This produces the first Engine Klein baseline.
+- **Do:** copy the Engine's revision 1 schemas and conformance fixtures at a
+  recorded Engine commit into `schemas/engine/v1/` with a SHA-256 manifest.
+  Implement the Engine adapter (decisions 11–14): handshake and revision range,
+  separate data and runtime roots per block, `start`, blocking `generate --json`,
+  `model list --json` residency, `artifact` verification, `stop`, and
+  termination verification of `resutd`. Label each instance with its reported
+  build identity and binary digests, refuse identical builds unless the suite
+  declares an A/A control, and label `dirty` builds. Map cold, model-cold and warm
+  phases as decision 12 defines them. Import the result's allocator counters as
+  provider-internal metrics. Treat refusal codes (`resource_refused`,
+  `unsupported_*`, `incompatible_version`) as structured unsupported or failed
+  trials, never as retries. Add `suites/engine-klein-builds.toml`: 512 × 512,
+  four steps, seed 42, the G2 prompt, and two Engine instances (`baseline`,
+  `candidate`) with two rounds. FLUX guidance is fixed at 1.0. Also document a
+  short README workflow for preparing two builds side by side.
+- **Acceptance:** contract tests validate every copied fixture and check
+  compatible and incompatible version and capability documents. An out-of-range
+  revision fails cleanly before work (AT-16). Tests run with stand-in executables
+  that replay fixture documents with two different build identities, and need no
+  Engine build. They show per-instance labelling, refusal of identical digests
+  without an A/A declaration, a `dirty` label, and an instance that is
+  unsupported for the workload. The full suite still passes with no Engine
+  present (BEN-001). On the reference Mac, the store from U5 is used with two real
+  Engine builds: the current `main` and either an earlier commit or an A/A copy
+  if no second build exists. The paired Klein suite completes both rounds in
+  ABBA order. It reports external wall time, RSS and footprint for the CLI and
+  the sampled daemon separately. It reports Engine-internal allocator peaks
+  separately, labels process-cold, model-cold and warm trials, and leaves no
+  `resutd` running. Binary digests are unchanged at teardown.
+- **Stop:** no verdicts or HTML yet (M5). No Z-Image timing. Never mutate the
+  Engine model store, link Engine crates, or read Engine source beyond its
+  README, schemas, ADRs and validation results.
+
+### M5 — Reports and comparisons, including Engine build verdicts
+
+- **Status:** todo
+- **Role:** Codex implementation session (sandboxed; the real-run rendering
+  check reads M4 results and needs no GPU) · **Branch:** `m/M5-reports-compare`
+- **Outcome:** offline JSON and self-contained HTML reports, and a CI-usable
+  `compare` that gives speed and memory verdicts between Engine builds, within
+  one paired run or across separate runs.
+- **Do:** add `crates/reporting`. Implement `report <run> --format json|html`
+  with embedded assets and no network. The report shows aligned prompts, seeds
+  and images; effective settings; per-instance build identity; raw trials;
+  median, min–max and IQR where meaningful; counts, exclusions and failures;
+  missing data with reasons; schedule order; host state; and comparability labels
+  (BEN-011, AT-12). p95 appears only above a declared sample count. Implement
+  `compare` (decision 15) in two forms. The within-run form
+  (`compare --run R --baseline-instance A --candidate-instance B`) compares two
+  instances of one paired run. The cross-run form
+  (`compare --baseline R1 --candidate R2`) compares separate runs. It accepts only
+  an identical suite digest, workload, comparison category and host policy, and
+  matching environment identity (hardware, OS version). Any difference is
+  rejected unless an explicit flag allows it, and then it is labelled in the
+  output. Both forms take `--thresholds FILE`, flag budget breaches with distinct
+  exit statuses, and also cover same-commit instrumentation pairs (BEN-012,
+  GOV-005).
+- **Acceptance:** golden tests on mock runs, with mock builds set 20% slower
+  and 20% lighter, give `regressed` for time and `improved` for memory. An A/A
+  mock pair gives `within_budget`. A three-sample noisy pair gives
+  `inconclusive`. Further tests show that a thresholds file created after the
+  candidate's first measured trial is rejected, that cross-run comparisons with
+  a changed suite or OS are rejected without the flag and labelled with it, and
+  that a `dirty` build carries its label into the verdict. Reports render missing
+  metrics, failed trials, compromised blocks and mixed categories. The HTML opens
+  offline from a copied directory, and a scan finds no external references. The
+  M4 real paired run renders, and its comparison runs with a recorded thresholds
+  file.
+- **Stop:** no evidence-bundle export, quality judgments or GUI.
+
+### M6 — MFLUX and Diffusers adapters and the cross-provider Klein baseline
 
 - **Status:** todo
 - **Role:** Codex implementation session (unsandboxed on the reference Mac for
-  the real tier) · **Branch:** `m/M4-mflux-diffusers`
+  the real tier) · **Branch:** `m/M6-mflux-diffusers`
 - **Outcome:** `resut-bench` runs the pinned Klein 4B workload on MFLUX and
-  Diffusers with the Engine absent. The result is a counterbalanced,
-  practical-performance baseline that replaces the G2 single-order figures.
+  Diffusers. One counterbalanced run compares them with the Engine in the
+  practical-performance category, replacing the G2 single-order figures.
 - **Do:** implement two per-invocation adapters against the G2-qualified
   interfaces. MFLUX 0.24.0 uses its published CLI and metadata JSON. Diffusers
   0.43.0 uses a small benchmark-owned Python entry point under
@@ -287,65 +424,31 @@ infeasible records the evidence and stops instead of substituting another.
   and the entry-point hashes, and never downloads (BEN-005, NFR-005; Hub
   offline variables set). Record effective settings and the BEN-007 differences:
   scheduler, timesteps where exported, RNG and initial-noise support. Add
-  `suites/klein-4b-practical.toml` (512 × 512, four steps, seed 42, the G2
-  prompt, two rounds, one warmup and five measured trials per block).
+  `suites/klein-4b-practical.toml`, using the M4 workload with Engine, MFLUX and
+  Diffusers instances in three rounds.
 - **Acceptance:** the pure tier runs adapter contract tests against recorded,
-  sanitized fixture outputs of both providers (no weights). On the reference Mac
-  with `RESUT_BENCH_REAL=1` and no `resut` executable available, the Klein suite
-  completes both rounds in ABBA order (AT-09). It records RSS and footprint
-  separately for both providers and decodes and hashes every PNG. It labels the
-  comparison practical performance with RNG and scheduler equivalence not
-  established. A numerical-equivalence claim for this pair is refused (AT-11).
-  Host recovery passes at every block boundary, or the run records the refusal.
-  The report compares medians and ranges with the G2 figures and explains any
-  difference.
-- **Stop:** no Z-Image timing. No Engine adapter. No new provider installs or
-  version changes beyond those G2 authorized.
+  sanitized fixture outputs of both providers (no weights). On the reference
+  Mac, a two-provider run with no `resut` executable available completes in ABBA
+  order (AT-09, BEN-001). The three-provider suite completes three rounds in
+  Latin-square order. Both runs record RSS and footprint separately, decode and
+  hash every PNG, and label the comparison practical performance with RNG and
+  scheduler equivalence not established. A numerical-equivalence claim is
+  refused (AT-11). Host recovery passes at every block boundary, or the run
+  records the refusal. The M5 report compares medians and ranges with the G2
+  figures and explains any difference.
+- **Stop:** no Z-Image timing. No new provider installs or version changes
+  beyond those G2 authorized.
 
-### M5 — Resut Engine CLI provider and three-provider Klein baseline
-
-- **Status:** todo (needs U5 before the real tier)
-- **Role:** Codex implementation session (unsandboxed on the reference Mac for
-  the real tier) · **Branch:** `m/M5-engine-provider`
-- **Outcome:** the Engine runs as one optional resident provider through its
-  public CLI only. The Klein workload has a counterbalanced three-provider
-  baseline.
-- **Do:** copy the Engine's revision 1 schemas and conformance fixtures at a
-  recorded Engine commit into `schemas/engine/v1/` with a SHA-256 manifest.
-  Implement the Engine adapter (decisions 11–13): handshake and revision range,
-  isolated data and runtime roots, `start`, blocking `generate --json`,
-  `model list --json` residency, `artifact` verification, `stop`, and
-  termination verification of `resutd`. Map cold, model-cold and warm phases as
-  decision 12 defines them. Import the result's allocator counters as
-  provider-internal metrics. Treat refusal codes (`resource_refused`,
-  `unsupported_*`, `incompatible_version`) as structured unsupported or failed
-  trials, never as retries. Add an Engine mapping to the Klein suite. FLUX
-  accepts 512 × 512 and four steps; guidance is fixed at 1.0.
-- **Acceptance:** contract tests validate every copied fixture and check
-  compatible and incompatible version and capability documents. An out-of-range
-  revision fails cleanly before work (AT-16). Tests run with a stand-in
-  executable that replays fixture documents and need no Engine build. The full
-  suite still passes with no Engine present (BEN-001). On the reference Mac,
-  with the configured Engine binary and the store from U5, the three-provider
-  Klein suite runs three rounds in Latin-square order. It reports external wall
-  time, RSS and footprint for both the CLI and the sampled daemon. It reports
-  Engine-internal allocator peaks separately, labels process-cold, model-cold and
-  warm trials, and leaves no `resutd` running afterwards. Binary digests are
-  unchanged at teardown.
-- **Stop:** no Z-Image timing. Never mutate the Engine model store, link Engine
-  crates, or read Engine source beyond its README, schemas, ADRs and validation
-  results.
-
-### M6 — Repeatable Z-Image swap recovery
+### M7 — Repeatable Z-Image swap recovery
 
 - **Status:** todo
 - **Role:** Codex implementation session (unsandboxed on the reference Mac) ·
-  **Branch:** `m/M6-z-image-recovery`
+  **Branch:** `m/M7-z-image-recovery`
 - **Outcome:** evidence-based, repeatable host recovery for Z-Image on each
   provider that generates it. A proposed recovery policy goes to the decision
-  owner before any Z-Image timing baseline.
+  owner before any Z-Image timing baseline or Z-Image build verdict.
 - **Do:** with the runner's host controls, run repeated Z-Image Turbo blocks
-  per provider (MFLUX, Diffusers, Engine) at the pinned revision. Each block runs
+  per provider (Engine, MFLUX, Diffusers) at the pinned revision. Each block runs
   a fixed small workload, separated by teardown and a bounded recovery window.
   Record swap, free memory and pressure before, during (sampled) and after each
   block. Record time-to-recovery and whether swap returns within tolerance. Vary
@@ -354,7 +457,7 @@ infeasible records the evidence and stops instead of substituting another.
   and an alternating FLUX/Z-Image epoch, because G6c's CLI serving recovered but
   its combined replay did not. Report observations only. Do not tune providers
   to pass.
-- **Deliver:** `docs/validation/M6-z-image-recovery.md` with commands,
+- **Deliver:** `docs/validation/M7-z-image-recovery.md` with commands,
   observations, which conditions recover repeatably, and a proposed Z-Image
   `host_policy`: tolerances, recovery window, minimum free memory and block
   order constraints. Include a recommendation for each provider.
@@ -362,33 +465,8 @@ infeasible records the evidence and stops instead of substituting another.
   reason why a provider cannot reach that number. Every block's host state is
   retained. The proposed policy is reproducible from the recorded runs. Status
   ends `needs-user` for U3.
-- **Stop:** no Z-Image timing or memory baseline, and no change to G2 or Klein
-  tolerances.
-
-### M7 — Reports and comparisons
-
-- **Status:** todo
-- **Role:** Codex implementation session (sandboxed) · **Branch:**
-  `m/M7-reports-compare`
-- **Outcome:** offline JSON and self-contained HTML reports and a CI-usable
-  baseline/candidate comparison.
-- **Do:** add `crates/reporting`. Implement `report <run> --format json|html`
-  with embedded assets and no network. The report shows aligned prompts, seeds
-  and images; effective settings; raw trials; median, min–max and IQR where
-  meaningful; counts, exclusions and failures; missing data with reasons;
-  schedule order; host state; and comparability labels (BEN-011, AT-12).
-  p95 appears only above a declared sample count. Implement
-  `compare --baseline --candidate --json`. It rejects incompatible suites,
-  categories or environments, applies thresholds declared before the candidate
-  run, flags exceeded budgets with a CI-suitable exit status, and supports
-  same-commit instrumentation pairs (BEN-012, GOV-005).
-- **Acceptance:** golden tests on mock runs cover reports with missing metrics,
-  failed trials, compromised blocks and mixed categories. The HTML report opens
-  offline from a copied directory, with no external references found by a scan.
-  Compare tests cover pass, budget exceeded, incompatible manifests and
-  thresholds declared after the run (rejected). The M4 and M5 real runs render
-  correctly.
-- **Stop:** no evidence-bundle export, quality judgments or GUI.
+- **Stop:** no Z-Image timing or memory baseline, and no change to the Klein
+  host policy.
 
 ### M8 — Evidence-bundle export (G4 completion)
 
@@ -406,11 +484,11 @@ infeasible records the evidence and stops instead of substituting another.
   Verification checks revision dispatch, closed shapes, portable-path rules,
   duplicate and colliding paths, byte lengths and digests (Engine ADR 0007).
   Map measurements one-to-one (decision 8). Under U2's recommended option, only
-  Engine-provider trials export. Other providers return a structured
-  `unsupported` status naming the missing provider-neutral identity, and nothing
-  is fabricated.
+  Engine-provider trials export, each carrying its own build identity. Other
+  providers return a structured `unsupported` status naming the missing
+  provider-neutral identity, and nothing is fabricated.
 - **Acceptance:** every copied evidence fixture gives its labelled result. A real
-  M5 Engine trial exports, verifies, still verifies after being copied to
+  M4 Engine trial exports, verifies, still verifies after being copied to
   another root, and fails with `integrity_failed` after tampering or a missing
   file. A secret and absolute-path scan of the bundle is clean. Exporting an
   MFLUX trial gives the documented unsupported status. Fixture exchange with a
@@ -456,30 +534,34 @@ infeasible records the evidence and stops instead of substituting another.
     from BEN-013.
   *Recommendation:* option a. It ships a verified export now, keeps the schema
   Engine-owned, and needs a small Engine follow-up milestone.
-- **U3 — Freezing recovery tolerances (OD-07).** The G2 screening values (15%
-  free-memory floor, 512 MiB swap increase, no thermal warning) stay as
-  provisional Klein defaults. *Recommendation:* adopt them as the Klein host
-  policy at M4. Freeze the Z-Image policy from M6's evidence before any Z-Image
-  baseline.
+- **U3 — Recovery tolerances (OD-07).** The Engine provider now lands in M4, so
+  the Klein host policy is needed then, before MFLUX and Diffusers.
+  *Recommendation:* adopt the G2 screening values (15% free-memory floor,
+  512 MiB swap increase, no thermal warning) as the provisional Klein policy when
+  M4's real tier starts. Revisit them after M6, once three providers have run
+  under them. Freeze the Z-Image policy from M7's evidence before any Z-Image
+  baseline or build verdict.
 - **U4 — Siliconed qualification.** Qualifying Siliconed launches its GUI app
   and writes to its own application state, and it may need interactive license
-  acceptance. *Recommendation:* defer until M5 is accepted. Then authorize M9
+  acceptance. *Recommendation:* defer until M6 is accepted. Then authorize M9
   with writes limited to Siliconed's own container, no license acceptance by the
   agent, and no model downloads.
-- **U5 — Engine model store for M5–M6.** A Benchmark-owned Engine store needs
-  about 78 GiB for both models. The reference Mac had 58 GiB free on
+- **U5 — Engine model store for M4 onward.** A Benchmark-owned Engine store
+  needs about 78 GiB for both models. The reference Mac had 58 GiB free on
   2026-12-07, and a FLUX-only store needs about 28 GiB. *Recommendation:* point
-  the adapter at the Engine's retained verified store
-  (`resut-engine/build/g6a-model-store`) as read-only configuration. The daemon
+  every Engine instance at the Engine's retained verified store
+  (`resut-engine/build/g6a-model-store`) as read-only configuration. Each daemon
   gets run-owned data and runtime roots. Real runs hold the workspace GPU lock,
-  so they never overlap an Engine session. This is a runtime path setting, not
-  a build dependency.
+  so they never overlap an Engine session. This is a runtime path setting, not a
+  build dependency. Builds being compared must accept the same store conversion
+  revision. Otherwise the run reports that instance as unsupported.
 - **U6 — Engine measurement lock (REL-015 / Engine REL-014).** The Engine's
   published maintenance lock grants an idle lease that stops new work, so it
   cannot protect a generating run. The Engine has no managed activation yet.
-  *Recommendation:* accept digest pinning before and after each block as the
-  interim REL-015 control (decision 13). Ask the Engine for a lease that is
-  compatible with measurement before it ships managed installation.
+  *Recommendation:* accept digest pinning of `resut` and `resutd` before and
+  after each block as the interim REL-015 control (decision 13). Ask the Engine
+  for a lease that is compatible with measurement before it ships managed
+  installation.
 
 ### Next action
 
