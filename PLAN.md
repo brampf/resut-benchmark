@@ -234,7 +234,7 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M1 — Workspace, provider lifecycle and mock provider
 
-- **Status:** review (approved 2026-12-07, U1)
+- **Status:** done (Claude review 2026-12-07: approve, no blocking findings; merged to `main`)
 - **Role:** Codex implementation session (sandboxed; no GPU) · **Branch:**
   `m/M1-workspace-mock`
 - **Candidate:** `868fa582dc548016296a5d6544306b31c0e949a0`
@@ -251,6 +251,24 @@ infeasible records the evidence and stops instead of substituting another.
   covers the observed owned tree and process group. A process that detaches and
   reparents between observations can escape a snapshot. Real providers, GPU,
   and other platforms were not tested.
+- **Review:** candidate `868fa58` (+ status commit `b33074a`). The reviewer read
+  the full diff and ran `cargo fmt --check`, locked Clippy, and
+  `cargo test --locked --workspace` three times (5 passed, 1 subprocess fixture,
+  about 7 s each, no flakes). `cargo tree` had no Engine crate, and the CLI
+  checks covered discovery, probes in both modes and usage exit code 2. No test
+  temporary directories were left behind. Acceptance met: every phase in both
+  modes, a hang per applicable phase at its deadline, distinct fault statuses,
+  stderr not affecting outcomes, no orphan after a hang or runner interruption,
+  and the unrelated same-name process survived. Follow-ups (not blocking):
+  1. `probe` creates its scratch directory beside the executable. M2 moves
+     scratch under the run store or a private temporary root (decision 5) so an
+     installed, read-only binary still works.
+  2. An escaped descendant (setsid or a daemon) is reported compromised, but no
+     test covers it. M4 must test this path. `resut start` launches `resutd`,
+     which is stopped only through `resut stop` (decision 4).
+  3. A phase that succeeds after its deadline has passed is reported as
+     `deadline_exceeded`. This is conservative and acceptable. Keep it
+     documented when M3 adds timing.
 - **Outcome:** a building Cargo workspace whose `resut-bench` binary drives the
   mock provider through every lifecycle phase as a real external process, with
   owned-process cleanup proven by tests.
@@ -596,5 +614,6 @@ the decision.
 
 ### Next action
 
-Claude reviews the M1 candidate on `m/M1-workspace-mock`. M2 starts only after
-the decision owner's go-ahead.
+M1 is done. M2 (suites, run store, schedule and resume) waits for the decision
+owner's go-ahead. It then runs in a fresh, sandboxed Codex implementation
+session.
