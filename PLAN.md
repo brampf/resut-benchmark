@@ -663,7 +663,8 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M6 — MFLUX and Diffusers adapters and the cross-provider Klein baseline
 
-- **Status:** todo
+- **Status:** in progress (go-ahead from the user on 2026-12-07, "Yes, run
+  through M9": M6–M9 in order without a go-ahead between milestones)
 - **Role:** Codex implementation session (unsandboxed on the reference Mac for
   the real tier) · **Branch:** `m/M6-mflux-diffusers`
 - **Outcome:** `resut-bench` runs the pinned Klein 4B workload on MFLUX and
@@ -838,5 +839,10 @@ the decision.
 
 ### Next action
 
-M5 is done. M6 (MFLUX and Diffusers adapters and the cross-provider Klein
-baseline) waits for the decision owner's go-ahead.
+M6 is in progress in a fresh sandboxed Codex implementation session on
+`m/M6-mflux-diffusers` (pure tier). The G2 project-local environments
+(`build/venvs/`, `build/g2/tools/uv`) no longer exist; the pinned Hub snapshots
+remain. Recreating the environments with the G2 setup commands, and every real
+run, happen only after the user confirms them directly in the reviewer session.
+M7, M8 and M9 follow in order under the same go-ahead; M7 ends `needs-user`
+for U3, and M9 stays within the U4 scope.
