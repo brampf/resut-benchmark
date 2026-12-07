@@ -1,8 +1,8 @@
 # ADR 0001 — Benchmark suite, run and store contracts
 
 - **Date** 2026-12-07
-- **Status** M2 implementation candidate, pending independent review
-- **Requirements** BEN-002/003/004/006/007/008/010, DAT-001/002/003, REL-002/003 and AT-10
+- **Status** Updated by the M3 implementation candidate, pending independent review
+- **Requirements** BEN-002/003/004/006/007/008/009/010, DAT-001/002/003/005, REL-002/003 and AT-10
 
 ## Suite and schedule
 
@@ -20,8 +20,7 @@ discovery reply. Several instances can use the same adapter or executable.
 Revision 1 recognizes `mock`, `resut-engine`, `mflux` and `diffusers` as
 adapter kinds. M2 implements the mock and its closed settings for mode and
 scenario path. Running an instance of another adapter kind returns
-`unsupported`. Configured host policy and comparison category are retained
-as input for later checks. Mock settings and outputs are synthetic.
+`unsupported`. Runs retain the effective host policy and comparison category. Mock settings and outputs are synthetic.
 
 Rounds default to the instance count and must be a positive multiple of
 that count. The first round follows suite order. Each subsequent round
@@ -37,8 +36,8 @@ warmup trials carry the warmup exclusion flag.
 
 ## Records and resume
 
-The [run JSON Schema](../../schemas/benchmark/v1/run.schema.json) identifies
-`run_revision = 1`. A run stores the exact suite copy by SHA-256, the
+The [run JSON Schema](../../schemas/benchmark/v2/run.schema.json) identifies
+`run_revision = 2`. A run stores the exact suite copy by SHA-256, the
 absolute source path for local resume checks, the schedule, environment and
 provider identities. Each trial carries its own ID, suite-local instance
 and reported build IDs, block position, warmup exclusion, start and finish
@@ -46,8 +45,7 @@ Unix timestamps in milliseconds, status, failure details, requested and
 effective settings, and output and diagnostic references with hashes and
 provenance. Provider job ID is null when the interface supplies none. A
 settings mismatch records each differing key, including missing and
-additional values. These timestamps support audit and ordering. Duration
-and resource measurement are scheduled for M3.
+additional values. These timestamps support audit and ordering.
 
 `resume RUN_ID` verifies the immutable suite and compares the original source
 bytes when the source still exists. If it has been moved or removed,
@@ -83,6 +81,72 @@ when read from the store. A new attempt can produce different bytes.
 Provider failure ends the run. Resuming a compatible terminal run returns
 its existing result.
 
+## Metrics and host controls
+
+Each generation records an elapsed observation from the monotonic host
+clock. The boundary begins immediately before spawning the child or
+exchanging the resident request and ends at output verification or
+failure. If a per-invocation exchange fails, the measurement stops before
+forced cleanup. A result verified after its deadline keeps the elapsed
+measurement and `deadline_exceeded` status. Warmup setup and collection
+after verified generate are outside this timing boundary.
+
+The runner waits for its own child with `waitid(WEXITED | WNOWAIT)`, queries
+`proc_pid_rusage(RUSAGE_INFO_V4)` for that child's
+`ri_lifetime_max_phys_footprint`, then reaps it with `wait4` to obtain
+`ru_maxrss`. The two process-scope byte counters use the `high_water`
+method. Resident trials poll live `ri_resident_size` and
+`ri_phys_footprint` after sending the generate request until observing its
+reply. The trial records separate `sampled_peak` values, the count of live
+kernel samples and the configured target interval. The event loop and
+macOS scheduling can shift the actual timestamps or miss short peaks.
+The same lifetime counters are collected on resident teardown and stored
+on the block attempt. A metric records measured, estimated or unavailable
+status. Unavailable data includes a null value and a reason.
+
+The immutable suite defines the sample interval and recovery policy. Older
+revision 1 suites can omit these fields and use the explicit M3 defaults
+documented in the [README](../../README.md#measurement-and-host-policy).
+Sampling accepts 1–60,000 ms and recovery accepts 0–300,000 ms. Memory
+pressure warnings and critical states fail the screen. Free memory below
+15%, swap growth greater than 512 MiB over the captured run baseline,
+and a thermal warning fail the default policy. The process screen matches
+configured names exactly and excludes owned processes by PID and start
+time. Default names are empty. When macOS withholds some process names,
+an incomplete screen reports visible matches as a lower bound and still
+enforces them. An incomplete screen with no visible matches is unavailable. macOS inputs come from the memorystatus
+pressure sysctl, the read-only `memorystatus_get_level` percentage,
+the swap usage sysctl, IOKit thermal warning level and libproc names.
+The thermal probe maps normal, warning and critical. Other successful
+IOKit return levels, including Danger (5) and Trap (110), are recorded as
+unavailable with the numeric level in the reason.
+
+The runner stores the run baseline and each block's preflight and teardown
+checks. A check retains its first host snapshot, the last retry snapshot
+when it polls, elapsed recovery time and outstanding violations. Recovery
+waits in intervals of up to 100 ms within the configured window, including a final
+probe at its end. An unavailable field neither triggers a violation nor
+clears a previously observed violation within the check. A missing swap
+baseline disables the swap delta check for that run. Resume keeps that
+baseline and makes a fresh admission check. The default `refuse` policy
+records a refused block attempt when its admission check fails. When
+recovery after teardown fails, it keeps the completed block, counts it in
+`finished_blocks`, and records the violation in `host_after`. If another
+block is scheduled, the run ends `host_refused` before creating that
+block's attempt. After final teardown, the run completes with the same
+host evidence. Under `compromised`, successful blocks with remaining
+violations are completed
+for scheduling and excluded from statistics. A trial's displayed
+`host_compromised` flag includes pre-block and post-teardown findings
+without rewriting its committed data. Provider and cleanup failures
+still stop the run regardless of host policy.
+
+An optional absolute `cooperating_lock` file is held by the same worker
+before provider discovery through teardown and host recovery. Both
+runner and cooperating locks use exclusive nonblocking `flock`; use
+`lockf -k` for external holders so processes continue to lock the same
+inode. The runner leaves the lock file in place.
+
 ## Store and process ownership
 
 `RESUT_BENCH_DATA_ROOT` selects an absolute data root. The default is
@@ -101,7 +165,7 @@ the durable `store/` directory. Each trial gets a fresh scratch directory.
 output bytes and retained stderr. Providers receive scratch destinations.
 
 The SQLite index uses bundled SQLite, rollback journals and
-`PRAGMA user_version = 2`. The writer stages each content-addressed object
+`PRAGMA user_version = 3`. The writer stages each content-addressed object
 on the same volume, fsyncs the file, renames it to its SHA-256 pathname, and
 fsyncs its directory before committing the rows that reference it. Store
 reads verify referenced bytes and digests. The next writer reclaims
@@ -116,12 +180,13 @@ retry the same run if capacity is available.
 
 The runner inspects a store's revision read-only before acquiring a writer
 lock or creating store files. Unsupported revisions are refused without
-migration, record interpretation or cleanup. Store revision 1 was used by
-the first review candidate and lacks the block-attempt history required
-by this contract. The revised candidate opens those stores read-only and
-refuses operations on them. Listing and showing known
-stores use a read-only connection. A journal requiring recovery may need a
-writer before records are available again.
+migration, record interpretation or cleanup. Revision 3 requires the host
+and metric fields introduced with run revision 2. Keep existing revision 1
+or 2 stores intact and use the matching earlier runner to read or export
+their evidence. Select a fresh `RESUT_BENCH_DATA_ROOT` to start new runs
+with the M3 runner. Listing and showing current stores use a read-only
+connection. A journal requiring recovery may need a writer before records
+are available again.
 
 ## Exit status and compatibility
 
@@ -138,8 +203,9 @@ persisted run ID.
 | 2 | Usage error, invalid suite, or unsupported suite revision. Usage diagnostics go to stderr. |
 | 3 | Unsupported adapter or required capability unavailable. |
 | 4 | Process termination could not be verified. |
-| 5 | Run store busy. |
+| 5 | Data-root or cooperating lock busy. |
 | 6 | Incompatible resume or invalidated run. |
+| 7 | Host policy refused work. |
 | 124 | Phase deadline exceeded. |
 | 130 | Cancelled by SIGINT. |
 | 143 | Cancelled by SIGTERM or CLI parent disappearance, if the worker can return a result. |

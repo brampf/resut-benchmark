@@ -7,7 +7,7 @@ use std::{
 };
 
 const SUITE: &[u8] = include_bytes!("../../../schemas/benchmark/v1/fixtures/suite.toml");
-const RUN: &str = include_str!("../../../schemas/benchmark/v1/fixtures/run.json");
+const RUN: &str = include_str!("../../../schemas/benchmark/v2/fixtures/run.json");
 const FIRST: &[u8] = b"resut benchmark mock\n";
 const SECOND: &[u8] = b"unique object at the file-to-SQLite commit boundary";
 

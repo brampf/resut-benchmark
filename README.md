@@ -66,9 +66,56 @@ it cleans up after an interruption. A concurrent run or resume returns `busy` wi
 The normal data root is
 `~/Library/Application Support/de.brampf.resut.benchmark/`. The absolute
 `RESUT_BENCH_DATA_ROOT` override isolates examples and tests. The store
-refuses writes beyond its quota and retains committed evidence. M2 records
-timestamps and host policy. Resource measurements and host policy enforcement
-are planned for M3. [Revision 1 contracts, storage limits and exit codes](docs/adr/0001-benchmark-contracts-v1.md)
+refuses writes beyond its quota and retains committed evidence. The current
+run format is revision 2 and the SQLite store is revision 3.
+[Compatibility, storage limits and exit codes](docs/adr/0001-benchmark-contracts-v1.md)
+
+## Measurement and host policy
+
+`runs show` includes wall time in nanoseconds from provider spawn or request
+to verified output, using the monotonic host clock. A phase that completes
+after its deadline keeps `deadline_exceeded` and the actual elapsed time.
+For a failed exchange, elapsed time ends when the exchange fails, before
+forced teardown.
+
+A per-invocation trial records the child's maximum RSS and lifetime peak
+physical footprint in bytes. A resident trial records a sampled peak for
+each counter, the number of live samples and the target interval. A
+resident block also records its own lifetime high-water counters. The
+counters cover the provider process and can differ. Each value carries
+its unit, source, scope, method and observation status. An unavailable
+value is null with a reason.
+
+The following suite fields are optional. Place the root fields before any
+TOML table. Use an absolute cooperating lock path on a filesystem that
+supports `flock`, and have other holders keep the same file with `lockf -k`.
+A held lock returns `busy` with exit code 5.
+
+```toml
+sample_interval_ms = 10
+# cooperating_lock = "/absolute/path/to/benchmark.lock"
+
+[host_policy]
+minimum_free_memory_percent = 15
+maximum_swap_increase_bytes = 536870912
+require_no_thermal_warning = true
+recovery_timeout_ms = 5000
+on_recovery_failure = "refuse"
+# competing_process_names = ["configured-process-name"]
+```
+
+The runner records memory pressure, free memory, swap, thermal state and
+matching process names before each block and after teardown. Swap growth
+uses the stored run baseline, including on resume. The matcher uses exact
+macOS process names and excludes identified processes from the owned tree.
+Recovery polls up to the configured window. With `refuse`, a check that
+still fails stops the run before the next block starts and returns
+`host_refused` with exit code 7. A completed block keeps its result and
+teardown evidence. If teardown follows the final block, the run completes
+with the violation recorded. With `compromised`, the run can continue
+while marking the affected block and its trials for exclusion.
+Unavailable checks remain visible as gaps in screening. They do not
+establish a pass or clear a violation during recovery.
 
 ## Verify
 
@@ -90,11 +137,34 @@ lifecycle tests, use `cargo test --locked -p mock-provider --test lifecycle`.
 SIGKILL and disk-full tests use test-owned subprocesses and temporary
 stores. Disk exhaustion is simulated with the object quota.
 
+### Collector calibration and independent counter check
+
+The mock overhead calibration compares the generation path with collectors
+enabled and disabled. Run it in isolation to observe the medians on the
+current host.
+
+```sh
+CARGO_TARGET_DIR="$PWD/build/target" cargo test --locked -p mock-provider --test lifecycle collector_overhead -- --ignored --nocapture
+```
+
+After the user confirms the unsandboxed reference-Mac check, run this from
+the repository root. The test uses a workspace-local temporary store.
+It compares the two child high-water counters separately against
+`/usr/bin/time -l` with the same mock options and a fresh output directory.
+For each counter it prints both values and accepts an absolute difference
+up to the larger of 2 MiB or 10% of the reference value.
+
+```sh
+export CARGO_TARGET_DIR="$PWD/build/target"
+cargo build --locked --workspace
+RESUT_BENCH_HOST_COUNTERS=1 cargo test --locked -p resut-bench --test m3_measurement reference_mac_counters_match_time_l -- --ignored --nocapture
+```
+
 ## Documents
 
 - [Requirements](docs/requirements/Resut_Benchmark_Requirements.md)
 - [Suite schema](schemas/benchmark/v1/suite.schema.json)
-- [Run schema](schemas/benchmark/v1/run.schema.json)
+- [Run schema](schemas/benchmark/v2/run.schema.json)
 - [G2 validation report](docs/validation/G2-providers.md)
 - [Repository workflow](AGENTS.md)
 

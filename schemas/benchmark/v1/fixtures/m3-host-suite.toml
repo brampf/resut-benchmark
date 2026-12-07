@@ -1,0 +1,30 @@
+suite_revision = 1
+comparison_category = "regression"
+sample_interval_ms = 2
+cooperating_lock = "/example/cooperating.lock"
+warmups = 0
+repetitions = 1
+
+[host_policy]
+on_recovery_failure = "compromised"
+recovery_timeout_ms = 0
+
+[workload]
+model = "test"
+model_revision = "v1"
+prompts = ["memory growth"]
+seeds = [42]
+width = 16
+height = 16
+steps = 1
+scheduler = "mock"
+precision = "mock"
+
+[[providers]]
+id = "test"
+adapter = "mock"
+executable = "/example/mock-provider"
+
+[providers.settings]
+mode = "per_invocation"
+scenario = "/example/scenario.json"

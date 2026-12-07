@@ -2,22 +2,24 @@ use crate::{
     Deadlines,
     bench_error::{Error, Result},
     environment,
+    host::{self, HostProbe, MacHost},
+    measurement::{ProcessMemory, TrialMetrics},
     record::{
-        BlockResult, BlockStatus, OutputSource, ProviderIdentity, RunRecord, RunStatus,
-        SettingMismatch, TrialFailure, TrialProvenance, TrialRecord,
+        BlockResult, BlockStatus, OutputSource, ProviderIdentity, RUN_REVISION, RunRecord,
+        RunStatus, SettingMismatch, TrialFailure, TrialProvenance, TrialRecord,
     },
-    store::{Store, artifact, data_root},
-    suite::{AdapterKind, Instance, LoadedSuite, Suite, TrialKind, hash_file},
+    store::{Store, artifact, data_root, exclusive_lock},
+    suite::{AdapterKind, Instance, LoadedSuite, RecoveryFailure, Suite, TrialKind, hash_file},
 };
 use resut_bench_adapters::{
-    Fault, MockProvider, Mode, Outcome, Phase, PhaseData, Provider, Status,
+    Fault, MemoryCounters, MockProvider, Mode, Outcome, Phase, PhaseData, Provider, Status,
 };
 use serde::Serialize;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 pub(crate) fn new_run(
@@ -27,10 +29,26 @@ pub(crate) fn new_run(
 ) -> Result<RunSummary> {
     let loaded = LoadedSuite::read(path, digest)?;
     let mut store = Store::writer(&data_root()?)?;
+    start_run(&mut store, loaded, path, &mut MacHost, cancelled)
+}
+
+fn start_run(
+    store: &mut Store,
+    loaded: LoadedSuite,
+    path: &Path,
+    probe: &mut dyn HostProbe,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<RunSummary> {
+    let _cooperating = loaded
+        .suite
+        .cooperating_lock
+        .as_deref()
+        .map(exclusive_lock)
+        .transpose()?;
     let environment = environment::identity()?;
-    let providers = identities(&store, &loaded.suite, cancelled)?;
+    let providers = identities(store, &loaded.suite, cancelled)?;
     let run = RunRecord {
-        run_revision: 1,
+        run_revision: RUN_REVISION,
         run_id: store.new_id()?,
         created_at_unix_ms: now()?,
         status: RunStatus::InProgress,
@@ -39,6 +57,7 @@ pub(crate) fn new_run(
         suite_source: std::path::absolute(path)?,
         comparison_category: loaded.suite.comparison_category,
         host_policy: loaded.suite.host_policy.clone(),
+        host_baseline: probe.snapshot(&loaded.suite.host_policy.competing_process_names, &[]),
         environment,
         providers,
         schedule: loaded.suite.schedule(),
@@ -47,7 +66,7 @@ pub(crate) fn new_run(
         trials: Vec::new(),
     };
     store.create(&run, &loaded.bytes)?;
-    execute(&mut store, &run, &loaded.suite, cancelled)
+    execute(store, &run, &loaded.suite, probe, cancelled)
 }
 
 pub(crate) fn resume(
@@ -58,6 +77,12 @@ pub(crate) fn resume(
     let mut store = Store::writer(&data_root()?)?;
     let run = store.show(id)?;
     let loaded = LoadedSuite::parse(store.read_object(&run.suite)?, Some(&run.suite.sha256))?;
+    let _cooperating = loaded
+        .suite
+        .cooperating_lock
+        .as_deref()
+        .map(exclusive_lock)
+        .transpose()?;
     let candidate = path.unwrap_or(&run.suite_source);
     match LoadedSuite::read(candidate, Some(&loaded.digest)) {
         Err(error) if error.status == "digest_mismatch" => return Err(incompatible(error.detail)),
@@ -89,7 +114,7 @@ pub(crate) fn resume(
     if run.status != RunStatus::InProgress {
         return Ok(summary(&run.run_id, run.status, run.failure.as_ref()));
     }
-    execute(&mut store, &run, &loaded.suite, cancelled)
+    execute(&mut store, &run, &loaded.suite, &mut MacHost, cancelled)
 }
 
 fn identities(
@@ -218,6 +243,9 @@ fn begin_attempt(
         first_trial_id,
         trial_count: block.trials.len(),
         started_trials: 0,
+        host_before: Vec::new(),
+        host_after: Vec::new(),
+        lifetime_memory: None,
         failure: None,
         stderr: None,
     };
@@ -229,6 +257,7 @@ fn execute(
     store: &mut Store,
     run: &RunRecord,
     suite: &Suite,
+    probe: &mut dyn HostProbe,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<RunSummary> {
     let deadlines = suite.phase_deadlines();
@@ -248,8 +277,20 @@ fn execute(
         if let Err(error) = check_pins(instance, identity) {
             return invalidate(store, run, &mut attempt, error, &[]);
         }
+        let before = host::check(probe, &run.host_policy, &[], &run.host_baseline, cancelled);
+        let refusal = host_refusal(&before, run, "before block");
+        attempt.host_before.push(before);
+        store.save_attempt(run, &attempt)?;
+        if cancelled() {
+            return Err(cancelled_error());
+        }
+        if let Some(failure) = refusal {
+            return refuse_block(store, run, &mut attempt, failure, &[]);
+        }
+
         let scratch = store.scratch()?;
         let mut provider = mock(instance, scratch.path());
+        provider.enable_measurements(Duration::from_millis(u64::from(suite.sample_interval_ms)));
         let result = (|| -> Result<Option<TrialFailure>> {
             if let Err(failure) = phases(
                 &mut provider,
@@ -344,6 +385,12 @@ fn execute(
                     kind: slot.kind,
                     warmup_excluded: slot.kind == TrialKind::Warmup,
                     started_at_unix_ms: started,
+                    metrics: TrialMetrics::new(
+                        provider.take_generation_measurements(),
+                        identity.mode,
+                        suite.sample_interval_ms,
+                    ),
+                    host_compromised: attempt.host_compromised(&run.host_policy),
                     finished_at_unix_ms: now()?,
                     status: failure
                         .as_ref()
@@ -378,31 +425,71 @@ fn execute(
 
         let cleanup = provider.cleanup();
         let stderr = provider.take_stderr();
+        let owned = provider.unverified_owned_processes();
+        let after = host::check(
+            probe,
+            &run.host_policy,
+            &owned,
+            &run.host_baseline,
+            cancelled,
+        );
+        let refusal = host_refusal(
+            &after,
+            run,
+            "before the next block after failed teardown recovery",
+        );
+        attempt.host_after.push(after);
+        if identity.mode == Mode::Resident {
+            let memory = provider.take_block_high_water().unwrap_or_else(|| {
+                MemoryCounters::unavailable("resident lifetime resource usage was not obtained")
+            });
+            attempt.lifetime_memory = Some(ProcessMemory::high_water(memory));
+        }
         if let Err(error) = check_pins(instance, identity) {
             return invalidate(store, run, &mut attempt, error, &stderr);
         }
-        let failure = match cleanup {
-            Ok(()) => result?,
-            Err(fault) => Some(trial_failure(None, fault.status, fault.detail)),
+        let failure = match (cleanup, result) {
+            (Err(fault), _) => Some(trial_failure(None, fault.status, fault.detail)),
+            (Ok(()), Ok(failure)) => failure,
+            (Ok(()), Err(error)) => {
+                store.save_attempt(run, &attempt)?;
+                return Err(error);
+            }
         };
         if failure
             .as_ref()
-            .is_some_and(|failure| failure.status == Status::Cancelled)
+            .map_or_else(cancelled, |failure| failure.status == Status::Cancelled)
         {
             if identity.mode == Mode::Resident {
                 attempt.set_status(BlockStatus::Interrupted);
-                store.save_attempt(run, &attempt)?;
             }
+            store.save_attempt(run, &attempt)?;
             return Err(cancelled_error());
         }
-        let status = if failure.is_some() {
-            RunStatus::Failed
-        } else if block_index + 1 == run.schedule.len() {
-            RunStatus::Complete
+        let (status, block_status, failure) = if failure.is_some() {
+            (RunStatus::Failed, BlockStatus::Failed, failure)
         } else {
-            RunStatus::InProgress
+            let block_status = if attempt.host_compromised(&run.host_policy) {
+                BlockStatus::Compromised
+            } else {
+                BlockStatus::Complete
+            };
+            if block_index + 1 == run.schedule.len() {
+                (RunStatus::Complete, block_status, None)
+            } else if refusal.is_some() {
+                (RunStatus::HostRefused, block_status, refusal)
+            } else {
+                (RunStatus::InProgress, block_status, None)
+            }
         };
-        store.finish_block(run, &mut attempt, status, failure.clone(), &stderr)?;
+        store.finish_block(
+            run,
+            &mut attempt,
+            status,
+            block_status,
+            failure.as_ref(),
+            &stderr,
+        )?;
         if status != RunStatus::InProgress {
             return Ok(summary(&run.run_id, status, failure.as_ref()));
         }
@@ -411,6 +498,39 @@ fn execute(
         "integrity_failed",
         "in-progress run has no remaining block",
     ))
+}
+
+fn host_refusal(check: &host::HostCheck, run: &RunRecord, boundary: &str) -> Option<TrialFailure> {
+    (run.host_policy.on_recovery_failure == RecoveryFailure::Refuse && !check.violations.is_empty())
+        .then(|| {
+            trial_failure(
+                None,
+                Status::Compromised,
+                format!(
+                    "host policy refused work {boundary}: {:?}",
+                    check.violations
+                ),
+            )
+        })
+}
+
+fn refuse_block(
+    store: &mut Store,
+    run: &RunRecord,
+    attempt: &mut BlockResult,
+    failure: TrialFailure,
+    stderr: &[u8],
+) -> Result<RunSummary> {
+    let status = RunStatus::HostRefused;
+    store.finish_block(
+        run,
+        attempt,
+        status,
+        BlockStatus::HostRefused,
+        Some(&failure),
+        stderr,
+    )?;
+    Ok(summary(&run.run_id, status, Some(&failure)))
 }
 
 fn invalidate(
@@ -426,11 +546,19 @@ fn invalidate(
         run,
         block,
         RunStatus::Invalidated,
-        Some(failure.clone()),
+        BlockStatus::Invalidated,
+        Some(&failure),
         stderr,
     ) {
         Err(write) if write.status == "disk_full" && !stderr.is_empty() => {
-            store.finish_block(run, block, RunStatus::Invalidated, Some(failure), &[])?;
+            store.finish_block(
+                run,
+                block,
+                RunStatus::Invalidated,
+                BlockStatus::Invalidated,
+                Some(&failure),
+                &[],
+            )?;
         }
         other => other?,
     }
@@ -539,3 +667,7 @@ fn summary(id: &str, status: RunStatus, failure: Option<&TrialFailure>) -> RunSu
         failure: failure.cloned(),
     }
 }
+
+#[cfg(test)]
+#[path = "host_tests.rs"]
+mod host_tests;

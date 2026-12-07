@@ -1,7 +1,10 @@
+mod measurement;
 mod mock;
 mod process;
 
+pub use measurement::{GenerationMeasurements, MemoryCounters, TrialMemory};
 pub use mock::MockProvider;
+pub use process::{OwnedProcess, ProcessScreen, competing_processes};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

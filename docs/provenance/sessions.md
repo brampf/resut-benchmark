@@ -1,5 +1,35 @@
 # Session provenance
 
+## 2026-12-07 — M3 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed, CPU-only, on
+  `m/M3-measurement-host` from `6d7dcb3`. The decision owner's go-ahead covers M3.
+- Project inputs read: `AGENTS.md`, all of `PLAN.md`, requirements revision
+  1.0, README, CHANGELOG, the G2 host screening description, benchmark
+  contract ADR 0001, mock adapter documentation, M1/M2 workspace code,
+  tests, schemas, fixtures and this session log.
+- Workflow inputs read: `brampf-develop-project`, `brampf-develop-rust` and
+  `brampf-toolchain-cargo`. Platform inputs: installed SDK declarations
+  and system manual pages for macOS process, wait, resource, sysctl, IOKit,
+  time and lock APIs. Local black-box probes used an owned trivial child
+  and read-only kernel/IOKit queries. A web search for platform API
+  documentation incidentally returned XNU source excerpts. The source
+  pages were not opened and the implementation used the installed SDK
+  declarations and observed behavior.
+- No research handoff or fixture consumed, so there are no handoff hashes.
+  M3 fixtures are repository-authored synthetic examples. No research
+  workspace, sibling checkout, Engine files or external provider source
+  was opened. No external provider or GPU was used. Tests used
+  workspace-local temporary stores and lock paths.
+
+### M3 review follow-up
+
+- The same implementation session used Claude's B1 finding and the current
+  runner, host tests and contract docs to correct post-teardown refusal.
+  The two refuse regressions reproduced B1 before the fix. The compromised
+  regression passed before and after the fix. The unsandboxed counter
+  check remains pending in the reviewer session.
+
 ## 2026-12-07 — M2 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed, CPU-only, on

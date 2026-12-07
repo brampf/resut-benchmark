@@ -267,13 +267,13 @@ fn execute_request(
 }
 
 fn write_run(summary: RunSummary) -> Result<u8> {
-    let code = if summary.status == RunStatus::Invalidated {
-        6
-    } else {
-        summary
+    let code = match summary.status {
+        RunStatus::Invalidated => 6,
+        RunStatus::HostRefused => 7,
+        _ => summary
             .failure
             .as_ref()
-            .map_or(0, |failure| status_exit(failure.status))
+            .map_or(0, |failure| status_exit(failure.status)),
     };
     write_json(summary)?;
     Ok(code)

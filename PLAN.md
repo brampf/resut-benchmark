@@ -367,10 +367,47 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M3 — External measurement and host controls
 
-- **Status:** in progress (go-ahead from the user on 2026-12-07)
-- **Role:** Codex implementation session (sandboxed for the pure tier; one
-  short unsandboxed check on the reference Mac for the macOS counters) ·
-  **Branch:** `m/M3-measurement-host`
+- **Status:** done (approved by Claude on 2026-12-07; merged to `main`)
+- **Role:** Codex implementation session (sandboxed, no GPU) · **Branch:**
+  `m/M3-measurement-host`
+- **Candidate:** `4786ca5c9cf8a5a35f0f7ce75aa3cc7201c7417f`
+- **Round 1 review:** Claude requested changes on `17bdd42` after passing
+  fmt, locked Clippy and two pure-tier workspace test runs. B1 required a
+  failed teardown check under `refuse` to stop the next block while preserving
+  the completed block, its trials and the teardown evidence. The revised
+  candidate stops before writing an attempt for the next block. The run
+  completes if the check follows its final block. The two refuse regressions
+  reproduced B1 before the fix, and all three teardown-policy tests now pass.
+- **Checks (pure tier, sandboxed arm64 macOS 27.2.1, Rust 1.99.1):**
+  `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings`, and
+  `cargo test --locked --workspace` passed. The full suite passed 28 tests on the revised candidate,
+  with the two subprocess fixtures exercised by their parent tests.
+  M3 coverage includes distinct RSS and footprint on the real mock process,
+  stored resident peaks and lifetime counters, unavailability with reasons,
+  late-success deadline timing, injected host refusals and compromise,
+  recovery, process-name coverage and owned-PID exclusion, and contention
+  with a separate `lockf` holder. A separate pure-tier run measured
+  [mock collector overhead](docs/validation/M3-collectors.md).
+- **Round 2 review:** Claude approved `4786ca5` (record commit `f71424d`).
+  The fix keeps the completed block and stops before the next one, and the
+  `compromised` policy is unchanged. Claude reran fmt, locked Clippy and two
+  full workspace test runs (28 tests, no flakes).
+- **Reference tier (unsandboxed, run by Claude after direct user confirmation
+  on 2026-12-07):** Mac17,16, 64 GB, macOS 27.2.1, debug build of `f71424d`.
+  `RESUT_BENCH_HOST_COUNTERS=1 cargo test --locked -p resut-bench --test
+  m3_measurement reference_mac_counters_match_time_l -- --ignored --nocapture`
+  passed. Maximum RSS: runner 19,283,968 B, `/usr/bin/time -l` 19,283,968 B.
+  Peak footprint: runner 18,104,656 B, `/usr/bin/time -l` 18,104,680 B
+  (tolerance 2 MiB). One mock per-invocation trial, no GPU or providers.
+- **Known limits:** Mock and macOS only. Resident sampled peaks can miss short
+  transients. IOKit thermal levels outside the normal, warning and critical
+  mappings, including Danger (5) and Trap (110), are unavailable. Sandbox
+  restrictions limit pressure, swap, thermal and
+  process-name coverage. Unavailable inputs leave gaps in screening, and a
+  partial name scan can still enforce visible matches. Existing process-tree
+  observation limits apply. Run format 2 and store revision 3 preserve older
+  stores without writes or migration.
 - **Outcome:** every trial carries externally measured wall time, maximum RSS
   and peak footprint as distinct metrics. Every block is gated by recorded host
   state and a predeclared recovery check.
@@ -649,8 +686,6 @@ the decision.
 
 ### Next action
 
-M3 is in progress in a fresh sandboxed Codex implementation session on
-`m/M3-measurement-host`, carrying M1 follow-up 3 (deadline semantics with
-timing). The one unsandboxed counter check on the reference Mac runs only after
-the user confirms it directly in the reviewer session. M1 follow-up 2 and M2 N1
-(escaped or orphaned providers) stay with M4.
+M3 is done. M4 (Resut Engine provider and build-versus-build runs) waits for
+the decision owner's go-ahead. Carry M1 follow-up 2 and M2 N1 (escaped or
+orphaned providers, including `resutd`) into M4.

@@ -6,6 +6,13 @@
     "comparison_category": {
       "$ref": "#/$defs/Category"
     },
+    "cooperating_lock": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^/"
+    },
     "deadlines_ms": {
       "$ref": "#/$defs/PhaseLimits",
       "default": {
@@ -26,11 +33,11 @@
       "$ref": "#/$defs/HostPolicy",
       "default": {
         "competing_process_names": [],
-        "maximum_swap_increase_bytes": null,
-        "minimum_free_memory_percent": null,
-        "on_recovery_failure": null,
-        "recovery_timeout_ms": null,
-        "require_no_thermal_warning": null
+        "maximum_swap_increase_bytes": 536870912,
+        "minimum_free_memory_percent": 15,
+        "on_recovery_failure": "refuse",
+        "recovery_timeout_ms": 5000,
+        "require_no_thermal_warning": true
       }
     },
     "providers": {
@@ -55,6 +62,13 @@
       ],
       "format": "uint32",
       "maximum": 10000,
+      "minimum": 1
+    },
+    "sample_interval_ms": {
+      "type": "integer",
+      "format": "uint32",
+      "default": 10,
+      "maximum": 60000,
       "minimum": 1
     },
     "suite_revision": {
@@ -112,50 +126,32 @@
           }
         },
         "maximum_swap_increase_bytes": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": "integer",
           "format": "uint64",
-          "default": null,
+          "default": 536870912,
           "minimum": 0
         },
         "minimum_free_memory_percent": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": "integer",
           "format": "uint8",
-          "default": null,
+          "default": 15,
           "maximum": 100,
           "minimum": 0
         },
         "on_recovery_failure": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RecoveryFailure"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "$ref": "#/$defs/RecoveryFailure",
+          "default": "refuse"
         },
         "recovery_timeout_ms": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": "integer",
           "format": "uint32",
-          "default": null,
+          "default": 5000,
+          "maximum": 300000,
           "minimum": 0
         },
         "require_no_thermal_warning": {
-          "type": [
-            "boolean",
-            "null"
-          ],
-          "default": null
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false

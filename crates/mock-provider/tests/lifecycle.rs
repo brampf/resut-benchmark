@@ -342,3 +342,59 @@ impl Drop for OwnedChild {
         let _ = self.0.wait();
     }
 }
+
+#[test]
+#[ignore = "timing calibration, run in isolation with --nocapture"]
+fn collector_overhead() {
+    let case = Case::new();
+    let scenario = case.scenario(json!({"memory_growth_kib": 4096, "speed_factor": 0.1}));
+    let context = || resut_bench_adapters::PhaseContext {
+        deadline: Instant::now() + Duration::from_secs(2),
+        cancelled: &|| false,
+    };
+    for mode in MODES {
+        let mut providers = [false, true].map(|enabled| {
+            let scratch = case.path(if enabled { "on" } else { "off" });
+            fs::create_dir_all(&scratch).unwrap();
+            let mut provider =
+                MockProvider::new(PathBuf::from(MOCK), scratch, Some(scenario.clone()), mode);
+            if enabled {
+                provider.enable_measurements(Duration::from_millis(5));
+            }
+            provider.phase(Phase::Start, context()).unwrap();
+            provider
+        });
+        let mut times = [Vec::new(), Vec::new()];
+        let mut collector_count = 0;
+        for pair in 0..21 {
+            for index in [pair % 2, 1 - pair % 2] {
+                let provider = &mut providers[index];
+                let phase_context = context();
+                let start = Instant::now();
+                provider.phase(Phase::Generate, phase_context).unwrap();
+                let elapsed = start.elapsed().as_secs_f64() * 1_000.0;
+                let measurements = provider.take_generation_measurements();
+                assert_eq!(measurements.is_some(), index == 1);
+                if let Some(measurement) = measurements
+                    && let resut_bench_adapters::TrialMemory::Sampled(sampled) = measurement.memory
+                {
+                    collector_count += sampled.sample_count;
+                }
+                if pair > 0 {
+                    times[index].push(elapsed);
+                }
+            }
+        }
+        for provider in &mut providers {
+            provider.cleanup().unwrap();
+        }
+        let [off, on] = times.map(|mut durations| {
+            durations.sort_by(f64::total_cmp);
+            (durations[9] + durations[10]) / 2.0
+        });
+        println!(
+            "{mode:?}: n=20 per condition, off median={off:.3} ms, on median={on:.3} ms, delta={:+.3} ms, live samples including warmup={collector_count}",
+            on - off
+        );
+    }
+}
