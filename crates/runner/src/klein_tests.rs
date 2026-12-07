@@ -15,10 +15,15 @@ struct QuietHost;
 impl HostProbe for QuietHost {
     fn snapshot(
         &mut self,
-        names: &[String],
+        policy: &crate::suite::HostPolicy,
         owned: &[resut_bench_adapters::OwnedProcess],
     ) -> HostSnapshot {
-        assert!(names.iter().any(|name| name == "WallpaperAerialsExtension"));
+        assert!(
+            policy
+                .active_competing_process_names
+                .iter()
+                .any(|name| name == "WallpaperAerialsExtension")
+        );
         assert!(owned.is_empty());
         use crate::{
             host::{Level, snapshot},
@@ -38,6 +43,7 @@ impl HostProbe for QuietHost {
                 Unit::Level,
                 Source::IopmThermalWarningLevel,
             ),
+            active_competitors: None,
             competitors: snapshot(
                 Ok(Vec::new()),
                 Unit::ProcessList,

@@ -133,12 +133,27 @@ The thermal probe maps normal, warning and critical. Other successful
 IOKit return levels, including Danger (5) and Trap (110), are recorded as
 unavailable with the numeric level in the reason.
 
+The M6 activity screen uses a separate exact-name list,
+`active_competing_process_names`. It defaults to empty. The default inclusive
+threshold is `active_competitor_min_cpu_percent = 10` (range 1–10,000) and
+the default window is `active_competitor_window_ms = 250` (range 1–1,000).
+The initial sample runs whenever the list is configured. Each match carries
+PID, name and a CPU observation in `active_competitors`. The runner divides
+the delta in cumulative user and system time from `proc_pid_rusage` by elapsed
+`mach_absolute_time` in the same timebase. A value of 100% corresponds to a
+fully occupied logical CPU. Owned identities are excluded at both boundaries.
+A changed identity, a process visible at only one boundary, or a failed CPU
+read yields an unavailable observation. A partial census still enforces a
+visible busy process. macOS exposes no public per-process GPU counter. The
+screen uses CPU activity as a proxy.
+[Apple XNU CPU accounting](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/osfmk/kern/bsd_kern.c#L1182-L1198)
+
 The runner stores the run baseline and each block's preflight and teardown
 checks. A check retains its first host snapshot, the last retry snapshot
 when it polls, elapsed recovery time and outstanding violations. Recovery
-waits in intervals of up to 100 ms within the configured window, including a final
-probe at its end. An unavailable field neither triggers a violation nor
-clears a previously observed violation within the check. A missing swap
+waits in intervals of up to 100 ms within the configured window. An activity
+retry reserves its sampling window before it starts. An unavailable field
+leaves the existing violation state in place. A missing swap
 baseline disables the swap delta check for that run. Resume keeps that
 baseline and makes a fresh admission check. The default `refuse` policy
 records a refused block attempt when its admission check fails. When

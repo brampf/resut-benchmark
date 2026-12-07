@@ -3,7 +3,9 @@ use crate::{
     measurement::{Method, Metric, Observation, Scope, Source, Unit},
     suite::HostPolicy,
 };
-use resut_bench_adapters::{OwnedProcess, competing_processes};
+use resut_bench_adapters::{
+    OwnedProcess, ProcessScreen, competing_process_activity, competing_processes,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -31,6 +33,14 @@ pub(crate) struct Competitor {
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct ActiveCompetitor {
+    pub(crate) pid: u32,
+    pub(crate) name: String,
+    pub(crate) cpu_percent: Metric<f64>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct HostSnapshot {
     pub(crate) observed_at_unix_ms: u64,
     pub(crate) pressure: Metric<Level>,
@@ -38,16 +48,40 @@ pub(crate) struct HostSnapshot {
     pub swap_used: Metric<u64>,
     pub(crate) thermal: Metric<Level>,
     pub(crate) competitors: Metric<Vec<Competitor>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) active_competitors: Option<Metric<Vec<ActiveCompetitor>>>,
 }
 
 pub(crate) trait HostProbe {
-    fn snapshot(&mut self, names: &[String], owned: &[OwnedProcess]) -> HostSnapshot;
+    fn snapshot(&mut self, policy: &HostPolicy, owned: &[OwnedProcess]) -> HostSnapshot;
 }
 
 pub(crate) struct MacHost;
 
 impl HostProbe for MacHost {
-    fn snapshot(&mut self, names: &[String], owned: &[OwnedProcess]) -> HostSnapshot {
+    fn snapshot(&mut self, policy: &HostPolicy, owned: &[OwnedProcess]) -> HostSnapshot {
+        let active_competitors = (!policy.active_competing_process_names.is_empty()).then(|| {
+            process_list(
+                competing_process_activity(
+                    &policy.active_competing_process_names,
+                    owned,
+                    activity_window(policy),
+                ),
+                |process| ActiveCompetitor {
+                    pid: process.pid,
+                    name: process.name,
+                    cpu_percent: Metric::from_result(
+                        process.cpu_percent,
+                        Unit::Percent,
+                        Source::ProcPidRusageCpuTime,
+                        Scope::Process,
+                        Method::CpuTimeDelta {
+                            target_window_ms: policy.active_competitor_window_ms,
+                        },
+                    ),
+                },
+            )
+        });
         let observed_at_unix_ms = now().expect("run requires a valid wall clock");
         HostSnapshot {
             observed_at_unix_ms,
@@ -64,19 +98,30 @@ impl HostProbe for MacHost {
                 Source::SwapUsageSysctl,
             ),
             thermal: snapshot(thermal(), Unit::Level, Source::IopmThermalWarningLevel),
-            competitors: competitor_metric(names, owned),
+            competitors: process_list(
+                competing_processes(&policy.competing_process_names, owned),
+                |(pid, name)| Competitor { pid, name },
+            ),
+            active_competitors,
         }
     }
 }
 
-fn competitor_metric(names: &[String], owned: &[OwnedProcess]) -> Metric<Vec<Competitor>> {
-    let observation = match competing_processes(names, owned) {
+fn activity_window(policy: &HostPolicy) -> Duration {
+    if policy.active_competing_process_names.is_empty() {
+        Duration::ZERO
+    } else {
+        Duration::from_millis(u64::from(policy.active_competitor_window_ms))
+    }
+}
+
+fn process_list<T, U>(
+    screen: io::Result<ProcessScreen<T>>,
+    convert: impl FnMut(T) -> U,
+) -> Metric<Vec<U>> {
+    let observation = match screen {
         Ok(screen) => {
-            let value: Vec<_> = screen
-                .matches
-                .into_iter()
-                .map(|(pid, name)| Competitor { pid, name })
-                .collect();
+            let value: Vec<_> = screen.matches.into_iter().map(convert).collect();
             match screen.incomplete_reason {
                 None => Observation::Measured { value },
                 Some(reason) if value.is_empty() => Observation::Unavailable { value: (), reason },
@@ -196,6 +241,7 @@ pub(crate) enum Violation {
     SwapGrowth,
     ThermalWarning,
     CompetingProcesses,
+    ActiveCompetingProcesses,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
@@ -216,21 +262,24 @@ pub(crate) fn check(
 ) -> HostCheck {
     let start = Instant::now();
     let deadline = start + Duration::from_millis(u64::from(policy.recovery_timeout_ms));
-    let mut read = || probe.snapshot(&policy.competing_process_names, owned);
+    let mut read = || probe.snapshot(policy, owned);
     let initial = read();
     let mut violations = Vec::new();
     update_violations(&mut violations, &initial, baseline, policy);
     let mut final_snapshot = None;
     while !violations.is_empty() && !cancelled() {
         let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
+        let Some(pause) = remaining.checked_sub(activity_window(policy)) else {
+            break;
+        };
+        if pause.is_zero() {
             break;
         }
-        thread::sleep(remaining.min(Duration::from_millis(100)));
+        thread::sleep(pause.min(Duration::from_millis(100)));
         if cancelled() {
             break;
         }
-        // A final probe at the end of the window can confirm recovery.
+        // Activity retries reserve time for their sampling window.
         let current = read();
         update_violations(&mut violations, &current, baseline, policy);
         final_snapshot = Some(current);
@@ -282,11 +331,78 @@ fn update_violations(
             Violation::CompetingProcesses,
             state.competitors.value().map(|matches| !matches.is_empty()),
         ),
+        (
+            Violation::ActiveCompetingProcesses,
+            active_violation(
+                state.active_competitors.as_ref(),
+                policy.active_competitor_min_cpu_percent,
+            ),
+        ),
     ] {
         match failed {
             Some(true) if !violations.contains(&kind) => violations.push(kind),
             Some(false) => violations.retain(|violation| *violation != kind),
             _ => {}
         }
+    }
+}
+
+fn active_violation(
+    screen: Option<&Metric<Vec<ActiveCompetitor>>>,
+    threshold: u32,
+) -> Option<bool> {
+    let screen = screen?;
+    let matches = screen.value()?;
+    if matches.iter().any(|process| {
+        process
+            .cpu_percent
+            .value()
+            .is_some_and(|percent| *percent >= f64::from(threshold))
+    }) {
+        return Some(true);
+    }
+    if matches!(screen.observation, Observation::Measured { .. })
+        && matches
+            .iter()
+            .all(|process| process.cpu_percent.value().is_some())
+    {
+        return Some(false);
+    }
+    // A partial screen cannot establish recovery after a measured violation.
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unavailable_cpu_is_preserved_and_cannot_clear_a_violation() {
+        let process = ActiveCompetitor {
+            pid: 123,
+            name: "fixture".into(),
+            cpu_percent: Metric::from_result(
+                Err("process CPU time was unreadable".into()),
+                Unit::Percent,
+                Source::ProcPidRusageCpuTime,
+                Scope::Process,
+                Method::CpuTimeDelta {
+                    target_window_ms: 250,
+                },
+            ),
+        };
+        let screen = process_list(
+            Ok(ProcessScreen {
+                matches: vec![process],
+                incomplete_reason: None,
+            }),
+            |process| process,
+        );
+        assert_eq!(active_violation(Some(&screen), 10), None);
+        let doc = serde_json::to_value(screen).unwrap();
+        assert_eq!(
+            doc["observation"]["value"][0]["cpu_percent"]["observation"],
+            serde_json::json!({"status":"unavailable","value":null,"reason":"process CPU time was unreadable"})
+        );
     }
 }

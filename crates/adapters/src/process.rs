@@ -640,8 +640,8 @@ pub(crate) fn executable_processes(path: &Path) -> io::Result<Vec<OwnedProcess>>
     Ok(processes)
 }
 
-pub struct ProcessScreen {
-    pub matches: Vec<(u32, String)>,
+pub struct ProcessScreen<T = (u32, String)> {
+    pub matches: Vec<T>,
     pub incomplete_reason: Option<String>,
 }
 
@@ -699,6 +699,105 @@ pub fn competing_processes(names: &[String], owned: &[OwnedProcess]) -> io::Resu
     Ok(screen)
 }
 
+pub struct ProcessActivity {
+    pub pid: u32,
+    pub name: String,
+    pub cpu_percent: Result<f64, String>,
+}
+
+struct CpuSample {
+    sampled_at: u64,
+    started_at: u64,
+    cpu_ticks: u64,
+}
+
+unsafe extern "C" {
+    fn mach_absolute_time() -> u64;
+}
+
+fn sample_cpu(pid: u32) -> Result<CpuSample, String> {
+    let usage =
+        resource_usage(pid as Pid).map_err(|error| format!("proc_pid_rusage({pid}): {error}"))?;
+    Ok(CpuSample {
+        // SAFETY: this read-only clock takes no arguments. The rusage CPU
+        // counters and the elapsed clock use the same Mach timebase.
+        sampled_at: unsafe { mach_absolute_time() },
+        started_at: usage.ri_proc_start_abstime,
+        cpu_ticks: usage.ri_user_time.saturating_add(usage.ri_system_time),
+    })
+}
+
+fn cpu_percent(first: CpuSample, last: CpuSample) -> Result<f64, String> {
+    if first.started_at != last.started_at {
+        return Err("PID was reused during CPU sampling".into());
+    }
+    let elapsed = last.sampled_at.checked_sub(first.sampled_at);
+    let used = last.cpu_ticks.checked_sub(first.cpu_ticks);
+    match (used, elapsed) {
+        (Some(used), Some(elapsed)) if elapsed > 0 => Ok(100.0 * used as f64 / elapsed as f64),
+        _ => Err("CPU time delta was unavailable".into()),
+    }
+}
+
+/// Samples cumulative user and system CPU time for the matching processes
+/// observed at the start and end of the window. A process visible at only one
+/// boundary stays in the record with an unavailable observation.
+pub fn competing_process_activity(
+    names: &[String],
+    owned: &[OwnedProcess],
+    window: Duration,
+) -> io::Result<ProcessScreen<ProcessActivity>> {
+    let first = competing_processes(names, owned)?;
+    let mut samples: BTreeMap<_, _> = first
+        .matches
+        .into_iter()
+        .map(|key| {
+            let cpu = sample_cpu(key.0);
+            (key, cpu)
+        })
+        .collect();
+    thread::sleep(window);
+    let last = competing_processes(names, owned);
+    let (last, incomplete_reason) = match last {
+        Ok(last) => (
+            last.matches,
+            first.incomplete_reason.or(last.incomplete_reason),
+        ),
+        Err(error) => (Vec::new(), Some(error.to_string())),
+    };
+    let mut matches: Vec<_> = last
+        .into_iter()
+        .map(|(pid, name)| {
+            let start = samples.remove(&(pid, name.clone()));
+            let cpu_percent = match start {
+                Some(start) => start.and_then(|start| cpu_percent(start, sample_cpu(pid)?)),
+                None => Err("process was not visible at the start of CPU sampling".into()),
+            };
+            ProcessActivity {
+                pid,
+                name,
+                cpu_percent,
+            }
+        })
+        .collect();
+    matches.extend(
+        samples
+            .into_iter()
+            .map(|((pid, name), start)| ProcessActivity {
+                pid,
+                name,
+                cpu_percent: start.and(Err(
+                    "process was not visible at the end of CPU sampling".into()
+                )),
+            }),
+    );
+    matches.sort_unstable_by(|a, b| (&a.pid, &a.name).cmp(&(&b.pid, &b.name)));
+    Ok(ProcessScreen {
+        matches,
+        incomplete_reason,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -720,6 +819,9 @@ mod tests {
         let mut owned: Vec<_> = process.owned_processes().collect();
         assert_eq!(owned.len(), 1);
         assert!(!detects_child(&owned));
+        let activity =
+            competing_process_activity(&names, &owned, Duration::from_millis(10)).unwrap();
+        assert!(activity.matches.iter().all(|process| process.pid != root));
         owned[0].start = (0, 0);
         assert!(detects_child(&owned), "stale PID must not suppress a match");
         process.terminate().unwrap();

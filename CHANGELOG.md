@@ -43,3 +43,6 @@
 - Add position-balanced Klein suites for the two external providers and the
   three-provider baseline with Engine. Add descriptive G2 median and range
   comparisons to offline reports and screen aerial wallpaper in real Klein suites.
+- Screen real Klein competitors by CPU activity while preserving the
+  presence screen for idle daemons that can hold model memory. Record matched
+  processes and their CPU observations at host boundaries.

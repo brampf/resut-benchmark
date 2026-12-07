@@ -109,7 +109,16 @@ pub struct HostPolicy {
     pub(crate) require_no_thermal_warning: bool,
     #[schemars(range(max = 300000))]
     pub(crate) recovery_timeout_ms: u32,
+    /// Exact names that trigger a violation on presence.
     pub(crate) competing_process_names: Vec<String>,
+    /// Exact names screened by CPU activity. An empty list skips CPU sampling.
+    pub(crate) active_competing_process_names: Vec<String>,
+    /// Inclusive CPU threshold, in percent of one logical CPU. Default is 10.
+    #[schemars(range(min = 1, max = 10000))]
+    pub(crate) active_competitor_min_cpu_percent: u32,
+    /// CPU sampling window in milliseconds. Default is 250.
+    #[schemars(range(min = 1, max = 1000))]
+    pub(crate) active_competitor_window_ms: u32,
     pub(crate) on_recovery_failure: RecoveryFailure,
 }
 
@@ -121,6 +130,9 @@ impl Default for HostPolicy {
             require_no_thermal_warning: true,
             recovery_timeout_ms: 5_000,
             competing_process_names: Vec::new(),
+            active_competing_process_names: Vec::new(),
+            active_competitor_min_cpu_percent: 10,
+            active_competitor_window_ms: 250,
             on_recovery_failure: RecoveryFailure::Refuse,
         }
     }
@@ -444,10 +456,13 @@ impl Suite {
             || self.repetitions == 0
             || self.host_policy.minimum_free_memory_percent > 100
             || self.host_policy.recovery_timeout_ms > 300_000
+            || !(1..=10_000).contains(&self.host_policy.active_competitor_min_cpu_percent)
+            || !(1..=1_000).contains(&self.host_policy.active_competitor_window_ms)
             || self
                 .host_policy
                 .competing_process_names
                 .iter()
+                .chain(&self.host_policy.active_competing_process_names)
                 .any(|name| invalid_label(name))
             || !(1..=60_000).contains(&self.sample_interval_ms)
             || self

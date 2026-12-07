@@ -74,7 +74,8 @@ runner can read earlier revision 2 records from it.
 ## Pair two Resut Engine builds
 
 The opt-in real tier uses the reference Apple Silicon Mac with 64 GB in an
-unsandboxed reviewer session after the decision owner confirms. Prepare two
+unsandboxed reviewer session after the decision owner confirms. Apply the
+[real-run host preparation](#run-the-real-klein-tier) before each run. Prepare two
 compatible release builds before starting. Set
 `BASELINE_ENGINE_RELEASE_DIR` and `CANDIDATE_ENGINE_RELEASE_DIR` to the
 directories containing the two built pairs. From the Benchmark checkout root,
@@ -158,13 +159,20 @@ uv="$PWD/build/g2/tools/uv"
   'accelerate==1.16.0' 'huggingface-hub==2.6.0' 'pillow==13.0.0'
 ```
 
-Compare the two installed freezes with `schemas/providers/{mflux,diffusers}-g2.freeze.txt`.
-The original G2 dependency resolution is the required environment. If the
-resolver selects newer transitive dependencies, recreate with the recorded
-freeze as a constraint via `--constraint schemas/providers/<provider>-g2.freeze.txt`
-on the corresponding install command. Validate both with `uv pip check --python`
-and `uv pip freeze --python` against their configured interpreters. The
-runner rechecks the live freeze, the interpreter and the MFLUX launcher
+After the installs, sync the environments to the exact G2 freezes. The
+resolver can select newer transitive releases during the initial installs.
+
+```sh
+for provider in mflux diffusers; do
+  python="build/venvs/$provider/bin/python"
+  freeze="schemas/providers/$provider-g2.freeze.txt"
+  "$uv" pip sync --only-binary :all: --python "$python" "$freeze"
+  "$uv" pip check --python "$python"
+  "$uv" pip freeze --python "$python" | diff -u "$freeze" -
+done
+```
+
+The runner rechecks the live freeze, the interpreter and the MFLUX launcher
 against G2. The generated launcher contains its interpreter path, so
 recreating G2 in its original checkout location matters for the launcher hash.
 [G2 provisioning](docs/validation/G2-providers.md#reproduction-and-evidence)
@@ -175,9 +183,10 @@ Use the retained Hub snapshot from G2. It contains about 16 GB of verified
 inference files. If provisioning is needed, use the authorized Klein-only
 download command from G2 with the pinned revision and include filters.
 The runner hashes the 18 files before timing, which can affect filesystem
-cache state. Pause any animated aerial wallpaper before **every real Klein
-run**. The Klein suites include `WallpaperAerialsExtension` in the competing
-process screen. Keep the reference workspace's cooperating lock
+cache state. Before **every real run**, confirm that other projects have no
+Siliconed jobs running through `silicontrol` and that the screen saver cannot
+start during the run. The benchmark leaves system settings in operator control.
+Keep the reference workspace's cooperating lock
 (`logs/gpu.lock`) configured. Prepare one compatible Engine executable pair
 under `build/engines/baseline/` for the three-provider run and keep the
 retained Engine model store configured read-only. [G2 snapshot setup](docs/validation/G2-providers.md#model-pins-and-download-estimate)
@@ -322,14 +331,26 @@ maximum_swap_increase_bytes = 536870912
 require_no_thermal_warning = true
 recovery_timeout_ms = 5000
 on_recovery_failure = "refuse"
-# competing_process_names = ["configured-process-name"]
+# competing_process_names = ["name-checked-on-presence"]
+# active_competing_process_names = ["name-checked-for-cpu-activity"]
+active_competitor_min_cpu_percent = 10
+active_competitor_window_ms = 250
 ```
 
 The runner records memory pressure, free memory, swap, thermal state and
 matching process names before each block and after teardown. Swap growth
 uses the stored run baseline, including on resume. The matcher uses exact
 macOS process names and excludes identified processes from the owned tree.
-Recovery polls up to the configured window. With `refuse`, a check that
+The presence list catches processes such as an idle `resutd` that can hold
+model memory. The activity list samples the change in each matching process's
+CPU time and records its PID, name and percent of one logical CPU. A process
+at or above the threshold triggers a violation. Real Klein suites use 10%
+over 250 ms, which allows idle wallpaper helpers and catches sustained CPU
+work. macOS exposes no public per-process GPU counter. CPU activity serves as
+the proxy. A missing CPU sample is recorded as unavailable with its reason.
+Both name lists default to empty. The integral threshold accepts 1–10,000%
+and the window accepts 1–1,000 ms. Recovery retries reserve time for CPU
+sampling within the configured recovery window. With `refuse`, a check that
 still fails stops the run before the next block starts and returns
 `host_refused` with exit code 7. A completed block keeps its result and
 teardown evidence. If teardown follows the final block, the run completes

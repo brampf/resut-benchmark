@@ -45,8 +45,13 @@ impl Case {
                 "require_no_thermal_warning = false",
             )
             .replace(
-                "competing_process_names = [\"resutd\", \"WallpaperAerialsExtension\"]",
+                "competing_process_names = [\"resutd\"]",
                 "competing_process_names = []",
+            )
+            .replace(
+                &SUITE[SUITE.find("active_competing_process_names = [").unwrap()
+                    ..SUITE.find("# 10% of one logical CPU").unwrap()],
+                "active_competing_process_names = []\n",
             )
             .replace("recovery_timeout_ms = 5000", "recovery_timeout_ms = 0")
             .replace("sample_interval_ms = 10", "sample_interval_ms = 5")

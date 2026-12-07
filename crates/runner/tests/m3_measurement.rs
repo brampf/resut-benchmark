@@ -242,6 +242,143 @@ fn competitor_screen_keeps_visible_matches_when_other_names_are_withheld() {
 }
 
 #[test]
+#[ignore = "stand-in process invoked by the activity-screen test"]
+fn activity_fixture() {
+    println!("CPU fixture ready");
+    if std::env::var_os("M6_BUSY_FIXTURE").is_some() {
+        let finished = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let _ = std::io::stdin().read_line(&mut String::new());
+                finished.store(true, std::sync::atomic::Ordering::Relaxed);
+            });
+            while !finished.load(std::sync::atomic::Ordering::Relaxed) {
+                std::hint::spin_loop();
+            }
+        });
+    } else {
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+}
+
+#[test]
+fn active_competitor_cpu_time_distinguishes_idle_and_busy_processes() {
+    let case = Case::new();
+    let lock = case.temp.path().join("activity.lock");
+    let suite = case.suite("per_invocation", Some(&lock));
+    let name = format!("m6-cpu-{}", std::process::id());
+    let fixture = case.temp.path().join(&name);
+    fs::copy(std::env::current_exe().unwrap(), &fixture).unwrap();
+    let policy = format!(
+        "on_recovery_failure = \"refuse\"\nactive_competing_process_names = [{name:?}]\nactive_competitor_min_cpu_percent = 10\nactive_competitor_window_ms = 250"
+    );
+    let source = fs::read_to_string(&suite)
+        .unwrap()
+        .replace("on_recovery_failure = \"compromised\"", &policy);
+    fs::write(&suite, source).unwrap();
+    for busy in [false, true] {
+        let mut command = Command::new(&fixture);
+        command
+            .args(["--ignored", "--exact", "activity_fixture", "--nocapture"])
+            .env_remove("M6_BUSY_FIXTURE")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        if busy {
+            command.env("M6_BUSY_FIXTURE", "1");
+        }
+        let mut child = PipeChild(command.spawn().unwrap());
+        let mut stdout = BufReader::new(child.0.stdout.take().unwrap());
+        assert!(
+            (&mut stdout)
+                .lines()
+                .any(|line| line.unwrap().contains("CPU fixture ready"))
+        );
+        let output = case
+            .cli()
+            .args(["run", "--suite"])
+            .arg(&suite)
+            .output()
+            .unwrap();
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let run = document(
+            case.cli()
+                .args(["runs", "show", result["run_id"].as_str().unwrap()])
+                .output()
+                .unwrap(),
+            0,
+        );
+        let before = &run["block_results"][0]["host_before"][0];
+        let process = before["initial"]["active_competitors"]["observation"]["value"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|process| process["pid"] == child.0.id())
+            .unwrap();
+        assert_eq!(process["name"], name);
+        let cpu = &process["cpu_percent"];
+        assert_eq!(cpu["source"], "proc_pid_rusage_cpu_time");
+        assert_eq!(
+            cpu["method"],
+            json!({"kind":"cpu_time_delta","target_window_ms":250})
+        );
+        assert_eq!(cpu["observation"]["status"], "measured");
+        let percent = cpu["observation"]["value"].as_f64().unwrap();
+        assert_eq!(percent >= 10.0, busy, "{cpu}");
+        assert_eq!(
+            output.status.code(),
+            Some(if busy { 7 } else { 0 }),
+            "{result}"
+        );
+        assert_eq!(
+            result["status"],
+            if busy { "host_refused" } else { "complete" }
+        );
+        assert_eq!(
+            before["violations"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("active_competing_processes")),
+            busy,
+        );
+        assert_eq!(run["trials"].as_array().unwrap().is_empty(), busy);
+        drop(child);
+    }
+}
+
+#[test]
+fn suite_validates_activity_screen_limits_and_name_list() {
+    let case = Case::new();
+    let suite = case.suite("per_invocation", None);
+    let source = fs::read_to_string(&suite).unwrap();
+    for (fields, code) in [
+        (
+            "active_competing_process_names = [\"fixture\"]\nactive_competitor_min_cpu_percent = 10\nactive_competitor_window_ms = 250",
+            0,
+        ),
+        ("active_competing_process_names = [\" \"]", 2),
+        ("active_competing_process_names = \"fixture\"", 2),
+        ("active_competitor_min_cpu_percent = 0", 2),
+        ("active_competitor_min_cpu_percent = 10001", 2),
+        ("active_competitor_window_ms = 0", 2),
+        ("active_competitor_window_ms = 1001", 2),
+    ] {
+        fs::write(
+            &suite,
+            source.replace("[host_policy]", &format!("[host_policy]\n{fields}")),
+        )
+        .unwrap();
+        document(
+            case.cli()
+                .args(["validate", "--suite"])
+                .arg(&suite)
+                .output()
+                .unwrap(),
+            code,
+        );
+    }
+}
+
+#[test]
 #[ignore = "unsandboxed reference-Mac check; requires RESUT_BENCH_HOST_COUNTERS=1"]
 fn reference_mac_counters_match_time_l() {
     assert_eq!(

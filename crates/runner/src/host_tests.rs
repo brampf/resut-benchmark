@@ -10,8 +10,12 @@ use std::{collections::VecDeque, fs, io, time::Duration};
 struct Script(VecDeque<HostSnapshot>);
 
 impl HostProbe for Script {
-    fn snapshot(&mut self, names: &[String], owned: &[OwnedProcess]) -> HostSnapshot {
-        assert_eq!(names, ["mock-provider"]);
+    fn snapshot(
+        &mut self,
+        policy: &crate::suite::HostPolicy,
+        owned: &[OwnedProcess],
+    ) -> HostSnapshot {
+        assert_eq!(policy.competing_process_names, ["mock-provider"]);
         assert!(owned.is_empty(), "clean teardown leaves no owned processes");
         self.0.pop_front().expect("unexpected host probe")
     }
@@ -53,6 +57,7 @@ fn state(violation: Option<Violation>) -> HostSnapshot {
             Unit::Level,
             Source::IopmThermalWarningLevel,
         ),
+        active_competitors: None,
         competitors: snapshot(
             Ok(if bad(Violation::CompetingProcesses) {
                 vec![Competitor {

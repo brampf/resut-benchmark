@@ -38,6 +38,22 @@
 - Source paths, hashes and sanitization are recorded in the
   [M6 G2 input ledger](m6-g2-inputs.md).
 
+### M6 review round 1 continuation
+
+- The reviewer supplied B1 and N1, verified the recreated G2 environments
+  against the pinned interpreter, launcher and freezes, and confirmed the
+  G2 report figures. The implementation session used that account without
+  opening the environments, Hub cache, provider code or real model stores.
+- Implementation inputs were the affected repository host, process and suite
+  code, schemas, tests, README, CHANGELOG and M3 host ADR, the installed macOS
+  SDK resource header, Cargo's local libc declaration and Apple's published
+  XNU CPU accounting reference. The latter was consulted to check the clock
+  units for the already observed stand-in process delta.
+  [Apple XNU CPU accounting](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/osfmk/kern/bsd_kern.c#L1182-L1198)
+- All execution stayed at the sandboxed pure tier. CLI tests used temporary
+  data and lock paths and Benchmark-owned idle and CPU-busy subprocesses.
+  No providers or setup tools ran, and no system settings were changed.
+
 ## 2026-12-07 — M5 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed and CPU-only on

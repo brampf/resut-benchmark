@@ -99,6 +99,28 @@
     "trials"
   ],
   "$defs": {
+    "ActiveCompetitor": {
+      "type": "object",
+      "properties": {
+        "cpu_percent": {
+          "$ref": "#/$defs/Metric6"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "pid",
+        "name",
+        "cpu_percent"
+      ]
+    },
     "AdapterKind": {
       "type": "string",
       "enum": [
@@ -441,7 +463,32 @@
     "HostPolicy": {
       "type": "object",
       "properties": {
+        "active_competing_process_names": {
+          "description": "Exact names screened by CPU activity. An empty list skips CPU sampling.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "active_competitor_min_cpu_percent": {
+          "description": "Inclusive CPU threshold, in percent of one logical CPU. Default is 10.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 10,
+          "maximum": 10000,
+          "minimum": 1
+        },
+        "active_competitor_window_ms": {
+          "description": "CPU sampling window in milliseconds. Default is 250.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 250,
+          "maximum": 1000,
+          "minimum": 1
+        },
         "competing_process_names": {
+          "description": "Exact names that trigger a violation on presence.",
           "type": "array",
           "default": [],
           "items": {
@@ -482,6 +529,16 @@
     "HostSnapshot": {
       "type": "object",
       "properties": {
+        "active_competitors": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Metric5"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "competitors": {
           "$ref": "#/$defs/Metric4"
         },
@@ -599,6 +656,25 @@
           "required": [
             "kind"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "cpu_time_delta"
+            },
+            "target_window_ms": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "target_window_ms"
+          ]
         }
       ]
     },
@@ -694,6 +770,62 @@
         },
         "observation": {
           "$ref": "#/$defs/Observation4"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "observation",
+        "unit",
+        "source",
+        "scope",
+        "method"
+      ]
+    },
+    "Metric5": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/Method"
+        },
+        "observation": {
+          "$ref": "#/$defs/Observation5"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "observation",
+        "unit",
+        "source",
+        "scope",
+        "method"
+      ]
+    },
+    "Metric6": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/Method"
+        },
+        "observation": {
+          "$ref": "#/$defs/Observation6"
         },
         "scope": {
           "$ref": "#/$defs/Scope"
@@ -987,6 +1119,140 @@
         }
       ]
     },
+    "Observation5": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "measured"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ActiveCompetitor"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "estimated"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ActiveCompetitor"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Observation6": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "measured"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "estimated"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        }
+      ]
+    },
     "OutputSource": {
       "type": "string",
       "enum": [
@@ -1134,6 +1400,7 @@
         "swap_usage_sysctl",
         "iopm_thermal_warning_level",
         "libproc_process_names",
+        "proc_pid_rusage_cpu_time",
         "engine_result"
       ]
     },
@@ -1446,7 +1713,8 @@
         "free_memory",
         "swap_growth",
         "thermal_warning",
-        "competing_processes"
+        "competing_processes",
+        "active_competing_processes"
       ]
     }
   }

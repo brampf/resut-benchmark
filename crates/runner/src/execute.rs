@@ -86,7 +86,7 @@ fn start_run(
         suite_source: std::path::absolute(path)?,
         comparison_category: loaded.suite.comparison_category,
         host_policy: loaded.suite.host_policy.clone(),
-        host_baseline: probe.snapshot(&loaded.suite.host_policy.competing_process_names, &[]),
+        host_baseline: probe.snapshot(&loaded.suite.host_policy, &[]),
         environment,
         providers,
         schedule,

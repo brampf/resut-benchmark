@@ -8,7 +8,9 @@ mod process;
 
 pub use measurement::{GenerationMeasurements, MemoryCounters, TrialMemory};
 pub use mock::MockProvider;
-pub use process::{OwnedProcess, ProcessScreen, competing_processes};
+pub use process::{
+    OwnedProcess, ProcessActivity, ProcessScreen, competing_process_activity, competing_processes,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
