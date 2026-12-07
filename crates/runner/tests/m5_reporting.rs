@@ -4,6 +4,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, Output},
+    time::{Duration, UNIX_EPOCH},
 };
 
 const BENCH: &str = env!("CARGO_BIN_EXE_resut-bench");
@@ -293,22 +294,55 @@ fn threshold_file_must_exist_with_matching_bytes_before_candidate_measurement() 
     let alternative = mock.temp.path().join("other.toml");
     fs::write(&alternative, format!("{THRESHOLDS}\n# changed bytes\n")).unwrap();
     let id = mock.run(&mock.suite);
+    mock.normalize(&id, &[1000; 4], &[1000; 4], 1000);
+    let original = document(mock.within(&id, &mock.thresholds), 0);
+    let first = original["candidate_first_measured_at_unix_ms"]
+        .as_u64()
+        .unwrap();
+    let copy = mock.temp.path().join("fresh-checkout.toml");
+    fs::copy(&mock.thresholds, &copy).unwrap();
+    let newer = first + 60_000;
+    fs::File::open(&copy)
+        .unwrap()
+        .set_modified(UNIX_EPOCH + Duration::from_millis(newer))
+        .unwrap();
+    let copied = document(mock.within(&id, &copy), 0);
+    assert_eq!(copied["thresholds"]["modified_at_unix_ms"], newer);
+    assert_eq!(copied["commitment"], original["commitment"]);
+    assert_eq!(copied["metrics"], original["metrics"]);
+    assert_eq!(copied["verdict"], "within_budget");
+
     assert_eq!(
         document(mock.within(&id, &alternative), 1)["status"],
         "thresholds_digest_mismatch"
     );
 
-    let late = mock.temp.path().join("late.toml");
-    fs::copy(&mock.thresholds, &late).unwrap();
-    assert_eq!(
-        document(mock.within(&id, &late), 1)["status"],
-        "late_thresholds"
-    );
-    fs::write(&mock.thresholds, THRESHOLDS).unwrap();
-    assert_eq!(
-        document(mock.within(&id, &mock.thresholds), 1)["status"],
-        "late_thresholds"
-    );
+    // A copy must still be rejected if the commitment itself is late.
+    let db = Connection::open(mock.index()).unwrap();
+    for path in [
+        "$.recorded_at_unix_ms",
+        "$.file.created_at_unix_ms",
+        "$.file.modified_at_unix_ms",
+        "$.file.metadata_changed_at_unix_ms",
+    ] {
+        let changed: String = db
+            .query_row(
+                "SELECT json_set(?1, ?2, ?3)",
+                params![original["commitment"].to_string(), path, newer],
+                |row| row.get(0),
+            )
+            .unwrap();
+        db.execute(
+            "UPDATE threshold_commitments SET record = ?1 WHERE run_id = ?2",
+            params![changed, id],
+        )
+        .unwrap();
+        assert_eq!(
+            document(mock.within(&id, &mock.thresholds), 1)["status"],
+            "late_thresholds",
+            "{path}"
+        );
+    }
 
     let unrecorded = document(
         mock.cli()

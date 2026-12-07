@@ -136,7 +136,7 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
 
     let (file, thresholds) = ThresholdFile::read(path)?;
     let first = first_measurement(&candidate_run.record, candidate)?;
-    let commitment = verify_commitment(store, candidate_run, &file, first)?;
+    let commitment = verify_commitment(store, candidate_run, &file.sha256, first)?;
     check_eligibility(&baseline_run, candidate_run)?;
     let mut compatibility_issues = other_run.as_ref().map_or_else(Vec::new, |other| {
         compatibility(&baseline_run, other, baseline, candidate)
@@ -302,22 +302,9 @@ fn first_measurement(run: &RunRecord, candidate: &ProviderIdentity) -> Result<u6
 fn verify_commitment(
     store: &Store,
     candidate: &Run,
-    file: &ThresholdFile,
+    supplied_sha256: &str,
     first: u64,
 ) -> Result<ThresholdCommitment> {
-    if file.is_late(first) {
-        return Err(Error::new(
-            "late_thresholds",
-            format!(
-                "thresholds SHA-256 {} has creation {}, modification {}, and metadata change {} (Unix ms). Candidate first measured trial started at {}",
-                file.sha256,
-                file.created_at_unix_ms,
-                file.modified_at_unix_ms,
-                file.metadata_changed_at_unix_ms,
-                first
-            ),
-        ));
-    }
     let commitment = store
         .threshold_commitment(&candidate.record.run_id)?
         .ok_or_else(|| {
@@ -335,7 +322,7 @@ fn verify_commitment(
             "recorded threshold commitment does not predate candidate measurement",
         ));
     }
-    if file.sha256 != commitment.file.sha256 {
+    if supplied_sha256 != commitment.file.sha256 {
         return Err(Error::new(
             "thresholds_digest_mismatch",
             "supplied thresholds SHA-256 differs from the pre-run commitment",

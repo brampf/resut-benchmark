@@ -125,8 +125,10 @@ Open the HTML file locally, or copy it to another directory with no assets
 beside it. The reports align prompts, seeds and generated images and show
 statistics, failures, exclusions, schedules, host checks and provenance.
 
-Supply a thresholds file to `run` before measuring a candidate. Use the
-recorded file with either comparison form.
+Supply a thresholds file to `run` before measuring a candidate. Use either
+comparison form with a file whose bytes match the recorded SHA-256. A fresh
+checkout or copy works because the run's stored commitment supplies the
+pre-measurement timestamps.
 
 ```sh
 "$bench" compare --run "$run_id" \

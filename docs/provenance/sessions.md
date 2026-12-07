@@ -18,6 +18,10 @@
   Engine checkout, provider source, or real model store was opened. Only
   the external mock and Benchmark-owned stand-ins executed in tests.
   No accidental exposure observed.
+- Review round 1 inputs were Claude's B1 finding, the affected code, tests
+  and docs, and a read-only comparison replay against the same M4 evidence.
+  The new regression reproduced the rejection of a byte-identical copy
+  with newer timestamps on the original candidate.
 
 ## 2026-12-07 — M4 implementation
 

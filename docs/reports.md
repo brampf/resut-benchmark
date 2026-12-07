@@ -36,12 +36,14 @@ Quantiles use linear interpolation between adjacent order statistics.
 Create or copy a revision 1 thresholds TOML before starting the candidate.
 `run --suite FILE --thresholds FILE` records the SHA-256 of exact file bytes,
 filesystem timestamps, and a recording timestamp atomically with the new run.
-Resume carries the original commitment. The thresholds file needs to be
-available to `compare` with the same bytes and with timestamps no later than
-the candidate's earliest recorded non-warmup trial. The check covers creation,
-modification and filesystem metadata change time because APFS clones can
-preserve creation and modification times. A changed or copied file after
-measurement is ineligible. A run without a commitment still renders normally.
+Resume carries the original commitment. For `compare`, supply a file with
+the same SHA-256. The recorded creation, modification, metadata change and
+commitment times establish that the thresholds predate the candidate's
+earliest recorded non-warmup trial. A byte-identical copy or fresh checkout
+works with newer filesystem timestamps. The JSON shows the supplied file
+under `thresholds` and the record used for validation under `commitment`.
+A run without a commitment still renders normally and comparison returns
+`thresholds_not_recorded`.
 The commitment uses an additive table in store revision 3. Older stores read
 without migration and the raw run record schema is unchanged.
 
@@ -108,8 +110,8 @@ build/target/debug/resut-bench compare --run 2cb3022b1d7679ff69d50650ab2b6bc1 \
   --thresholds suites/thresholds/engine-klein.toml
 ```
 
-It exited 1 with this JSON.
+The revised candidate exited 1 with this JSON when replayed after B1.
 
 ```json
-{"detail":"thresholds SHA-256 63374f0e5ae01b3a70e1a157f6096ae59043e765bdb311d623f6323e2c5b0a92 has creation 1796669264366, modification 1796669264367, and metadata change 1796669264367 (Unix ms). Candidate first measured trial started at 1796668772169","status":"late_thresholds"}
+{"detail":"candidate run has no pre-measurement threshold commitment","status":"thresholds_not_recorded"}
 ```
