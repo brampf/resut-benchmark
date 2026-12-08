@@ -805,10 +805,40 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M8 — Evidence-bundle export (G4 completion)
 
-- **Status:** in progress (go-ahead from the user on 2026-12-07 for M6–M9;
-  scope per U2 option a; runs in parallel with M7's open U3 decision)
+- **Status:** blocked (the verified changes are in the M8 worktree. Git
+  could not create the linked worktree's `index.lock` under the sandbox.
+  The escalation request failed twice. A candidate commit and push are
+  pending, followed by `review`.)
 - **Role:** Codex implementation session (sandboxed) · **Branch:**
   `m/M8-export`
+- **Candidate:** working tree based on `a1ca7b17086619742e5bb80293b8f92aab1d84ca`.
+  The user gave the go-ahead on 2026-12-07 under U2 option a.
+- **Checks (sandboxed pure tier, arm64 macOS 27.2.1, Rust 1.99.1):**
+  `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`
+  and `cargo test --locked --workspace` passed (68 tests). Neither Engine
+  executable was on PATH. The locked workspace dependency tree with normal,
+  build and dev edges had no Engine crate. The vendor manifest verified and
+  all nine published bundle cases produced their labelled results. Tests
+  covered closed shapes, duplicate names and output collisions, portable
+  paths, symlink substitution, measured and estimated observation mapping,
+  redacted compiler flags, unsupported producer identities, and competing
+  publishers with a single complete destination.
+- **Checks (sandboxed read-only stored-data tier):** M4 run
+  `2cb3022b1d7679ff69d50650ab2b6bc1`, trial 2, exported and verified.
+  A copy at another root verified with the data root set to an absent
+  directory. A same-length byte change and a missing PNG each produced
+  `integrity_failed` (exit 1). The manifest and PNG scan found no prompt,
+  credential patterns or private absolute paths. MFLUX and Diffusers
+  trials in both M6 runs returned `unsupported` (exit 3) with the
+  provider-neutral identity detail. In the mixed run
+  `3bfdee7e038a57d4b7ee591ccca16e5c`, all 21 eligible Engine bundles
+  exported and verified. File lists and SHA-256 for all 100 files across the
+  two input stores matched before and after the replay.
+- **Known limits:** revision 1 only. Export covers successful Engine jobs
+  with verified output, including warmups. The public Engine interfaces
+  identify no released MCP reader, so the reader exchange was not run.
+  No new provider or GPU workload ran. See the [export contract](docs/export.md)
+  and [implementation provenance](docs/provenance/sessions.md#2026-12-08--m8-implementation).
 - **Outcome:** immutable, portable exports that conform to the Engine-published
   evidence-bundle schema, verified with its fixtures and without an Engine
   install (BEN-013, DAT-002, DAT-004).
@@ -923,4 +953,5 @@ M7 is in progress in a fresh sandboxed Codex implementation session on
 `m/M7-z-image-recovery` (recovery-study tooling and pure tier). The repeated
 Z-Image blocks run on the reference Mac only after the user confirms them
 directly in the reviewer session. M7 ends `needs-user` for U3; M8 proceeds
-while that decision is open.
+while that decision is open. M8's verified worktree is awaiting access to
+the linked Git index to commit and push the candidate for independent review.

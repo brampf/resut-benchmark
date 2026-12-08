@@ -51,12 +51,17 @@ pub(super) fn document(bytes: &[u8]) -> Result<Value, Fault> {
     if !bytes.ends_with(b"\n") {
         return Err(malformed("Engine machine document lacks a trailing LF"));
     }
-    let StrictValue(value) = serde_json::from_slice(bytes)
+    let value = parse_unique_json(bytes)
         .map_err(|error| malformed(format!("invalid Engine machine JSON: {error}")))?;
     if !value.is_object() {
         return Err(malformed("Engine machine document must be a JSON object"));
     }
     Ok(value)
+}
+
+/// Decode JSON while rejecting duplicate object members at any depth.
+pub fn parse_unique_json(bytes: &[u8]) -> serde_json::Result<Value> {
+    serde_json::from_slice(bytes).map(|StrictValue(value)| value)
 }
 
 struct StrictValue(Value);

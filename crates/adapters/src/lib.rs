@@ -1,4 +1,5 @@
 mod engine;
+pub use engine::parse_unique_json;
 mod klein;
 mod klein_pins;
 mod measurement;

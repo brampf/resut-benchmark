@@ -1,6 +1,8 @@
+use crate::bench_error::{Error, Result as BenchResult};
 use resut_bench_adapters::{GenerationMeasurements, MemoryCounters, Mode, TrialMemory};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::time::Duration;
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
@@ -187,6 +189,30 @@ enum EngineScope {
 }
 
 impl TrialMetrics {
+    pub(crate) fn evidence(&self) -> BenchResult<Vec<Value>> {
+        let mut measurements = vec![self.wall_time.evidence("wall_time")?];
+        measurements.push(self.memory.rss.evidence("daemon_rss")?);
+        measurements.push(
+            self.memory
+                .physical_footprint
+                .evidence("daemon_physical_footprint")?,
+        );
+        if let Some(cli) = &self.cli_memory {
+            measurements.push(cli.rss.evidence("cli_rss")?);
+            measurements.push(cli.physical_footprint.evidence("cli_physical_footprint")?);
+        }
+        measurements.extend(self.engine.iter().map(|engine| {
+            json!({
+                "metric": engine.metric,
+                "unit": engine.unit,
+                "source": engine.engine_source,
+                "stage": engine.stage,
+                "observation": engine.observation,
+            })
+        }));
+        Ok(measurements)
+    }
+
     pub fn new(measurements: Option<GenerationMeasurements>, mode: Mode, interval_ms: u32) -> Self {
         let method = |sample_count, target_interval_ms| Method::SampledPeak {
             sample_count,
@@ -259,6 +285,48 @@ impl TrialMetrics {
             })
             .collect();
         self
+    }
+}
+
+impl Metric<u64> {
+    fn evidence(&self, name: &str) -> BenchResult<Value> {
+        let method = || match (self.scope, self.method) {
+            (Scope::Generation, Method::Elapsed) => {
+                Ok(json!({"aggregation":"duration", "clock":"host_monotonic"}))
+            }
+            (Scope::Process, Method::HighWater) => {
+                Ok(json!({"aggregation":"high_water", "clock":"none"}))
+            }
+            (
+                Scope::Process,
+                Method::SampledPeak {
+                    sample_count,
+                    target_interval_ms,
+                },
+            ) => Ok(json!({
+                "aggregation":"sampled_peak", "clock":"host_monotonic",
+                "sample_count":sample_count,
+                "target_interval_ns":u64::from(target_interval_ms) * 1_000_000,
+            })),
+            _ => Err(Error::new(
+                "invalid_bundle",
+                "unsupported trial measurement method or scope",
+            )),
+        };
+        let observation = match &self.observation {
+            Observation::Measured { value } => {
+                json!({"availability":"measured", "value":value, "method":method()?})
+            }
+            Observation::Estimated { value, reason } => {
+                json!({"availability":"estimated", "value":value, "method":method()?, "reason":reason})
+            }
+            Observation::Unavailable { reason, .. } => {
+                json!({"availability":"unavailable", "value":null, "reason":reason})
+            }
+        };
+        Ok(
+            json!({"metric":name, "unit":self.unit, "source":self.source, "observation":observation}),
+        )
     }
 }
 

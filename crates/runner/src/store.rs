@@ -503,6 +503,23 @@ impl Store {
     }
 
     pub fn show(&self, id: &str) -> Result<RunRecord> {
+        let run = self.load_run(id)?;
+        self.read_object(&run.suite)?;
+        for block in &run.block_results {
+            if let Some(stderr) = &block.stderr {
+                self.read_object(stderr)?;
+            }
+        }
+        for trial in &run.trials {
+            for object in [&trial.output, &trial.stderr].into_iter().flatten() {
+                self.read_object(object)?;
+            }
+        }
+        Ok(run)
+    }
+
+    // Export needs the committed snapshot and verifies only the objects it uses.
+    pub fn load_run(&self, id: &str) -> Result<RunRecord> {
         let tx = self.db.unchecked_transaction()?;
         let metadata: String = tx
             .query_row("SELECT metadata FROM runs WHERE id = ?1", [id], |row| {
@@ -535,12 +552,6 @@ impl Store {
         }
         drop(stmt);
         tx.commit()?;
-        self.read_object(&run.suite)?;
-        for block in &run.block_results {
-            if let Some(stderr) = &block.stderr {
-                self.read_object(stderr)?;
-            }
-        }
         // Post-teardown findings qualify earlier trials without rewriting their rows.
         let mut compromised = std::collections::BTreeSet::new();
         for block in run
@@ -557,9 +568,6 @@ impl Store {
         for trial in &mut run.trials {
             trial.host_compromised =
                 compromised.contains(&(trial.round, trial.position, trial.block_attempt));
-            for object in [&trial.output, &trial.stderr].into_iter().flatten() {
-                self.read_object(object)?;
-            }
         }
         Ok(run)
     }

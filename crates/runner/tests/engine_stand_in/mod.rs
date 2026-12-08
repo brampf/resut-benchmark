@@ -59,6 +59,12 @@ fn build(binary: &Path) -> Value {
         document["variant"] = json!("observable");
         document["features"] = json!(["telemetry"]);
     }
+    if scenario == "export_privacy" {
+        document["compiler_flags"] = json!([
+            "--remap-path-prefix=/private/fixture=public",
+            "token=synthetic-export-secret"
+        ]);
+    }
     document["engine_version"] = json!(if scenario == "new_version" {
         "0.2.0"
     } else {

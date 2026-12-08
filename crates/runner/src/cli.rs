@@ -1,6 +1,7 @@
 use crate::{
     Deadlines,
     bench_error::{Error, Result},
+    evidence::{self, Selection as ExportSelection},
     execute::{self, RunSummary},
     probe,
     record::RunStatus,
@@ -32,6 +33,8 @@ const USAGE: &str = "Usage:
   resut-bench runs list
   resut-bench runs show RUN_ID
   resut-bench report RUN_ID --format json|html
+  resut-bench export RUN_ID --format evidence-bundle (--trial ID | --all-eligible) --output DIR
+  resut-bench verify-bundle DIR
   resut-bench compare --run RUN_ID --baseline-instance A --candidate-instance B --thresholds FILE
   resut-bench compare --baseline RUN_ID --candidate RUN_ID --thresholds FILE
       [--baseline-instance A] [--candidate-instance B] [--allow-incompatible]";
@@ -75,6 +78,12 @@ enum Request {
         id: String,
         html: bool,
     },
+    Export {
+        id: String,
+        selection: ExportSelection,
+        destination: PathBuf,
+    },
+    VerifyBundle(PathBuf),
     Compare {
         selection: Selection,
         thresholds: PathBuf,
@@ -143,6 +152,37 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Request> {
             .next()
             .is_none()
             .then_some(Request::Report { id, html });
+    }
+    if first == "export" {
+        let id = args.next()?.into_string().ok()?;
+        if args.next()? != "--format" || args.next()? != "evidence-bundle" {
+            return None;
+        }
+        let mut selection = None;
+        let mut destination = None;
+        while let Some(flag) = args.next() {
+            match flag.to_str()? {
+                "--trial" if selection.is_none() => {
+                    selection = Some(ExportSelection::Trial(args.next()?.to_str()?.parse().ok()?));
+                }
+                "--all-eligible" if selection.is_none() => {
+                    selection = Some(ExportSelection::AllEligible);
+                }
+                "--output" if destination.is_none() => {
+                    destination = Some(PathBuf::from(args.next()?))
+                }
+                _ => return None,
+            }
+        }
+        return Some(Request::Export {
+            id,
+            selection: selection?,
+            destination: destination?,
+        });
+    }
+    if first == "verify-bundle" {
+        let path = PathBuf::from(args.next()?);
+        return args.next().is_none().then_some(Request::VerifyBundle(path));
     }
     if first == "compare" {
         return parse_compare(args);
@@ -347,6 +387,20 @@ fn execute_request(
                 Store::reader(&data_root()?)?.ok_or_else(|| Error::new("run_not_found", &id))?;
             reporting::report(&store, &id, html, io::stdout().lock())?;
         }
+        Request::Export {
+            id,
+            selection,
+            destination,
+        } => {
+            write_json(evidence::export(
+                &data_root()?,
+                &id,
+                selection,
+                &destination,
+                &cancelled,
+            )?)?;
+        }
+        Request::VerifyBundle(path) => write_json(evidence::verify(&path)?)?,
         Request::Compare {
             selection,
             thresholds,

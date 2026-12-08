@@ -752,7 +752,7 @@ pub(crate) fn hash_file(path: &Path) -> io::Result<String> {
     Ok(hex(&hasher.finalize()))
 }
 
-fn hex(digest: &[u8]) -> String {
+pub(crate) fn hex(digest: &[u8]) -> String {
     use std::fmt::Write;
     let mut result = String::with_capacity(digest.len() * 2);
     for byte in digest {

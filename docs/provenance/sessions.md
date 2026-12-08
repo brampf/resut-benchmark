@@ -1,5 +1,38 @@
 # Session provenance
 
+## 2026-12-08 — M8 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed, CPU-only, on
+  `m/M8-export` from `a1ca7b1`. The user authorized M8 on 2026-12-07.
+  Work was confined to the M8 worktree and temporary output directories.
+- Project inputs included the supplied AGENTS.md, PLAN.md in full, README,
+  CHANGELOG, the requirement baseline, this session ledger, the Cargo and
+  toolchain configuration, the existing CLI, suite, store, record and
+  measurement code, the Engine adapter contract, and Benchmark-owned
+  stand-in tests. Workflow inputs were the `SKILL.md` files for
+  `brampf-develop-project`, `brampf-develop-rust` and `brampf-toolchain-cargo`.
+- Engine checkout files read at the supplied public-interface revision
+  `deb3d234567fc6231f57396a7324814ff584d661`, all relative to that checkout:
+  - `README.md` SHA-256 `49bcbf878c78fe4033343d3fe30e4de7300b7007590bf00a6b88eac1db4497b4`
+  - `docs/adr/0001-local-ipc-and-cli.md` SHA-256 `668937cf4dbfae4282c29c23329a8d5d0c7b285dc5f5da5bc3821d5db08988e5`
+  - `docs/adr/0006-schema-conformance.md` SHA-256 `4a5c9711cb8c2516be9b8ba9880d162ee9635366cda08d3e804fef0c432ee027`
+  - `docs/adr/0007-evidence-and-persistence.md` SHA-256 `82f4313152bdf02dc639b2d36c383af4e81bb06b3fb04554ad8e4375f712a77a`
+  - `schemas/v1/evidence-bundle.schema.json` SHA-256 `5054ba072a8e6c227d80b66e163333b959b991aea6011358d1b420a6860585a8`
+- The Engine ADR directory was searched for the published MCP reader and the
+  schema directory was listed for new evidence fixtures. The permitted
+  interfaces identified no released reader and no additional fixture files.
+  The production schema is byte-identical to the existing vendored copy.
+  Tests consumed the vendored Engine inputs identified by the existing
+  [SHA-256 manifest](../../schemas/engine/v1/SHA256SUMS), including
+  `fixtures/evidence-bundle.json` and `fixtures/evidence/outputs/notes.txt`.
+  The manifest and Engine contract copies are unchanged.
+- Read-only replay used the user-specified M4 Engine Klein store and M6
+  two- and three-provider run records. No real run data entered Git.
+  Pure-tier checks used Benchmark-owned fixtures and stand-ins. No Engine
+  binaries, real providers, GPU work or model stores were used. No research
+  corpus, provider source or excluded Engine files were opened. No new
+  research handoff or accidental exposure.
+
 ## 2026-12-07 — M6 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed pure tier on

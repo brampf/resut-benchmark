@@ -48,3 +48,7 @@
   processes and their CPU observations at host boundaries.
 - Hold temporary IOKit display and idle-system sleep assertions during real
   Klein runs, with baseline refusal and recorded state at block boundaries.
+- Export portable revision 1 evidence bundles for Engine generation trials
+  from the read-only run store, with separate CLI, daemon and allocator
+  measurements. Verify bundles offline against the published schema, path
+  rules, file lengths and SHA-256 digests.
