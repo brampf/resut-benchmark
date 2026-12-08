@@ -774,7 +774,7 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M7 — Repeatable Z-Image swap recovery
 
-- **Status:** needs-user (U3: adopt or change the proposed Z-Image policy)
+- **Status:** done (approved by Claude on 2026-12-08; U3 Z-Image policy adopted by the user on 2026-12-08; merged to `main`)
 - **Role:** Codex implementation session (sandboxed pure tier) ·
   **Branch:** `m/M7-z-image-recovery` · **Go-ahead:** 2026-12-07.
 - **Review (Claude, 2026-12-08):** approved and merged to `main`; the
@@ -939,8 +939,10 @@ the decision.
   recovery window and refusal on failure. Retain normal pressure, the
   thermal-warning and activity checks, keep_awake, the GPU lock and
   counterbalanced scheduling. All 34 recorded blocks passed admission and
-  recovery replay on the lightly loaded reference Mac. The decision owner
-  still needs to adopt or revise the proposed policy.
+  recovery replay on the lightly loaded reference Mac.
+  **Decided (2026-12-08, "Adopt it"):** the proposed Z-Image host policy is
+  adopted as proposed (`suites/m7/policy/z-image-replay.toml` values plus the
+  retained controls). Z-Image timing baselines and build verdicts may use it.
   [M7 proposal and evidence limits](docs/validation/M7-z-image-recovery.md#proposed-z-image-host-policy-for-u3)
 - **U4 — Siliconed qualification.** Qualifying Siliconed launches its GUI app
   and writes to its own application state, and it may need interactive license
@@ -972,8 +974,7 @@ the decision.
 
 ### Next action
 
-- U3 (decision owner): adopt or revise the proposed Z-Image host policy
-  from the recorded M7 evidence. Z-Image timing baselines and build verdicts
-  stay gated on that decision.
 - M8 (evidence-bundle export) is in progress in a sandboxed Codex session on
   `m/M8-export` (worktree `build/m8-work`). M9 follows under the U4 scope.
+- U3 is fully decided: Klein uses the G2 screening values; Z-Image uses the
+  M7 policy adopted on 2026-12-08.
