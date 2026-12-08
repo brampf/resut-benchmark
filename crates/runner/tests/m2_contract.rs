@@ -17,7 +17,7 @@ const SUITE_SHA: &str = "1646a89b88cc743ad95eb206d78d25f3a315e14704bc8daeb64bfc0
 const RUN: &str = include_str!("../../../schemas/benchmark/v2/fixtures/run.json");
 const SUITE_SCHEMA: &str = include_str!("../../../schemas/benchmark/v1/suite.schema.json");
 const RUN_SCHEMA: &str = include_str!("../../../schemas/benchmark/v2/run.schema.json");
-const CURRENT_RUN_SCHEMA: &str = include_str!("../../../schemas/benchmark/v4/run.schema.json");
+const CURRENT_RUN_SCHEMA: &str = include_str!("../../../schemas/benchmark/v5/run.schema.json");
 
 struct Case {
     dir: tempfile::TempDir,

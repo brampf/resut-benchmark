@@ -1,5 +1,47 @@
 # Session provenance
 
+## 2026-12-08 — M10 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). M10 approved by the
+  decision owner. Primary checkout, branch `m/M10-g7a` from `c4d4854`,
+  sandboxed and CPU-only.
+- Public Engine files read at `7c7e9c50c7695f638a5f6112ca06738cbc6f42a1`:
+  `README.md`, `schemas/README.md`,
+  `docs/adr/0007-evidence-and-persistence.md`,
+  `docs/adr/0008-lifecycle.md`,
+  `schemas/v2/evidence-bundle.schema.json`,
+  `tests/fixtures/contracts/evidence/revision-2.json`,
+  and `tests/fixtures/contracts/evidence/outputs/notes.txt`.
+- Under `schemas/v1/`, the files read were `build-identity.schema.json`,
+  `capabilities.schema.json`, `client-hello.schema.json`,
+  `daemon-status.schema.json`, `daemon-transition.schema.json`,
+  `evidence-bundle.schema.json`, `generation-request.schema.json`,
+  `generation-result.schema.json`, `ipc-request.schema.json`,
+  `ipc-response.schema.json`, `job-event.schema.json`,
+  `job-snapshot.schema.json`, `job-submission.schema.json`,
+  `job-transition.schema.json`, `model-manifest.schema.json`,
+  `model-transition.schema.json`, `server-hello.schema.json`, and
+  `structured-error.schema.json`. The refresh diff also compared the
+  schemas at the prior vendor revision `deb3d23` and the G7a merge's first parent.
+- Under `schemas/fixtures/`, the files read were `build-identity.json`,
+  `capabilities.json`, `client-hello.json`, `daemon-status.json`,
+  `daemon-transition.json`, `evidence-bundle.json`,
+  `generation-request.json`, `generation-result.json`, `ipc-request.json`,
+  `ipc-response.json`, `job-event.json`, `job-snapshot.json`,
+  `job-submission.json`, `job-transition.json`, `model-manifest.json`,
+  `model-transition.json`, `server-hello.json`, and `structured-error.json`.
+  The copied contracts and fixtures are hashed in the
+  [revision 1](../../schemas/engine/v1/SHA256SUMS) and
+  [revision 2](../../schemas/engine/v2/SHA256SUMS) vendor manifests.
+- Workflow inputs were `brampf-develop-project`, `brampf-develop-rust` and
+  `brampf-toolchain-cargo`. Automated checks used synthetic data and
+  Benchmark-owned stand-ins. Stored M4 and M6 run records and PNGs were read
+  for export validation with the Benchmark store reader, read-only SQLite
+  queries and PNG chunk inspection. No real Engine
+  executable ran. No model store, provider source, Engine implementation or
+  research workspace was opened. No separate research handoff or accidental
+  exposure.
+
 ## 2026-12-08 — M9 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed on

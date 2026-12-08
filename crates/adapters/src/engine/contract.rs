@@ -126,16 +126,20 @@ mod tests {
 
     #[test]
     fn published_engine_contract_fixtures() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/engine/v1");
-        let manifest = fs::read_to_string(root.join("SHA256SUMS")).unwrap();
-        for line in manifest.lines() {
-            let (digest, path) = line.split_once("  ").unwrap();
-            assert_eq!(
-                super::super::hex_digest(&fs::read(root.join(path)).unwrap()),
-                digest,
-                "{path}"
-            );
+        let schemas = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/engine");
+        for revision in ["v1", "v2"] {
+            let root = schemas.join(revision);
+            let manifest = fs::read_to_string(root.join("SHA256SUMS")).unwrap();
+            for line in manifest.lines() {
+                let (digest, path) = line.split_once("  ").unwrap();
+                assert_eq!(
+                    super::super::hex_digest(&fs::read(root.join(path)).unwrap()),
+                    digest,
+                    "{revision} {path}"
+                );
+            }
         }
+        let root = schemas.join("v1");
         let mut files = 0;
         for entry in fs::read_dir(root.join("fixtures")).unwrap() {
             let path = entry.unwrap().path();
@@ -168,6 +172,32 @@ mod tests {
             }
         }
         assert_eq!(files, 18);
+    }
+
+    #[test]
+    fn g7a_reply_extensions_validate_alongside_older_replies() {
+        let cases = |source| serde_json::from_str::<Vec<Value>>(source).unwrap();
+        let mut capabilities = cases(include_str!(
+            "../../../../schemas/engine/v1/fixtures/capabilities.json"
+        ))[0]["instance"]
+            .clone();
+        assert!(CAPABILITIES.is_valid(&capabilities));
+        capabilities["models"][0]["admissible_max_square"] = serde_json::json!(0);
+        assert!(CAPABILITIES.is_valid(&capabilities));
+        capabilities["models"][0]["admissible_max_square"] = serde_json::json!(-1);
+        assert!(!CAPABILITIES.is_valid(&capabilities));
+
+        let mut status = cases(include_str!(
+            "../../../../schemas/engine/v1/fixtures/daemon-status.json"
+        ))[0]["instance"]
+            .clone();
+        assert!(DAEMON.is_valid(&status));
+        status["measurement_lease"] = serde_json::json!({
+            "holder":"benchmark-test", "acquired_unix_ms":1, "expires_unix_ms":1001,
+        });
+        assert!(DAEMON.is_valid(&status));
+        status["measurement_lease"]["holder"] = serde_json::json!("");
+        assert!(!DAEMON.is_valid(&status));
     }
 
     #[test]

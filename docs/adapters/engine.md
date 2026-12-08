@@ -3,7 +3,7 @@
 The adapter uses the Engine 0.1.x public CLI with discovery revision 1,
 CLI machine revision 1 (inclusive range 1–1), and revision 1 requests,
 results and IPC reply documents. The published contract data at Engine
-commit `deb3d234567fc6231f57396a7324814ff584d661` is copied into
+commit `7c7e9c50c7695f638a5f6112ca06738cbc6f42a1` is copied into
 [`schemas/engine/v1/`](../../schemas/engine/v1/). The
 [source revision](../../schemas/engine/v1/SOURCE_COMMIT) and
 [SHA-256 manifest](../../schemas/engine/v1/SHA256SUMS) cover its provenance.
@@ -12,7 +12,7 @@ Draft 2020-12 validator and requires unique JSON members.
 
 ## Published interface inputs
 
-Accessed 2026-12-07 at the pinned Engine commit. Engine README describes the
+The original adapter inputs were accessed 2026-12-07. Engine README describes the
 two-binary layout, private data and runtime overrides, the model-store
 override, generation and managed PNG paths. Engine ADR 0001 specifies exit
 codes and machine stdout. ADRs 0002 and 0004 specify path and revision
@@ -21,6 +21,8 @@ validation. ADRs 0009, 0011, 0012 and 0015 and the G5c/G6c validation results
 describe the store, daemon lifetime, residency and allocator scopes.
 The [session record](../provenance/sessions.md#2026-12-07--m4-implementation)
 lists the exact permitted inputs.
+The 2026-12-08 G7a refresh uses the Engine README, schema README and ADRs 0007
+and 0008. [M10 session inputs](../provenance/sessions.md#2026-12-08--m10-implementation)
 
 ## Workload admission and teardown
 
@@ -78,6 +80,24 @@ lists the exact permitted inputs.
   CLI stderr is retained for diagnosis and never used to interpret a result.
 
 ## Measurements and interruption
+
+After the process-cold start, the runner recognizes G7a from the
+`measurement_lease` member of the daemon status or an
+`admissible_max_square` member in live capabilities. These optional fields
+also allow older replies to validate. If neither field is present, the
+block records `unsupported` and uses the existing binary pins.
+
+On a detected build, the runner starts
+`resut measurement lock HOLDER --ttl-seconds 3600 --json` on the block's
+private runtime endpoint. It validates the grant against the pinned daemon
+and the requested holder, then runs generation through separate connections.
+The acquisition is outside the trial timing. Run revision 5 records the
+holder and its acquisition and expiry timestamps. A refusal fails the
+block before generation. The holder is checked around each generation and
+at teardown. An early exit or expiry compromises the block. The runner
+terminates and reaps the holder before stopping the daemon, including during
+error and signal cleanup. If the worker itself is forcibly killed, the
+published TTL bounds the Engine lease.
 
 For generation, the host monotonic interval starts at the generate CLI
 spawn and ends after the separate `artifact inspect` CLI invocation and

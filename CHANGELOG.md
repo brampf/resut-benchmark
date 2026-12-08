@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Export revision 2 evidence bundles for Engine, MFLUX and Diffusers.
+  Verify both published bundle revisions. External PNG exports remove
+  text and EXIF metadata while preserving image data.
+- Refresh the Engine schemas to G7a and record Engine measurement lease
+  outcomes in run revision 5. Older Engine builds use digest pinning, and
+  older run records remain readable.
+
 - Record the M9 Siliconed probe and reviewer-confirmed Z-Image Turbo smoke
   result. Recommend deferring a managed resident adapter until documented
   teardown and exclusive use are available.

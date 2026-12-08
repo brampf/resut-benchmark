@@ -4,8 +4,8 @@ use crate::{
     suite::{AdapterKind, Block, Category, HostPolicy, RecoveryFailure, TrialKind},
 };
 
-pub(crate) const RUN_REVISION: u32 = 4;
-use resut_bench_adapters::{DaemonIdentification, Mode, Phase, Status};
+pub(crate) const RUN_REVISION: u32 = 5;
+use resut_bench_adapters::{DaemonIdentification, MeasurementLease, Mode, Phase, Status};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -71,7 +71,7 @@ pub(crate) enum RunStatus {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunRecord {
-    #[schemars(range(min = 4, max = 4))]
+    #[schemars(range(min = 5, max = 5))]
     pub(crate) run_revision: u32,
     #[schemars(regex(pattern = "^[a-f0-9]{32}$"))]
     pub(crate) run_id: String,
@@ -198,6 +198,8 @@ pub struct BlockResult {
     pub(crate) lifetime_memory: Option<ProcessMemory>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) daemon_identification: Option<DaemonIdentification>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) measurement_lease: Option<MeasurementLease>,
     pub(crate) failure: Option<TrialFailure>,
     pub(crate) stderr: Option<Artifact>,
 }

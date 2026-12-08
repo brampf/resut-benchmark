@@ -106,6 +106,19 @@ impl Process {
         Ok((self.status.expect("waited for command exit"), output))
     }
 
+    pub(crate) fn initial_output(
+        &mut self,
+        context: PhaseContext<'_>,
+    ) -> Result<(Option<ExitStatus>, Vec<u8>), Fault> {
+        let output = self.exchange_inner(&[], false, context, None, None, true)?;
+        Ok((self.status, output))
+    }
+
+    pub(crate) fn is_running(&mut self) -> Result<bool, Fault> {
+        self.drain_stderr();
+        Ok(self.try_wait()?.is_none())
+    }
+
     fn exchange_inner(
         &mut self,
         mut request: &[u8],
@@ -124,7 +137,7 @@ impl Process {
                 if !allow_nonzero || status.signal().is_some() {
                     check_exit(status)?;
                 }
-                if !exits {
+                if !exits && !allow_nonzero {
                     return Err(Fault::new(
                         Status::MissingOutput,
                         "resident process exited before stop",

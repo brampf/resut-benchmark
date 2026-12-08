@@ -3,6 +3,7 @@ use sha2::{Digest, Sha256};
 use std::{
     env, fs,
     io::Write,
+    mem::{MaybeUninit, size_of},
     os::{
         fd::FromRawFd,
         unix::{fs::PermissionsExt, process::CommandExt},
@@ -165,6 +166,28 @@ fn wait_until(mut condition: impl FnMut() -> bool) {
     }
 }
 
+fn holder_exited(pid: libc::pid_t) -> bool {
+    let mut info = MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: proc_pidinfo receives a writable buffer of the declared size.
+    let bytes = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    if bytes == size {
+        // SAFETY: the kernel filled the entire structure.
+        return unsafe { info.assume_init() }.pbi_status == libc::SZOMB;
+    }
+    // SAFETY: signal zero checks existence and sends no signal.
+    (unsafe { libc::kill(pid, 0) }) == -1
+        && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
 pub(super) fn daemon_present(runtime: &Path) -> bool {
     runtime.join("pid").exists() || runtime.join("pid-2").exists()
 }
@@ -224,7 +247,7 @@ fn fixture_cli() {
     let probe = runtime.join("version-checked").exists();
     if matches!(
         action.as_str(),
-        "capabilities" | "generate" | "model" | "artifact"
+        "capabilities" | "generate" | "model" | "artifact" | "measurement"
     ) && !daemon_present(&runtime)
     {
         let mut error = example("structured-error", "unavailable");
@@ -245,6 +268,9 @@ fn fixture_cli() {
             model["revision"] = json!(REVISION);
             model["schedulers"] = json!(["flux2_euler"]);
             model["guidance"] = json!({"min": 1.0, "max": 1.0});
+            if scenario.starts_with("lease_") && scenario != "lease_status" {
+                model["admissible_max_square"] = json!(1024);
+            }
             if scenario == "unsupported" {
                 model["precision"] = json!(["f16"]);
             }
@@ -309,7 +335,33 @@ fn fixture_cli() {
             });
             // Keep the parent around for several real process-tree observations.
             thread::sleep(Duration::from_millis(35));
-            daemon_status("ready", &daemon)
+            let mut status = daemon_status("ready", &daemon);
+            if scenario == "lease_status" {
+                status["measurement_lease"] = Value::Null;
+            }
+            status
+        }
+        "measurement" if subcommand == "lock" => {
+            assert!(!probe, "lease should cover measured work only");
+            assert_eq!(env::var("FIXTURE_OPTION").unwrap(), "--ttl-seconds");
+            assert_eq!(env::var("FIXTURE_TTL").unwrap(), "3600");
+            if scenario == "lease_refused" {
+                output(example("structured-error", "unavailable"));
+                process::exit(4);
+            }
+            fs::write(runtime.join("holder-pid"), process::id().to_string()).unwrap();
+            let mut status = daemon_status("ready", &daemon);
+            status["measurement_lease"] = json!({
+                "holder": operand, "acquired_unix_ms": 1000, "expires_unix_ms": 3601000,
+            });
+            output(status);
+            if scenario == "lease_lost" {
+                wait_until(|| runtime.join("generating").exists());
+                return;
+            }
+            loop {
+                thread::park();
+            }
         }
         "model" if subcommand == "list" => {
             let model = |id, revision, resident| {
@@ -344,7 +396,15 @@ fn fixture_cli() {
                 process::exit(if scenario == "resource_refused" { 7 } else { 3 });
             }
             fs::write(runtime.join("generating"), b"running").unwrap();
-            if scenario == "orphan" {
+            if scenario == "lease_lost" {
+                let pid = fs::read_to_string(runtime.join("holder-pid"))
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+                // A zombie has exited even though the runner has yet to reap it.
+                wait_until(|| holder_exited(pid));
+            }
+            if matches!(scenario.as_str(), "orphan" | "lease_cancel") {
                 wait_until(|| runtime.join("stop").exists());
                 return;
             }
@@ -375,7 +435,7 @@ fn fixture_cli() {
             let path = data.join("objects/image-fixture.png");
             fs::write(
                 path,
-                if scenario == "tamper" {
+                if matches!(scenario.as_str(), "tamper" | "lease_tamper") {
                     b"corrupt"
                 } else {
                     PNG
@@ -389,6 +449,15 @@ fn fixture_cli() {
             ipc(json!({"kind": "artifact", "artifact": artifact()}))
         }
         "stop" => {
+            if let Ok(pid) = fs::read_to_string(runtime.join("holder-pid")) {
+                // SAFETY: signal zero checks existence and sends no signal.
+                assert_eq!(unsafe { libc::kill(pid.parse().unwrap(), 0) }, -1);
+                assert_eq!(
+                    std::io::Error::last_os_error().raw_os_error(),
+                    Some(libc::ESRCH)
+                );
+                writeln!(log, "holder reaped").unwrap();
+            }
             let refuses_stop = if probe {
                 scenario == "probe_cannot_stop"
             } else {

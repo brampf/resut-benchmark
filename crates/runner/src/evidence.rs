@@ -25,11 +25,21 @@ use std::{
 
 const MANIFEST: &str = "bundle.json";
 const MANIFEST_LIMIT: u64 = 8 * 1024 * 1024;
-static SCHEMA: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
-    let source = include_str!("../../../schemas/engine/v1/evidence-bundle.schema.json");
+static V1: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
+    schema(include_str!(
+        "../../../schemas/engine/v1/evidence-bundle.schema.json"
+    ))
+});
+static V2: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
+    schema(include_str!(
+        "../../../schemas/engine/v2/evidence-bundle.schema.json"
+    ))
+});
+
+fn schema(source: &str) -> jsonschema::Validator {
     jsonschema::draft202012::new(&serde_json::from_str(source).expect("vendored JSON schema"))
         .expect("valid self-contained evidence bundle schema")
-});
+}
 
 pub(crate) fn verify(path: &Path) -> Result<Value> {
     let root: PathBuf = path.components().collect();
@@ -49,7 +59,8 @@ pub(crate) fn verify(path: &Path) -> Result<Value> {
         verify_output(&dir, path, &output["artifact"]).map_err(|error| integrity(path, error))?;
     }
     Ok(serde_json::json!({
-        "status":"ok", "bundle_revision":1, "verified_outputs":outputs.len(),
+        "status":"ok", "bundle_revision":document["bundle_revision"].as_f64().unwrap() as u32,
+        "verified_outputs":outputs.len(),
     }))
 }
 
@@ -62,8 +73,9 @@ fn integrity(item: &str, error: impl std::fmt::Display) -> Error {
 }
 
 fn validate(document: &Value) -> Result<&[Value]> {
-    match document["bundle_revision"].as_f64() {
-        Some(1.0) => {}
+    let (revision, schema) = match document["bundle_revision"].as_f64() {
+        Some(1.0) => (1, &*V1),
+        Some(2.0) => (2, &*V2),
         Some(revision) if revision.fract() == 0.0 && revision >= 0.0 => {
             return Err(Error {
                 code: 3,
@@ -71,10 +83,10 @@ fn validate(document: &Value) -> Result<&[Value]> {
             });
         }
         _ => return Err(invalid("bundle_revision must be a nonnegative integer")),
-    }
-    SCHEMA.validate(document).map_err(|error| {
+    };
+    schema.validate(document).map_err(|error| {
         invalid(format!(
-            "manifest violates revision 1 schema at {}",
+            "manifest violates revision {revision} schema at {}",
             error.instance_path()
         ))
     })?;

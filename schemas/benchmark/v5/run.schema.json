@@ -1,0 +1,2025 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RunRecord",
+  "type": "object",
+  "properties": {
+    "block_results": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BlockResult"
+      }
+    },
+    "comparison_category": {
+      "$ref": "#/$defs/Category"
+    },
+    "created_at_unix_ms": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "environment": {
+      "$ref": "#/$defs/Environment"
+    },
+    "failure": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TrialFailure"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "finished_blocks": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "host_baseline": {
+      "$ref": "#/$defs/HostSnapshot"
+    },
+    "host_policy": {
+      "$ref": "#/$defs/HostPolicy"
+    },
+    "providers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ProviderIdentity"
+      }
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}$"
+    },
+    "run_revision": {
+      "type": "integer",
+      "format": "uint32",
+      "maximum": 5,
+      "minimum": 5
+    },
+    "schedule": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Block"
+      }
+    },
+    "status": {
+      "$ref": "#/$defs/RunStatus"
+    },
+    "study_label": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "suite": {
+      "$ref": "#/$defs/Artifact"
+    },
+    "suite_source": {
+      "type": "string",
+      "pattern": "^/"
+    },
+    "trials": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TrialRecord"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "run_revision",
+    "run_id",
+    "created_at_unix_ms",
+    "status",
+    "suite",
+    "suite_source",
+    "comparison_category",
+    "host_policy",
+    "host_baseline",
+    "environment",
+    "providers",
+    "schedule",
+    "finished_blocks",
+    "block_results",
+    "trials"
+  ],
+  "$defs": {
+    "ActiveCompetitor": {
+      "type": "object",
+      "properties": {
+        "cpu_percent": {
+          "$ref": "#/$defs/Metric6"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "pid",
+        "name",
+        "cpu_percent"
+      ]
+    },
+    "AdapterKind": {
+      "type": "string",
+      "enum": [
+        "mock",
+        "resut-engine",
+        "mflux",
+        "diffusers"
+      ]
+    },
+    "Artifact": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sha256",
+        "bytes"
+      ]
+    },
+    "Block": {
+      "type": "object",
+      "properties": {
+        "instance_id": {
+          "type": "string"
+        },
+        "position": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "round": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "trials": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TrialSlot"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "round",
+        "position",
+        "instance_id",
+        "trials"
+      ]
+    },
+    "BlockResult": {
+      "type": "object",
+      "properties": {
+        "attempt": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "block_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "daemon_identification": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DaemonIdentification"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "excluded_from_statistics": {
+          "type": "boolean"
+        },
+        "failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrialFailure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "first_trial_id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "host_after": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HostCheck"
+          }
+        },
+        "host_before": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HostCheck"
+          }
+        },
+        "host_samples": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemorySample"
+          }
+        },
+        "lifetime_memory": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProcessMemory"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "measurement_lease": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MeasurementLease"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "recovery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Recovery"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "started_trials": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "status": {
+          "$ref": "#/$defs/BlockStatus"
+        },
+        "stderr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Artifact"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trial_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "block_index",
+        "attempt",
+        "status",
+        "excluded_from_statistics",
+        "first_trial_id",
+        "trial_count",
+        "started_trials",
+        "host_before",
+        "host_after"
+      ]
+    },
+    "BlockStatus": {
+      "type": "string",
+      "enum": [
+        "in_progress",
+        "interrupted",
+        "complete",
+        "failed",
+        "invalidated",
+        "compromised",
+        "host_refused",
+        "unsupported"
+      ]
+    },
+    "Category": {
+      "type": "string",
+      "enum": [
+        "numerical_equivalence",
+        "controlled_performance",
+        "practical_performance",
+        "regression",
+        "instrumentation_overhead"
+      ]
+    },
+    "Competitor": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "pid",
+        "name"
+      ]
+    },
+    "DaemonIdentification": {
+      "type": "string",
+      "enum": [
+        "tree",
+        "census"
+      ]
+    },
+    "EngineMeasurement": {
+      "type": "object",
+      "properties": {
+        "engine_source": {
+          "type": "string"
+        },
+        "metric": {
+          "type": "string"
+        },
+        "observation": true,
+        "scope": {
+          "$ref": "#/$defs/EngineScope"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "stage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "metric",
+        "unit",
+        "source",
+        "engine_source",
+        "scope",
+        "observation"
+      ]
+    },
+    "EnginePhase": {
+      "type": "string",
+      "enum": [
+        "process_cold",
+        "model_cold",
+        "model_reload",
+        "warm"
+      ]
+    },
+    "EngineScope": {
+      "type": "string",
+      "enum": [
+        "job",
+        "model_load",
+        "end_of_job",
+        "admission"
+      ]
+    },
+    "Environment": {
+      "type": "object",
+      "properties": {
+        "architecture": {
+          "type": "string"
+        },
+        "cpu": {
+          "type": "string"
+        },
+        "hardware_model": {
+          "type": "string"
+        },
+        "machine_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "memory_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "os": {
+          "type": "string"
+        },
+        "os_build": {
+          "type": "string"
+        },
+        "runner_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "architecture",
+        "os",
+        "os_build",
+        "hardware_model",
+        "cpu",
+        "memory_bytes",
+        "machine_sha256",
+        "runner_sha256"
+      ]
+    },
+    "HostCheck": {
+      "type": "object",
+      "properties": {
+        "elapsed_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "final_snapshot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HostSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "initial": {
+          "$ref": "#/$defs/HostSnapshot"
+        },
+        "violations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Violation"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "initial",
+        "elapsed_ms",
+        "violations"
+      ]
+    },
+    "HostPolicy": {
+      "type": "object",
+      "properties": {
+        "active_competing_process_names": {
+          "description": "Exact names screened by CPU activity. An empty list skips CPU sampling.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "active_competitor_min_cpu_percent": {
+          "description": "Inclusive CPU threshold, in percent of one logical CPU. Default is 10.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 10,
+          "maximum": 10000,
+          "minimum": 1
+        },
+        "active_competitor_window_ms": {
+          "description": "CPU sampling window in milliseconds. Default is 250.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 250,
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "competing_process_names": {
+          "description": "Exact names that trigger a violation on presence.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "keep_awake": {
+          "description": "Hold and verify temporary display-idle and system-idle sleep assertions.",
+          "type": "boolean",
+          "default": false
+        },
+        "maximum_swap_increase_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "default": 536870912,
+          "minimum": 0
+        },
+        "minimum_free_memory_percent": {
+          "type": "integer",
+          "format": "uint8",
+          "default": 15,
+          "maximum": 100,
+          "minimum": 0
+        },
+        "on_recovery_failure": {
+          "$ref": "#/$defs/RecoveryFailure",
+          "default": "refuse"
+        },
+        "recovery_timeout_ms": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 5000,
+          "maximum": 300000,
+          "minimum": 0
+        },
+        "require_no_thermal_warning": {
+          "type": "boolean",
+          "default": true
+        },
+        "study_sample_interval_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "maximum": 60000,
+          "minimum": 250
+        }
+      },
+      "additionalProperties": false
+    },
+    "HostSnapshot": {
+      "type": "object",
+      "properties": {
+        "active_competitors": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Metric5"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "competitors": {
+          "$ref": "#/$defs/Metric4"
+        },
+        "free_memory": {
+          "$ref": "#/$defs/Metric2"
+        },
+        "observed_at_unix_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "power_assertions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PowerSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pressure": {
+          "$ref": "#/$defs/Metric"
+        },
+        "swap_used": {
+          "$ref": "#/$defs/Metric3"
+        },
+        "thermal": {
+          "$ref": "#/$defs/Metric"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "observed_at_unix_ms",
+        "pressure",
+        "free_memory",
+        "swap_used",
+        "thermal",
+        "competitors"
+      ]
+    },
+    "LeaseRelease": {
+      "type": "string",
+      "enum": [
+        "terminated_and_reaped",
+        "lost_and_reaped",
+        "unverified"
+      ]
+    },
+    "Level": {
+      "type": "string",
+      "enum": [
+        "normal",
+        "warning",
+        "critical"
+      ]
+    },
+    "MeasurementLease": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "unsupported"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "refused"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "acquired_unix_ms": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "expires_unix_ms": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "holder": {
+              "type": "string"
+            },
+            "release": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LeaseRelease"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "const": "acquired"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "holder",
+            "acquired_unix_ms",
+            "expires_unix_ms"
+          ]
+        }
+      ]
+    },
+    "MemorySample": {
+      "type": "object",
+      "properties": {
+        "elapsed_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "free_memory": {
+          "$ref": "#/$defs/Metric2"
+        },
+        "observed_at_unix_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "pressure": {
+          "$ref": "#/$defs/Metric"
+        },
+        "swap_used": {
+          "$ref": "#/$defs/Metric3"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "observed_at_unix_ms",
+        "elapsed_ms",
+        "pressure",
+        "free_memory",
+        "swap_used"
+      ]
+    },
+    "Method": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "elapsed"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "high_water"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "sampled_peak"
+            },
+            "sample_count": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "target_interval_ms": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "sample_count",
+            "target_interval_ms"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "snapshot"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "name_match"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "cpu_time_delta"
+            },
+            "target_window_ms": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "target_window_ms"
+          ]
+        }
+      ]
+    },
+    "Metric": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/Method"
+        },
+        "observation": {
+          "$ref": "#/$defs/Observation"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "observation",
+        "unit",
+        "source",
+        "scope",
+        "method"
+      ]
+    },
+    "Metric2": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/Method"
+        },
+        "observation": {
+          "$ref": "#/$defs/Observation2"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "observation",
+        "unit",
+        "source",
+        "scope",
+        "method"
+      ]
+    },
+    "Metric3": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/Method"
+        },
+        "observation": {
+          "$ref": "#/$defs/Observation3"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "observation",
+        "unit",
+        "source",
+        "scope",
+        "method"
+      ]
+    },
+    "Metric4": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/Method"
+        },
+        "observation": {
+          "$ref": "#/$defs/Observation4"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "observation",
+        "unit",
+        "source",
+        "scope",
+        "method"
+      ]
+    },
+    "Metric5": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/Method"
+        },
+        "observation": {
+          "$ref": "#/$defs/Observation5"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "observation",
+        "unit",
+        "source",
+        "scope",
+        "method"
+      ]
+    },
+    "Metric6": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/Method"
+        },
+        "observation": {
+          "$ref": "#/$defs/Observation6"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "observation",
+        "unit",
+        "source",
+        "scope",
+        "method"
+      ]
+    },
+    "Mode": {
+      "type": "string",
+      "enum": [
+        "per_invocation",
+        "resident"
+      ]
+    },
+    "Observation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "measured"
+            },
+            "value": {
+              "$ref": "#/$defs/Level"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "estimated"
+            },
+            "value": {
+              "$ref": "#/$defs/Level"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Observation2": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "measured"
+            },
+            "value": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "estimated"
+            },
+            "value": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Observation3": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "measured"
+            },
+            "value": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "estimated"
+            },
+            "value": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Observation4": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "measured"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Competitor"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "estimated"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Competitor"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Observation5": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "measured"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ActiveCompetitor"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "estimated"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ActiveCompetitor"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Observation6": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "measured"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "estimated"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Observation7": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "measured"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "estimated"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "value",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "OutputSource": {
+      "type": "string",
+      "enum": [
+        "mock_verified_generated_file",
+        "engine_verified_artifact",
+        "klein_decoded_png",
+        "z_image_decoded_png"
+      ]
+    },
+    "Phase": {
+      "type": "string",
+      "enum": [
+        "discover",
+        "capabilities",
+        "preflight",
+        "start",
+        "load",
+        "warmup",
+        "generate",
+        "collect",
+        "unload",
+        "stop",
+        "verify_termination"
+      ]
+    },
+    "PowerSnapshot": {
+      "type": "object",
+      "properties": {
+        "runner_display": {
+          "$ref": "#/$defs/Observation7"
+        },
+        "runner_idle_system": {
+          "$ref": "#/$defs/Observation7"
+        },
+        "system_display": {
+          "$ref": "#/$defs/Observation7"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "system_display",
+        "runner_display",
+        "runner_idle_system"
+      ]
+    },
+    "ProcessMemory": {
+      "type": "object",
+      "properties": {
+        "physical_footprint": {
+          "$ref": "#/$defs/Metric3"
+        },
+        "rss": {
+          "$ref": "#/$defs/Metric3"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rss",
+        "physical_footprint"
+      ]
+    },
+    "ProviderIdentity": {
+      "type": "object",
+      "properties": {
+        "adapter": {
+          "$ref": "#/$defs/AdapterKind"
+        },
+        "admission_failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrialFailure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "build_id": {
+          "type": "string"
+        },
+        "daemon_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "engine_build": true,
+        "executable_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "instance_id": {
+          "type": "string"
+        },
+        "klein_pins": true,
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "scenario_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "z_image_scheduler": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "instance_id",
+        "adapter",
+        "build_id",
+        "mode",
+        "executable_sha256"
+      ]
+    },
+    "Recovery": {
+      "type": "object",
+      "properties": {
+        "elapsed_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "outcome": {
+          "$ref": "#/$defs/RecoveryOutcome"
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemorySample"
+          }
+        },
+        "time_to_recovery_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "samples",
+        "outcome",
+        "elapsed_ms"
+      ]
+    },
+    "RecoveryFailure": {
+      "type": "string",
+      "enum": [
+        "refuse",
+        "compromised",
+        "record"
+      ]
+    },
+    "RecoveryOutcome": {
+      "type": "string",
+      "enum": [
+        "recovered",
+        "window_expired",
+        "unavailable",
+        "interrupted"
+      ]
+    },
+    "RunStatus": {
+      "type": "string",
+      "enum": [
+        "in_progress",
+        "complete",
+        "failed",
+        "invalidated",
+        "host_refused"
+      ]
+    },
+    "Scope": {
+      "type": "string",
+      "enum": [
+        "generation",
+        "process",
+        "system"
+      ]
+    },
+    "SettingMismatch": {
+      "type": "object",
+      "properties": {
+        "effective": true,
+        "key": {
+          "type": "string"
+        },
+        "requested": true
+      },
+      "additionalProperties": false,
+      "required": [
+        "key"
+      ]
+    },
+    "Source": {
+      "type": "string",
+      "enum": [
+        "host_monotonic_clock",
+        "wait4_ru_maxrss",
+        "proc_pid_rusage_resident_size",
+        "proc_pid_rusage_phys_footprint",
+        "proc_pid_rusage_lifetime_max_phys_footprint",
+        "memorystatus_pressure_sysctl",
+        "memorystatus_get_level",
+        "swap_usage_sysctl",
+        "iopm_thermal_warning_level",
+        "libproc_process_names",
+        "proc_pid_rusage_cpu_time",
+        "engine_result"
+      ]
+    },
+    "Status": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "deadline_exceeded",
+        "cancelled",
+        "crashed",
+        "exit_failure",
+        "malformed_output",
+        "missing_output",
+        "extra_output",
+        "missing_capability",
+        "compromised",
+        "io_failure",
+        "settings_mismatch",
+        "unsupported",
+        "incompatible_version",
+        "resource_refused"
+      ]
+    },
+    "TrialFailure": {
+      "type": "object",
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "phase": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Phase"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "detail"
+      ]
+    },
+    "TrialKind": {
+      "type": "string",
+      "enum": [
+        "cold",
+        "process_cold",
+        "model_cold",
+        "study_switch",
+        "warmup",
+        "measured"
+      ]
+    },
+    "TrialMetrics": {
+      "type": "object",
+      "properties": {
+        "cli_memory": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProcessMemory"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "engine": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EngineMeasurement"
+          }
+        },
+        "memory": {
+          "$ref": "#/$defs/ProcessMemory"
+        },
+        "wall_time": {
+          "$ref": "#/$defs/Metric3"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "wall_time",
+        "memory"
+      ]
+    },
+    "TrialProvenance": {
+      "type": "object",
+      "properties": {
+        "output_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutputSource"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider": {
+          "$ref": "#/$defs/ProviderIdentity"
+        },
+        "suite_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "suite_sha256",
+        "provider"
+      ]
+    },
+    "TrialRecord": {
+      "type": "object",
+      "properties": {
+        "block_attempt": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "block_trial_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "effective_settings": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
+        "engine_phase": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnginePhase"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrialFailure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "finished_at_unix_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "host_compromised": {
+          "type": "boolean"
+        },
+        "instance_id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/TrialKind"
+        },
+        "metrics": {
+          "$ref": "#/$defs/TrialMetrics"
+        },
+        "output": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Artifact"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "position": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "provenance": {
+          "$ref": "#/$defs/TrialProvenance"
+        },
+        "provider_build_id": {
+          "type": "string"
+        },
+        "provider_job_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requested_settings": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "round": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "setting_mismatches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SettingMismatch"
+          }
+        },
+        "started_at_unix_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        },
+        "stderr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Artifact"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trial_id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "warmup_excluded": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "trial_id",
+        "instance_id",
+        "provider_build_id",
+        "round",
+        "position",
+        "block_attempt",
+        "block_trial_index",
+        "kind",
+        "warmup_excluded",
+        "started_at_unix_ms",
+        "metrics",
+        "host_compromised",
+        "finished_at_unix_ms",
+        "status",
+        "requested_settings",
+        "setting_mismatches",
+        "provenance"
+      ]
+    },
+    "TrialSlot": {
+      "type": "object",
+      "properties": {
+        "alternate": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/TrialKind"
+        },
+        "prompt_index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "seed": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "trial_id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "trial_id",
+        "prompt_index",
+        "seed",
+        "kind"
+      ]
+    },
+    "Unit": {
+      "type": "string",
+      "enum": [
+        "bytes",
+        "nanoseconds",
+        "percent",
+        "level",
+        "process_list"
+      ]
+    },
+    "Violation": {
+      "type": "string",
+      "enum": [
+        "memory_pressure",
+        "free_memory",
+        "swap_growth",
+        "thermal_warning",
+        "competing_processes",
+        "active_competing_processes",
+        "power_assertions"
+      ]
+    }
+  }
+}

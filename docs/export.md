@@ -1,22 +1,20 @@
 # Evidence bundles
 
 `resut-bench export RUN_ID --format evidence-bundle --trial ID --output DIR`
-writes one Engine revision 1 bundle. Use `runs show RUN_ID` to find numeric
+writes one revision 2 bundle. Use `runs show RUN_ID` to find numeric
 trial IDs. `--all-eligible` writes a collection with one `trial-ID/` subdirectory
 per eligible trial. Each subdirectory is a bundle verified on its own. Both
 forms return JSON with the run ID, selected trial IDs and relative bundle
 directories. For a single bundle the relative directory is `.`.
 
-An eligible trial has a successful Engine generation, a recorded Engine job
-and build identity, and a verified output reference. Warmups with outputs
-qualify. Process-cold starts have no generation job and are skipped in
-collection mode. Export eligibility describes the availability of exchange
-evidence. Consult reports for benchmark exclusions, host qualification and
-comparison policy. Explicit selections of MFLUX, Diffusers or mock trials
-return exit 3 with `status: "unsupported"` and the missing provider-neutral
-producer identity in `detail`. U2 in [PLAN.md](../PLAN.md) tracks that Engine
-follow-up. Collection mode skips these providers and returns `unsupported`
-if there are no eligible Engine trials.
+An eligible Engine, MFLUX or Diffusers trial has a successful generation,
+recorded producer identity and verified PNG reference. Engine trials also
+require a recorded daemon job ID. Warmups with outputs qualify. Collection
+mode skips process-cold starts and other ineligible trials. An explicit
+ineligible selection, including a mock trial, or a collection with no
+eligible trials returns exit 3 with `status: "unsupported"`. Export eligibility
+describes the availability of exchange evidence. Consult reports for
+benchmark exclusions, host qualification and comparison policy.
 
 ## Publication and contents
 
@@ -32,17 +30,28 @@ directories, a crash can leave an unpublished staging directory in the
 parent. A parent sync failure is reported after rename and may leave a
 complete destination.
 
-The root `bundle.json` identifies the recorded run, trial and Engine job.
+The root `bundle.json` identifies the recorded run, trial and producer.
 Benchmark suite TOML has no suite name, so `suite` is the SHA-256 of its
 exact bytes and `suite_revision` is the suite format revision as a string.
-Model and dimensions come from effective settings. The Engine identity is
-the build document captured in that trial's provider provenance, checked
-against the trial's CLI pin. Revision 1 has one binary digest slot. The
-original run record also retains the separately verified daemon digest.
-The environment's `os_version` uses the recorded macOS build number.
-`outputs/image.png` is a byte-for-byte copy of the verified PNG. Its logical
-ID is the content digest because the Benchmark store retains the output's
-digest and size.
+Model and dimensions come from effective settings. The environment's
+`os_version` uses the recorded macOS build number.
+
+- Engine exports also default to revision 2. `producer.kind` is `engine`.
+  `producer.build` is the recorded build document, checked against the
+  trial's CLI pin. `producer.job_id` is the daemon's recorded job ID. The
+  run record also retains the separately verified daemon digest.
+- For MFLUX and Diffusers, `producer.kind` is `external`. The provider
+  version comes from the trial's recorded build ID. The digest map
+  includes the recorded executable pin and any present Python, entry point,
+  MFLUX CLI, venv freeze and snapshot-inventory digest fields. The external
+  producer has no job ID.
+
+`outputs/image.png` preserves the stored Engine PNG bytes. For external
+PNGs the exporter removes text and EXIF chunks (`tEXt`, `zTXt`, `iTXt`,
+`eXIf`) after verifying the stored file. The image data chunks are copied
+unchanged. The manifest's artifact ID, SHA-256 and length describe the
+published bytes. The original stored artifact and its digest remain
+available in the run store.
 
 The projection excludes prompt text, suite bytes, provider settings, process
 and host diagnostics, machine and runner digests, and local paths. Engine
@@ -51,9 +60,9 @@ If a flag contains private text, export returns `private_metadata` naming
 `engine.compiler_flags` and publishes no destination. The private-text
 check conservatively treats path, assignment and recognizable credential
 syntax as private. It redacts matching observation reason text and refuses
-such text in other retained metadata. It refuses PNGs with optional metadata
-chunks or data after IEND so the PNG can retain its original bytes and
-digest. Revision 1 export offers no sensitive-diagnostics option.
+such text in other retained metadata. Engine export refuses PNG metadata
+chunks. Both producer kinds refuse other unapproved chunks and data after
+IEND. Export omits private diagnostics.
 
 ## Measurements
 
@@ -64,6 +73,7 @@ different scope.
 | Metric | Recorded scope and method |
 | --- | --- |
 | `wall_time` | Generation duration on the host monotonic clock |
+| `process_rss`, `process_physical_footprint` | Lifetime high-water counters of the external provider process |
 | `daemon_rss`, `daemon_physical_footprint` | Per-trial sampled peaks of the owned daemon, with the original count and interval converted from milliseconds to nanoseconds |
 | `cli_rss`, `cli_physical_footprint` | Lifetime high-water counters of the generation CLI process |
 | `mlx_peak_bytes` | Engine allocator high-water across the job |
@@ -74,13 +84,14 @@ different scope.
 External metrics retain the instrument source, units, value and observation
 availability. Engine measurements retain their published metric names,
 sources, stages, values, methods and clocks. Unavailable observations
-carry null and a reason. The revision 1 schema omits a method for
+carry null and a reason. Both schemas omit a method for
 unavailable observations.
 
 ## Verification
 
 Run `resut-bench verify-bundle DIR` on any bundle directory. The verifier
-uses the bundled [revision 1 schema](../schemas/engine/v1/evidence-bundle.schema.json),
+uses the bundled [revision 1 schema](../schemas/engine/v1/evidence-bundle.schema.json)
+and [revision 2 schema](../schemas/engine/v2/evidence-bundle.schema.json),
 dispatches on the manifest revision before shape validation, rejects
 duplicate JSON members, and applies the Engine ADR 0007 portable path
 rules. It checks duplicate artifact IDs, case-insensitive path and
@@ -99,7 +110,7 @@ requires an independent trust path.
 | 1 | `integrity_failed` | Missing, substituted, unreadable or altered manifest file or declared output |
 | 1 | `destination_exists`, `invalid_destination`, `private_metadata` | Destination conflict, invalid location or privacy refusal during export |
 | 3 | `unsupported_bundle_revision` | Verifier lacks a reader for the declared revision |
-| 3 | `unsupported` | Trial or selection lacks eligible Engine evidence |
+| 3 | `unsupported` | Trial or selection lacks eligible evidence |
 | 2 | | Invalid CLI syntax |
 
 Store lookup and ordinary I/O failures use the Benchmark's existing
