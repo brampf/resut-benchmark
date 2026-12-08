@@ -1,0 +1,38 @@
+thresholds_revision = 1
+
+# Proposed budgets from successful Engine study observations. For each phase
+# and metric, use the largest (max / min - 1) spread among each G8a build
+# separately and each standalone M7 condition separately. G8a used different
+# builds (10 warm and 2 per cold phase each), so its between-build change is
+# not an A/A noise estimate. M7 contributes 3 trials per phase in each of runs
+# 7ed975871cd379803f18d3f2bbb017ae and 4200f33644090fe0665e7ca39144b8ee.
+# G8a run: ecf8259560938fb32114fff5e9a8d60a. Exclude warmups and mixed-model epochs.
+#
+# Startup wall time spread reached 24.82% in M7 (0.40% in G8a), so use 30%.
+# Startup CLI RSS and footprint spread stayed within 1.02%, so allow 5%.
+[budgets.process_cold]
+wall_time = 0.30
+cli_rss = 0.05
+cli_physical_footprint = 0.05
+
+# Cold wall time spread reached 3.45% in G8a. Cold CLI footprint reached
+# 7.50% in M7, so use 10% there. Other memory metrics stayed below 1%,
+# including a stable allocator peak within each group. Use 5% for those
+# metrics and wall time as a material-change budget with headroom.
+[budgets.model_cold]
+wall_time = 0.05
+cli_rss = 0.05
+cli_physical_footprint = 0.10
+daemon_rss = 0.05
+daemon_physical_footprint = 0.05
+mlx_peak_bytes = 0.05
+
+# Warm spread reached 4.29% for wall time in G8a and 3.81% for CLI footprint
+# in M7. Other memory metrics stayed below 1.4%. Use 5% across warm metrics.
+[budgets.warm]
+wall_time = 0.05
+cli_rss = 0.05
+cli_physical_footprint = 0.05
+daemon_rss = 0.05
+daemon_physical_footprint = 0.05
+mlx_peak_bytes = 0.05

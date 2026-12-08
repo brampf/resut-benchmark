@@ -140,7 +140,7 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
     let (file, thresholds) = ThresholdFile::read(path)?;
     let first = first_measurement(&candidate_run.record, candidate)?;
     let commitment = verify_commitment(store, candidate_run, &file.sha256, first)?;
-    check_eligibility(&baseline_run, candidate_run)?;
+    check_baseline_balance(&baseline_run)?;
     let mut compatibility_issues = other_run.as_ref().map_or_else(Vec::new, |other| {
         compatibility(&baseline_run, other, baseline, candidate)
     });
@@ -334,24 +334,7 @@ fn verify_commitment(
     Ok(commitment)
 }
 
-fn check_eligibility(baseline: &Run, candidate: &Run) -> Result<()> {
-    for run in [baseline, candidate] {
-        let model: String = run
-            .suite
-            .suite
-            .workload
-            .model
-            .to_ascii_lowercase()
-            .chars()
-            .filter(|ch| ch.is_ascii_alphanumeric())
-            .collect();
-        if model.contains("zimage") {
-            return Err(Error::new(
-                "incompatible_comparison",
-                "Z-Image baseline verdicts are gated on M7",
-            ));
-        }
-    }
+fn check_baseline_balance(baseline: &Run) -> Result<()> {
     if baseline.record.providers.len() > 1 && !baseline.balanced() {
         return Err(Error::new(
             "incompatible_comparison",

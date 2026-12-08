@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Admit the pinned Z-Image Turbo workload to benchmark mode under U3.
+  Add an ABBA Engine build suite and proposed phase-specific verdict budgets.
 - Export revision 2 evidence bundles for Engine, MFLUX and Diffusers.
   Verify both published bundle revisions. External PNG exports remove
   text and EXIF metadata while preserving image data.

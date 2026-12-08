@@ -166,6 +166,74 @@ impl HostPolicy {
     pub(crate) fn study(&self) -> bool {
         self.on_recovery_failure == RecoveryFailure::Record
     }
+
+    fn validate_z_image(&self, cooperating_lock: Option<&Path>) -> Result<()> {
+        let checks = [
+            (
+                self.minimum_free_memory_percent >= 55,
+                "minimum_free_memory_percent must be at least 55",
+            ),
+            (
+                self.maximum_swap_increase_bytes <= 536_870_912,
+                "maximum_swap_increase_bytes must be at most 536870912",
+            ),
+            (
+                self.recovery_timeout_ms <= 30_000,
+                "recovery_timeout_ms must be at most 30000",
+            ),
+            (
+                self.on_recovery_failure == RecoveryFailure::Refuse,
+                "on_recovery_failure must be refuse",
+            ),
+            (
+                self.require_no_thermal_warning,
+                "require_no_thermal_warning must be true",
+            ),
+            (self.keep_awake, "keep_awake must be true"),
+            (
+                cooperating_lock.is_some_and(|path| !path.as_os_str().is_empty()),
+                "cooperating_lock must specify the cooperating GPU lock",
+            ),
+            (
+                self.competing_process_names
+                    .iter()
+                    .any(|name| name == "resutd"),
+                "competing_process_names must include resutd",
+            ),
+            (
+                self.active_competitor_min_cpu_percent <= 10,
+                "active_competitor_min_cpu_percent must be at most 10",
+            ),
+            // Changing the averaging window changes which bursts the screen sees.
+            (
+                self.active_competitor_window_ms == 250,
+                "active_competitor_window_ms must be 250",
+            ),
+        ];
+        if let Some((_, detail)) = checks.into_iter().find(|(passes, _)| !passes) {
+            return Err(Error::invalid(format!(
+                "Z-Image benchmark requires U3: {detail}"
+            )));
+        }
+        for name in [
+            "WallpaperAerialsExtension",
+            "ScreenSaverEngine",
+            "legacyScreenSaver",
+            "Siliconed",
+            "silicore-worker",
+        ] {
+            if !self
+                .active_competing_process_names
+                .iter()
+                .any(|entry| entry == name)
+            {
+                return Err(Error::invalid(format!(
+                    "Z-Image benchmark requires U3: active_competing_process_names must include {name}"
+                )));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
@@ -532,10 +600,14 @@ impl Suite {
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
-        for workload in std::iter::once(&self.workload).chain(&self.alternate_workload) {
-            workload.validate(self.host_policy.study())?;
-        }
         let study = self.host_policy.study();
+        for workload in std::iter::once(&self.workload).chain(&self.alternate_workload) {
+            workload.validate(study)?;
+        }
+        if !study && self.workload.model == Z_IMAGE_MODEL {
+            self.host_policy
+                .validate_z_image(self.cooperating_lock.as_deref())?;
+        }
         if self.host_policy.study_sample_interval_ms.is_some() != study
             || self
                 .host_policy
@@ -836,27 +908,37 @@ impl Workload {
         {
             return Err(Error::invalid("invalid workload"));
         }
-        if matches!(self.model.as_str(), Z_IMAGE_MODEL | "z-image-turbo")
-            || self.model_revision == Z_IMAGE_REVISION
+        let benchmark_z_image_name = !study
+            && self
+                .model
+                .to_ascii_lowercase()
+                .replace(|ch: char| !ch.is_ascii_alphanumeric(), "")
+                .contains("zimage");
+        let is_z_image = benchmark_z_image_name
+            || matches!(self.model.as_str(), Z_IMAGE_MODEL | "z-image-turbo")
+            || self.model_revision == Z_IMAGE_REVISION;
+        if !is_z_image {
+            return Ok(());
+        }
+        if self.model != Z_IMAGE_MODEL
+            || self.model_revision != Z_IMAGE_REVISION
+            || self.precision != "bf16"
+            || self.guidance != Some(0.0)
+            || self.scheduler != "provider_default"
+            || self.steps != 9
+            || self.width != 512
+            || self.height != 512
+            || self.seeds != [42]
+            || self.prompts.len() != 1
+            || (!study
+                && (self.profile.as_deref() != Some("reference")
+                    || self.prompts[0].0
+                        != "A blue ceramic mug on a wooden table in morning light."))
         {
-            if !study {
-                return Err(Error::invalid(STUDY_LABEL));
-            }
-            if self.model != Z_IMAGE_MODEL
-                || self.model_revision != Z_IMAGE_REVISION
-                || self.precision != "bf16"
-                || self.guidance != Some(0.0)
-                || self.scheduler != "provider_default"
-                || self.steps != 9
-                || self.width != 512
-                || self.height != 512
-                || self.seeds != [42]
-                || self.prompts.len() != 1
-            {
-                return Err(Error::invalid(
-                    "Z-Image study requires the pinned G2 workload",
-                ));
-            }
+            let mode = if study { "study" } else { "benchmark" };
+            return Err(Error::invalid(format!(
+                "Z-Image {mode} requires the pinned G2 workload"
+            )));
         }
         Ok(())
     }
@@ -1038,24 +1120,156 @@ mod study_tests {
     }
 
     #[test]
-    fn study_validation_refuses_other_z_image_revisions_and_benchmark_mode() {
+    fn study_validation_refuses_other_z_image_revisions_and_invalid_sampling() {
         let suite = CASES[0].0;
         let wrong_revision = suite.replace(Z_IMAGE_REVISION, KLEIN_REVISION);
         assert!(LoadedSuite::parse(wrong_revision.into_bytes(), None).is_err());
-        let baseline = suite
-            .replace(
-                "on_recovery_failure = \"record\"",
-                "on_recovery_failure = \"refuse\"",
-            )
-            .replace("study_sample_interval_ms = 1000", "");
-        let error = LoadedSuite::parse(baseline.into_bytes(), None)
-            .err()
-            .unwrap();
-        assert_eq!(error.detail, STUDY_LABEL);
         let invalid = suite.replace(
             "study_sample_interval_ms = 1000",
             "study_sample_interval_ms = 0",
         );
         assert!(LoadedSuite::parse(invalid.into_bytes(), None).is_err());
+    }
+
+    const Z_IMAGE_BENCHMARK: &str = include_str!("../../../suites/engine-z-image-builds.toml");
+
+    #[test]
+    fn z_image_benchmark_accepts_adopted_and_stricter_u3_values() {
+        let suite = LoadedSuite::parse(Z_IMAGE_BENCHMARK.as_bytes().to_vec(), None)
+            .unwrap()
+            .suite;
+        assert!(!suite.host_policy.study());
+        let order: Vec<_> = suite
+            .schedule()
+            .into_iter()
+            .map(|b| b.instance_id)
+            .collect();
+        assert_eq!(order, ["baseline", "candidate", "candidate", "baseline"]);
+        let strict = Z_IMAGE_BENCHMARK
+            .replace("percent = 55", "percent = 56")
+            .replace("bytes = 536870912", "bytes = 536870911")
+            .replace("timeout_ms = 30000", "timeout_ms = 29999")
+            .replace("cpu_percent = 10", "cpu_percent = 9")
+            .replace(
+                "\"silicore-worker\",",
+                "\"silicore-worker\", \"another-worker\",",
+            );
+        LoadedSuite::parse(strict.into_bytes(), None).unwrap();
+    }
+
+    #[test]
+    fn z_image_benchmark_refuses_each_weaker_control() {
+        for (original, replacement, field) in [
+            (
+                "percent = 55",
+                "percent = 54",
+                "minimum_free_memory_percent",
+            ),
+            (
+                "bytes = 536870912",
+                "bytes = 536870913",
+                "maximum_swap_increase_bytes",
+            ),
+            (
+                "timeout_ms = 30000",
+                "timeout_ms = 30001",
+                "recovery_timeout_ms",
+            ),
+            ("\"refuse\"", "\"compromised\"", "on_recovery_failure"),
+            (
+                "require_no_thermal_warning = true",
+                "require_no_thermal_warning = false",
+                "require_no_thermal_warning",
+            ),
+            ("keep_awake = true", "keep_awake = false", "keep_awake"),
+            (
+                "cooperating_lock = \"../../logs/gpu.lock\"",
+                "",
+                "cooperating_lock",
+            ),
+            ("../../logs/gpu.lock", "", "cooperating_lock"),
+            (
+                "[\"resutd\"]",
+                "[]",
+                "competing_process_names must include resutd",
+            ),
+            (
+                "cpu_percent = 10",
+                "cpu_percent = 11",
+                "active_competitor_min_cpu_percent",
+            ),
+            (
+                "window_ms = 250",
+                "window_ms = 251",
+                "active_competitor_window_ms",
+            ),
+            (
+                "window_ms = 250",
+                "window_ms = 249",
+                "active_competitor_window_ms",
+            ),
+            (
+                "\"WallpaperAerialsExtension\",",
+                "",
+                "active_competing_process_names must include WallpaperAerialsExtension",
+            ),
+            (
+                "\"ScreenSaverEngine\",",
+                "",
+                "active_competing_process_names must include ScreenSaverEngine",
+            ),
+            (
+                "\"legacyScreenSaver\",",
+                "",
+                "active_competing_process_names must include legacyScreenSaver",
+            ),
+            (
+                "\"Siliconed\",",
+                "",
+                "active_competing_process_names must include Siliconed",
+            ),
+            (
+                "\"silicore-worker\",",
+                "",
+                "active_competing_process_names must include silicore-worker",
+            ),
+        ] {
+            assert!(Z_IMAGE_BENCHMARK.contains(original), "{field}");
+            let source = Z_IMAGE_BENCHMARK.replace(original, replacement);
+            let error = LoadedSuite::parse(source.into_bytes(), None).err().unwrap();
+            assert_eq!(error.status, "invalid_suite");
+            assert!(
+                error.detail.starts_with("Z-Image benchmark requires U3:"),
+                "{error:?}"
+            );
+            assert!(error.detail.contains(field), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn z_image_benchmark_refuses_unpinned_workloads() {
+        for (pinned, other) in [
+            (Z_IMAGE_MODEL, "z-image-turbo"),
+            (Z_IMAGE_REVISION, KLEIN_REVISION),
+            ("512", "1024"),
+            ("steps = 9", "steps = 8"),
+            ("[42]", "[43]"),
+            ("A blue ceramic mug", "A red ceramic mug"),
+            ("\"reference\"", "\"custom\""),
+            ("\"bf16\"", "\"f16\""),
+            ("\"provider_default\"", "\"z_image_euler\""),
+            ("guidance = 0.0", "guidance = 1.0"),
+        ] {
+            let source = Z_IMAGE_BENCHMARK.replace(pinned, other);
+            let error = LoadedSuite::parse(source.into_bytes(), None).err().unwrap();
+            assert_eq!(
+                error.detail,
+                "Z-Image benchmark requires the pinned G2 workload"
+            );
+        }
+        let alias = Z_IMAGE_BENCHMARK
+            .replace(Z_IMAGE_MODEL, "Z_Image_Turbo")
+            .replace(Z_IMAGE_REVISION, KLEIN_REVISION);
+        assert!(LoadedSuite::parse(alias.into_bytes(), None).is_err());
     }
 }

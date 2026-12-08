@@ -1,4 +1,4 @@
-# Proposed U3 values. Use with resut-bench study --policy, pending adoption.
+# Adopted U3 recovery values. Use with resut-bench study --policy.
 maximum_swap_increase_bytes = 536870912
 minimum_free_memory_percent = 55
 recovery_timeout_ms = 30000

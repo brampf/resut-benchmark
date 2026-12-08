@@ -338,7 +338,7 @@ fn unavailable_host_and_memory_observations_keep_their_reason() {
     );
 }
 
-struct FakeAssertions {
+pub(super) struct FakeAssertions {
     held: std::sync::Mutex<BTreeSet<u32>>,
     released: std::sync::Mutex<Vec<u32>>,
     system: Vec<Option<bool>>,
@@ -347,7 +347,7 @@ struct FakeAssertions {
 }
 
 impl FakeAssertions {
-    fn new(system: Vec<Option<bool>>) -> Self {
+    pub(super) fn new(system: Vec<Option<bool>>) -> Self {
         Self {
             held: Default::default(),
             released: Default::default(),
