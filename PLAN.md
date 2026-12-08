@@ -527,7 +527,8 @@ infeasible records the evidence and stops instead of substituting another.
   model-cold, admission estimate 18,310,629,830 B. No `resutd` remained,
   both binary digests were unchanged, and the sorted model-store stat
   snapshot was unchanged. Run record kept at
-  `build/engine-klein-data` and `../logs/M4-real-3.run.json`.
+  `build/engine-klein-data` and in the workspace log `M4-real-3.run.json`
+  (outside the repository).
 - **Follow-ups (not blocking):** the checked-in suite still needs two real
   builds for a true build-versus-build run; preparing a second Engine build is
   an Engine-side step. M5 verdicts should treat the A/A spread above as the
