@@ -805,7 +805,8 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M8 — Evidence-bundle export (G4 completion)
 
-- **Status:** todo (scope depends on U2)
+- **Status:** in progress (go-ahead from the user on 2026-12-07 for M6–M9;
+  scope per U2 option a; runs in parallel with M7's open U3 decision)
 - **Role:** Codex implementation session (sandboxed) · **Branch:**
   `m/M8-export`
 - **Outcome:** immutable, portable exports that conform to the Engine-published
