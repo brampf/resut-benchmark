@@ -774,7 +774,9 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M7 — Repeatable Z-Image swap recovery
 
-- **Status:** todo
+- **Status:** in progress (go-ahead from the user on 2026-12-07 for M6–M9;
+  tooling in a sandboxed Codex session, real recovery runs by the reviewer
+  after the user's direct confirmation)
 - **Role:** Codex implementation session (unsandboxed on the reference Mac) ·
   **Branch:** `m/M7-z-image-recovery`
 - **Outcome:** evidence-based, repeatable host recovery for Z-Image on each
@@ -916,6 +918,8 @@ the decision.
 
 ### Next action
 
-M6 is done. M7 (repeatable Z-Image swap recovery) starts under the user's
-2026-12-07 go-ahead for M6–M9. Every real run still needs the user's direct
-confirmation in the reviewer session.
+M7 is in progress in a fresh sandboxed Codex implementation session on
+`m/M7-z-image-recovery` (recovery-study tooling and pure tier). The repeated
+Z-Image blocks run on the reference Mac only after the user confirms them
+directly in the reviewer session. M7 ends `needs-user` for U3; M8 proceeds
+while that decision is open.
