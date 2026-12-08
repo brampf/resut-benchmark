@@ -182,4 +182,7 @@ pub trait Provider {
     fn take_stderr(&mut self) -> Vec<u8>;
 }
 pub use engine::{DaemonIdentification, EngineProvider, MAX_ENGINE_PNG_BYTES};
-pub use klein::{KLEIN_MODEL, KLEIN_REVISION, KleinKind, KleinPaths, KleinPins, KleinProvider};
+pub use klein::{
+    ExternalModel, KLEIN_MODEL, KLEIN_REVISION, KleinKind, KleinPaths, KleinPins, KleinProvider,
+    Z_IMAGE_MODEL, Z_IMAGE_REVISION,
+};

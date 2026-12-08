@@ -48,8 +48,9 @@ pub struct EngineProvider {
     daemon_observation: Result<(OwnedProcess, DaemonIdentification), String>,
     existing_daemons: Vec<OwnedProcess>,
     build: Option<Value>,
-    workload: Option<Settings>,
-    trial: Option<(PathBuf, Settings, bool)>,
+    workloads: Vec<Settings>,
+    trial: Option<(PathBuf, Settings, Option<bool>)>,
+    model_reloaded: bool,
     output: Option<Vec<u8>>,
     job_id: Option<String>,
     measurements: Vec<Value>,
@@ -86,8 +87,9 @@ impl EngineProvider {
             daemon_observation: Err("Engine daemon was not identified".into()),
             existing_daemons: Vec::new(),
             build: None,
-            workload: None,
+            workloads: Vec::new(),
             trial: None,
+            model_reloaded: false,
             output: None,
             job_id: None,
             measurements: Vec::new(),
@@ -99,11 +101,28 @@ impl EngineProvider {
         })
     }
 
-    pub fn set_workload(&mut self, settings: Settings) {
-        self.workload = Some(settings);
+    pub fn set_workloads(&mut self, settings: Vec<Settings>) {
+        self.workloads = settings;
     }
 
-    pub fn configure_trial(&mut self, scratch: PathBuf, settings: Settings, model_cold: bool) {
+    pub fn z_image_scheduler(&self) -> Option<&str> {
+        self.workloads
+            .iter()
+            .find(|workload| {
+                workload["model"] == crate::Z_IMAGE_MODEL
+                    && workload["model_revision"] == crate::Z_IMAGE_REVISION
+            })
+            .and_then(|workload| workload["scheduler"].as_str())
+            .filter(|scheduler| *scheduler != "provider_default")
+    }
+
+    /// A study switch can revisit a model that the daemon has evicted.
+    pub fn configure_trial(
+        &mut self,
+        scratch: PathBuf,
+        settings: Settings,
+        model_cold: Option<bool>,
+    ) {
         self.trial = Some((scratch, settings, model_cold));
     }
 
@@ -113,6 +132,10 @@ impl EngineProvider {
 
     pub fn expect_build(&mut self, build: Value) {
         self.build = Some(build);
+    }
+
+    pub fn take_model_reloaded(&mut self) -> bool {
+        std::mem::take(&mut self.model_reloaded)
     }
 
     pub fn take_output(&mut self) -> Option<Vec<u8>> {
@@ -161,6 +184,8 @@ impl EngineProvider {
             .env("RESUT_DATA_ROOT", self.scratch.join("data"))
             .env("RESUT_RUNTIME_ROOT", self.scratch.join("run"))
             .env("RESUT_MODEL_STORE_ROOT", &self.model_store)
+            .env("HF_HUB_OFFLINE", "1")
+            .env("TRANSFORMERS_OFFLINE", "1")
             .env_remove("RESUT_MEMORY_BUDGET_BYTES")
             .env_remove("RESUT_WAITING_JOBS")
             .env_remove("RESUT_CONNECTIONS");
@@ -316,9 +341,9 @@ impl EngineProvider {
     fn confirm_residency(
         &mut self,
         requested: &Settings,
-        cold: bool,
+        cold: Option<bool>,
         context: PhaseContext<'_>,
-    ) -> Result<(), Fault> {
+    ) -> Result<bool, Fault> {
         let value = self.response(&["model", "list"], &IPC, context)?;
         let reply = &value["reply"];
         if reply["kind"] != "models" {
@@ -336,17 +361,24 @@ impl EngineProvider {
                     "requested model revision absent from model list",
                 )
             })?;
-        let expected = if cold { "available" } else { "resident" };
-        if model["state"] != expected {
+        let expected = match cold {
+            Some(true) => &["available"][..],
+            Some(false) => &["resident"][..],
+            None => &["available", "resident"][..],
+        };
+        if !model["state"]
+            .as_str()
+            .is_some_and(|state| expected.contains(&state))
+        {
             return Err(Fault::new(
                 Status::Unsupported,
                 format!(
-                    "expected Engine model state {expected}, got {}",
+                    "expected Engine model state {expected:?}, got {}",
                     model["state"]
                 ),
             ));
         }
-        Ok(())
+        Ok(cold.is_none() && model["state"] == "available")
     }
 
     fn generate(&mut self, context: PhaseContext<'_>) -> Result<PhaseData, Fault> {
@@ -354,7 +386,7 @@ impl EngineProvider {
             .trial
             .take()
             .ok_or_else(|| malformed("missing trial configuration"))?;
-        self.confirm_residency(&requested, model_cold, context)?;
+        self.model_reloaded = self.confirm_residency(&requested, model_cold, context)?;
         let request = generation_request(&requested)?;
         let file = scratch.join("request.json");
         fs::write(
@@ -537,7 +569,7 @@ impl Provider for EngineProvider {
             }
             Phase::Capabilities => {
                 let value = self.capabilities(context)?;
-                if let Some(requested) = &self.workload {
+                for requested in &mut self.workloads {
                     check_workload(&value, requested)?;
                 }
                 PhaseData::Capabilities { generate: true }
@@ -561,7 +593,7 @@ impl Provider for EngineProvider {
                 PhaseData::Done
             }
             Phase::Preflight => {
-                if let Some(workload) = &self.workload {
+                for workload in &self.workloads {
                     generation_request(workload)?;
                 }
                 PhaseData::Done
@@ -658,7 +690,7 @@ fn command_error(exit: ExitStatus, error: &Value) -> Fault {
     )
 }
 
-fn check_workload(capabilities: &Value, requested: &Settings) -> Result<(), Fault> {
+fn check_workload(capabilities: &Value, requested: &mut Settings) -> Result<(), Fault> {
     let unsupported = |field| {
         Fault::new(
             Status::Unsupported,
@@ -671,6 +703,12 @@ fn check_workload(capabilities: &Value, requested: &Settings) -> Result<(), Faul
             model["model"] == requested["model"] && model["revision"] == requested["model_revision"]
         })
         .ok_or_else(|| unsupported("model revision"))?;
+    if requested["model"] == crate::Z_IMAGE_MODEL && requested["scheduler"] == "provider_default" {
+        let [scheduler] = array(&model["schedulers"]) else {
+            return Err(unsupported("an unambiguous Z-Image scheduler"));
+        };
+        requested.insert("scheduler".into(), scheduler.clone());
+    }
     for (field, advertised, value) in [
         ("task", "tasks", json!("text_to_image")),
         ("profile", "profiles", requested["profile"].clone()),

@@ -214,7 +214,7 @@ impl Evidence {
             let case = case_for(slot)?;
             let phase = match trial.engine_phase {
                 Some(EnginePhase::ProcessCold) => Phase::ProcessCold,
-                Some(EnginePhase::ModelCold) => Phase::ModelCold,
+                Some(EnginePhase::ModelCold | EnginePhase::ModelReload) => Phase::ModelCold,
                 Some(EnginePhase::Warm) => Phase::Warm,
                 None if provider.adapter == AdapterKind::ResutEngine => Phase::UnverifiedWarm,
                 None => planned_phase(&trial.kind, provider.adapter, provider.mode),

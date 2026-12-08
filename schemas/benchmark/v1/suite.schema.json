@@ -7,6 +7,16 @@
       "type": "boolean",
       "default": false
     },
+    "alternate_workload": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Workload"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "comparison_category": {
       "$ref": "#/$defs/Category"
     },
@@ -189,6 +199,15 @@
         "require_no_thermal_warning": {
           "type": "boolean",
           "default": true
+        },
+        "study_sample_interval_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "maximum": 60000,
+          "minimum": 250
         }
       },
       "additionalProperties": false
@@ -269,6 +288,9 @@
             "string",
             "null"
           ]
+        },
+        "study_workload": {
+          "$ref": "#/$defs/StudyWorkload"
         }
       },
       "additionalProperties": false
@@ -421,7 +443,16 @@
       "type": "string",
       "enum": [
         "refuse",
-        "compromised"
+        "compromised",
+        "record"
+      ]
+    },
+    "StudyWorkload": {
+      "type": "string",
+      "enum": [
+        "primary",
+        "alternate",
+        "alternating"
       ]
     },
     "Workload": {

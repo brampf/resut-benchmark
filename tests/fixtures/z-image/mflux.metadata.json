@@ -1,0 +1,13 @@
+{
+  "guidance": null,
+  "height": 512,
+  "mflux_version": "0.24.0",
+  "model": "Tongyi-MAI/Z-Image-Turbo",
+  "model_path": "SNAPSHOT",
+  "precision": "mlx.core.bfloat16",
+  "prompt": "A blue ceramic mug on a wooden table in morning light.",
+  "quantize": null,
+  "seed": 42,
+  "steps": 8,
+  "width": 512
+}

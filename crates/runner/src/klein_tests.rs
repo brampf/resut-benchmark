@@ -1,6 +1,6 @@
 use super::*;
 use crate::{host::HostSnapshot, suite::hash};
-use resut_bench_adapters::{KLEIN_MODEL, KLEIN_REVISION};
+use resut_bench_adapters::{KLEIN_MODEL, KLEIN_REVISION, KleinPins};
 use serde_json::json;
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
@@ -13,6 +13,14 @@ const DIFFUSERS: &[u8] = include_bytes!("../../../tests/fixtures/klein/diffusers
 struct QuietHost;
 
 impl HostProbe for QuietHost {
+    fn memory_sample(&mut self, start: std::time::Instant) -> host::MemorySample {
+        let policy = crate::suite::HostPolicy {
+            active_competing_process_names: vec!["WallpaperAerialsExtension".into()],
+            ..Default::default()
+        };
+        host::MemorySample::from_snapshot(self.snapshot(&policy, &[]), start)
+    }
+
     fn snapshot(
         &mut self,
         policy: &crate::suite::HostPolicy,
@@ -60,7 +68,45 @@ fn shell(path: &Path, script: &str) {
 }
 
 fn fixture_suite(root: &Path, three: bool) -> (PathBuf, LoadedSuite) {
-    let source = if three { PRACTICAL } else { EXTERNAL };
+    fixture_suite_for(root, three, ExternalModel::Klein)
+}
+
+fn fixture_suite_for(root: &Path, three: bool, model: ExternalModel) -> (PathBuf, LoadedSuite) {
+    use resut_bench_adapters::{Z_IMAGE_MODEL, Z_IMAGE_REVISION};
+    let (source, publisher, revision, base, cli, mflux, diffusers) = match model {
+        ExternalModel::Klein => (
+            if three { PRACTICAL } else { EXTERNAL },
+            KLEIN_MODEL,
+            KLEIN_REVISION,
+            "flux2-klein-4b",
+            "mflux-generate-flux2",
+            MFLUX,
+            DIFFUSERS,
+        ),
+        ExternalModel::ZImage => (
+            include_str!("../../../suites/m7/01-z-image-provider-order.toml"),
+            Z_IMAGE_MODEL,
+            Z_IMAGE_REVISION,
+            "z-image-turbo",
+            "mflux-generate-z-image-turbo",
+            include_str!("../../../tests/fixtures/z-image/mflux.metadata.json"),
+            include_bytes!("../../../tests/fixtures/z-image/diffusers.result.json").as_slice(),
+        ),
+    };
+    let source = if model == ExternalModel::ZImage {
+        // Keep only the external stand-ins for this adapter fixture.
+        let start = source.find("[[providers]]").unwrap();
+        let second = start + 1 + source[start + 1..].find("[[providers]]").unwrap();
+        (source[..start].to_owned() + &source[second..])
+            .replace("rounds = 3", "rounds = 2")
+            .replace("recovery_timeout_ms = 180000", "recovery_timeout_ms = 20")
+            .replace("../../../logs/gpu.lock", "gpu.lock")
+            .replace("../../build/venvs", "venvs")
+            .replace("../../adapters/python/z_image.py", "entry.py")
+            .replace("../../build/z-image-snapshot", "snapshot")
+    } else {
+        source.to_owned()
+    };
     let source = source
         .replace("../../logs/gpu.lock", "gpu.lock")
         .replace("keep_awake = true", "keep_awake = false")
@@ -73,7 +119,7 @@ fn fixture_suite(root: &Path, three: bool) -> (PathBuf, LoadedSuite) {
     let suite_path = root.join("suite.toml");
     fs::write(&suite_path, source).unwrap();
     let mut loaded = LoadedSuite::read(&suite_path, None).unwrap();
-    let snapshot = root.join("snapshot").join(KLEIN_REVISION);
+    let snapshot = root.join("snapshot").join(revision);
     fs::create_dir_all(&snapshot).unwrap();
     fs::write(snapshot.join("model_index.json"), b"test\n").unwrap();
     fs::write(snapshot.join("weights"), b"fixture weights").unwrap();
@@ -81,13 +127,13 @@ fn fixture_suite(root: &Path, three: bool) -> (PathBuf, LoadedSuite) {
     fs::write(root.join("image.png"), PNG).unwrap();
     fs::write(
         root.join("mflux.json"),
-        MFLUX.replace("SNAPSHOT", snapshot.to_str().unwrap()),
+        mflux.replace("SNAPSHOT", snapshot.to_str().unwrap()),
     )
     .unwrap();
-    fs::write(root.join("diffusers.json"), DIFFUSERS).unwrap();
+    fs::write(root.join("diffusers.json"), diffusers).unwrap();
 
     let inventory = json!({
-        "repository": KLEIN_MODEL, "revision": KLEIN_REVISION, "files": [
+        "repository": publisher, "revision": revision, "files": [
             {"file":"model_index.json", "bytes":5, "digest":"9daeafb9864cf43055ae93beb0afd6c7d144bfa4"},
             {"file":"weights", "bytes":15, "digest":hash(b"fixture weights")}
         ]
@@ -108,9 +154,19 @@ fn fixture_suite(root: &Path, three: bool) -> (PathBuf, LoadedSuite) {
         }
         let root = root.display();
         let expected = if package == "mflux" {
-            format!("test \"$3\" = '{root}/venvs/mflux/bin/mflux-generate-flux2' || exit 4")
+            format!("test \"$3\" = '{root}/venvs/mflux/bin/{cli}' || exit 4")
         } else {
             format!("test \"$3\" = '{root}/entry.py' && test \"$4\" = generate || exit 4")
+        };
+        let steps = match (model, package) {
+            (ExternalModel::ZImage, "mflux") => 8,
+            (ExternalModel::ZImage, _) => 9,
+            _ => 4,
+        };
+        let guidance = if model == ExternalModel::ZImage {
+            "0.0"
+        } else {
+            "1.0"
         };
         shell(
             &paths.python,
@@ -132,20 +188,20 @@ while test "$#" -gt 0
 do
   case "$1" in
     --model|--snapshot) snapshot=$2 ;;
-    --base-model) test "$2" = flux2-klein-4b ;;
+    --base-model) test "$2" = {base} ;;
     --metadata) shift; continue ;;
     --output) out=$2 ;;
     --width|--height) test "$2" = 512 ;;
-    --steps) test "$2" = 4 ;;
+    --steps) test "$2" = {steps} ;;
     --seed) test "$2" = 42 ;;
-    --guidance) test "$2" = 1.0 ;;
+    --guidance) test "$2" = {guidance} ;;
     --prompt) test "$2" = 'A blue ceramic mug on a wooden table in morning light.' ;;
     *) exit 5 ;;
   esac
   required="$required $1"
   shift 2
 done
-test "$snapshot" = '{root}/snapshot/{KLEIN_REVISION}'
+test "$snapshot" = '{root}/snapshot/{revision}'
 test -n "$out"
 for flag in --prompt --seed --steps --height --width --output; do
   case " $required " in *" $flag "*) ;; *) exit 5 ;; esac
@@ -164,7 +220,7 @@ fi
 "#
             ),
         );
-        let mut pins = instance.klein_pins(kind);
+        let mut pins = instance.klein_pins(kind, model);
         pins.python = hash_file(&paths.python).unwrap();
         pins.entry_point = hash_file(&paths.entry_point).unwrap();
         pins.mflux_cli = paths.mflux_cli.as_ref().map(|p| hash_file(p).unwrap());
@@ -358,7 +414,7 @@ fn preflight_refuses_missing_and_changed_pins_and_version_before_generation() {
             }
             "snapshot" => {
                 fs::rename(&paths.snapshot, paths.snapshot.with_file_name("missing")).unwrap();
-                "Klein snapshot"
+                "provider snapshot"
             }
             "Git blob" => {
                 fs::write(paths.snapshot.join("model_index.json"), b"best\n").unwrap();
@@ -464,4 +520,189 @@ fn numerical_equivalence_is_refused_for_both_suites() {
                 .contains("RNG and scheduler equivalence are not established")
         );
     }
+}
+
+#[test]
+fn z_image_launches_both_pinned_interfaces_and_refuses_changed_pins() {
+    for changed in [None, Some("launcher"), Some("entry"), Some("snapshot")] {
+        let root = test_dir();
+        let (path, loaded) = fixture_suite_for(root.path(), false, ExternalModel::ZImage);
+        let mflux = loaded.suite.providers[0].klein_paths();
+        let diffusers = loaded.suite.providers[1].klein_paths();
+        if let Some(changed) = changed {
+            let path = match changed {
+                "launcher" => mflux.mflux_cli.unwrap(),
+                "entry" => diffusers.entry_point,
+                "snapshot" => mflux.snapshot.join("model_index.json"),
+                _ => unreachable!(),
+            };
+            fs::write(path, b"best\n").unwrap();
+        }
+        let mut store = Store::writer(&root.path().join("data")).unwrap();
+        let result = start_run(
+            &mut store,
+            loaded,
+            &path,
+            None,
+            &mut QuietHost,
+            &MacAssertions,
+            &|| false,
+        );
+        if changed.is_some() {
+            assert_eq!(result.err().unwrap().status, "incompatible_version");
+            assert!(!root.path().join("generated").exists());
+            continue;
+        }
+        let summary = result.unwrap();
+        assert_eq!(summary.status, RunStatus::Complete, "{:?}", summary.failure);
+        let record = store.show(&summary.run_id).unwrap();
+        assert_eq!(record.trials.len(), 4);
+        for trial in record.trials {
+            let effective = trial.effective_settings.unwrap();
+            if trial.provenance.provider.adapter == AdapterKind::Mflux {
+                assert_eq!(effective["steps"], 8);
+                assert!(effective["guidance"].is_null());
+            } else {
+                assert_eq!(effective["steps"], 9);
+                assert_eq!(effective["guidance"], 0.0);
+                assert_eq!(effective["reported"]["result_revision"], 2);
+            }
+            assert!(matches!(
+                trial.provenance.output_source,
+                Some(crate::record::OutputSource::ZImageDecodedPng)
+            ));
+        }
+    }
+}
+
+#[test]
+fn z_image_production_pins_match_the_committed_handoff() {
+    use resut_bench_adapters::KleinKind;
+    let pins = KleinPins::published(KleinKind::Mflux, ExternalModel::ZImage);
+    assert_eq!(
+        pins.entry_point,
+        hash(include_bytes!("../../../adapters/python/z_image.py"))
+    );
+    assert_eq!(
+        pins.mflux_cli.as_deref(),
+        Some("a78e4e3215643eeeb37c640e89fa3229faeb9d8f623a4626bf7caf1195e803ea")
+    );
+    let inventory: Value = serde_json::from_str(pins.inventory).unwrap();
+    assert_eq!(
+        inventory["revision"],
+        resut_bench_adapters::Z_IMAGE_REVISION
+    );
+    assert_eq!(inventory["files"].as_array().unwrap().len(), 19);
+}
+
+#[test]
+fn engine_study_switches_models_within_one_owned_daemon_epoch() {
+    let root = test_dir();
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "--exact",
+            "execute::klein_tests::engine_study_fixture",
+            "--nocapture",
+        ])
+        .env("FIXTURE_ROOT", root.path())
+        .env("TMPDIR", root.path())
+        .env("RESUT_BENCH_REAL", "1")
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
+#[test]
+#[ignore = "spawned by the Engine study test with temporary roots"]
+fn engine_study_fixture() {
+    let root = PathBuf::from(std::env::var_os("FIXTURE_ROOT").unwrap());
+    let path = root.join("suite.toml");
+    let source = include_str!("../../../suites/m7/05-engine-model-switch-epochs.toml")
+        .replace("../../../logs/gpu.lock", "fixture.lock")
+        .replace(
+            "../../../resut-engine/build/g6a-model-store",
+            "fixture-store",
+        )
+        .replace("../../build/engines/baseline", "engine")
+        .replace("keep_awake = true", "keep_awake = false")
+        .replace("rounds = 6", "rounds = 1")
+        .replace("recovery_timeout_ms = 180000", "recovery_timeout_ms = 20");
+    fs::write(&path, source).unwrap();
+    let loaded = LoadedSuite::read(&path, None).unwrap();
+    let engine = &loaded.suite.providers[0];
+    let current = std::env::current_exe().unwrap();
+    fs::create_dir_all(engine.executable.parent().unwrap()).unwrap();
+    shell(
+        &engine.executable,
+        &format!(
+            "#!/bin/sh\nexport FIXTURE_EXE=\"$0\" FIXTURE_ACTION=\"$1\" FIXTURE_SUB=\"$2\" FIXTURE_VALUE=\"$3\" FIXTURE_INDEX=0 FIXTURE_SCENARIO=study_switch\nexec '{}' --ignored --exact engine_stand_in::fixture_cli --nocapture 3>&1 >/dev/null\n",
+            current.display(),
+        ),
+    );
+    fs::copy(current, engine.settings.daemon.as_ref().unwrap()).unwrap();
+    let mut store = Store::writer(&root.join("data")).unwrap();
+    let summary = start_run(
+        &mut store,
+        loaded,
+        &path,
+        None,
+        &mut QuietHost,
+        &MacAssertions,
+        &|| false,
+    )
+    .unwrap();
+    assert_eq!(summary.status, RunStatus::Complete, "{:?}", summary.failure);
+    let run = store.show(&summary.run_id).unwrap();
+    let phases: Vec<_> = run
+        .trials
+        .iter()
+        .map(|trial| json!(trial.engine_phase))
+        .collect();
+    assert_eq!(
+        phases,
+        [
+            "process_cold",
+            "model_cold",
+            "model_cold",
+            "warm",
+            "model_reload"
+        ]
+    );
+    let requests: Vec<_> = run
+        .trials
+        .iter()
+        .skip(1)
+        .map(|trial| &trial.requested_settings["model"])
+        .collect();
+    assert_eq!(
+        requests,
+        [
+            resut_bench_adapters::Z_IMAGE_MODEL,
+            KLEIN_MODEL,
+            resut_bench_adapters::Z_IMAGE_MODEL,
+            KLEIN_MODEL
+        ]
+    );
+    let log = fs::read_to_string(root.join("log-0")).unwrap();
+    let epochs: BTreeSet<_> = log
+        .lines()
+        .filter_map(|line| line.strip_prefix("generate "))
+        .collect();
+    assert_eq!(epochs.len(), 1);
+    assert_eq!(
+        log.lines()
+            .filter(|line| line.starts_with("start "))
+            .count(),
+        2
+    );
+    assert_eq!(
+        log.lines().filter(|line| line.starts_with("stop ")).count(),
+        2
+    );
 }

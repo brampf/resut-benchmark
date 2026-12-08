@@ -67,8 +67,8 @@ The normal data root is
 `~/Library/Application Support/de.brampf.resut.benchmark/`. The absolute
 `RESUT_BENCH_DATA_ROOT` override isolates examples and tests. The store
 refuses writes beyond its quota and retains committed evidence. New run
-records use revision 3. The SQLite store remains at revision 3 and the
-runner can read earlier revision 2 records from it.
+records use revision 4, and the runner also reads revisions 2 and 3. The SQLite
+store remains at revision 3.
 [Compatibility, storage limits and exit codes](docs/adr/0001-benchmark-contracts-v1.md)
 
 ## Pair two Resut Engine builds
@@ -239,6 +239,29 @@ percentage deltas using the G2 medians as denominators. Interpret changes
 with the recorded host state, counterbalanced block order and the inclusion
 of PNG decode in the timed interval. Engine resident phases have their own
 measurement scope and no G2 counterpart. [Original G2 measurements](docs/validation/G2-providers.md#klein-results)
+
+## Z-Image recovery observation study
+
+The five suites in `suites/m7/` record system swap, free memory and pressure
+throughout each provider block and the bounded post-teardown recovery window.
+They use the G2 pins and include provider-order variation, FLUX/Z-Image controls
+and both standalone and alternating Engine daemon epochs. Study runs are
+labelled **observation study: no timing baseline**. `compare` refuses them.
+Use `study` across one or more run IDs, or `report RUN_ID --format json` for
+a single run's host tables. `runs show RUN_ID` includes the full host series.
+
+```sh
+resut-bench study RUN_ID [RUN_ID ...]
+resut-bench study --policy proposed-recovery.toml RUN_ID [RUN_ID ...]
+```
+
+The optional policy TOML declares the swap increase limit, free-memory floor
+and recovery timeout for replay against the recorded samples. Unknown
+outcomes stay visible when polling ended before a proposed threshold could
+be evaluated. An interrupted study requires a fresh run to preserve the
+meaning of provider order and carryover.
+[Reference-Mac commands and method](docs/validation/M7-z-image-recovery.md) ·
+[Z-Image adapter contracts](docs/adapters/z-image.md)
 
 ## Offline reports and build verdicts
 

@@ -6,8 +6,8 @@ use crate::{
     suite::{AdapterKind, Instance, TrialKind},
 };
 use resut_bench_adapters::{
-    DaemonIdentification, EngineProvider, Fault, KleinProvider, MemoryCounters, MockProvider, Mode,
-    Outcome, OwnedProcess, Phase, PhaseContext, Provider,
+    DaemonIdentification, EngineProvider, ExternalModel, Fault, KleinProvider, MemoryCounters,
+    MockProvider, Mode, Outcome, OwnedProcess, Phase, PhaseContext, Provider,
 };
 use serde_json::Value;
 use std::{collections::BTreeMap, path::Path, time::Duration};
@@ -43,6 +43,7 @@ impl RunProvider {
         scratch: &Path,
         daemon_sha256: Option<&str>,
         interval_ms: u32,
+        model: ExternalModel,
     ) -> Result<Self> {
         let interval = Duration::from_millis(u64::from(interval_ms));
         if instance.adapter == AdapterKind::ResutEngine {
@@ -67,8 +68,9 @@ impl RunProvider {
         } else if let Some(kind) = instance.adapter.klein() {
             Ok(Self::Klein(Box::new(KleinProvider::new(
                 kind,
+                model,
                 instance.klein_paths(),
-                instance.klein_pins(kind),
+                instance.klein_pins(kind, model),
                 scratch.into(),
             ))))
         } else {
@@ -93,7 +95,12 @@ impl RunProvider {
             Self::Mock(provider) => provider.configure_trial(scratch.into(), requested),
             Self::Klein(provider) => provider.configure_trial(scratch.into(), requested),
             Self::Engine(provider) if kind != TrialKind::ProcessCold => {
-                provider.configure_trial(scratch.into(), requested, kind == TrialKind::ModelCold);
+                let cold = match kind {
+                    TrialKind::ModelCold => Some(true),
+                    TrialKind::StudySwitch => None,
+                    _ => Some(false),
+                };
+                provider.configure_trial(scratch.into(), requested, cold);
             }
             Self::Engine(_) => {}
         }
@@ -122,7 +129,10 @@ impl RunProvider {
             Self::Klein(provider) => Evidence {
                 job_id: None,
                 output: provider.take_output(),
-                source: OutputSource::KleinDecodedPng,
+                source: match provider.model() {
+                    ExternalModel::Klein => OutputSource::KleinDecodedPng,
+                    ExternalModel::ZImage => OutputSource::ZImageDecodedPng,
+                },
                 metrics: TrialMetrics::new(provider.take_measurement(), mode, interval),
                 engine_phase: None,
             },
@@ -152,6 +162,9 @@ impl RunProvider {
                 engine_phase: Some(match kind {
                     TrialKind::ProcessCold => EnginePhase::ProcessCold,
                     TrialKind::ModelCold => EnginePhase::ModelCold,
+                    TrialKind::StudySwitch if provider.take_model_reloaded() => {
+                        EnginePhase::ModelReload
+                    }
                     _ => EnginePhase::Warm,
                 }),
             },

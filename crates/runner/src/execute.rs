@@ -12,19 +12,20 @@ use crate::{
     run_provider::RunProvider,
     store::{PendingProvider, Store, artifact, data_root, exclusive_lock},
     suite::{
-        AdapterKind, Block, Instance, LoadedSuite, RecoveryFailure, Suite, TrialKind, hash_file,
+        AdapterKind, Block, Instance, LoadedSuite, RecoveryFailure, STUDY_LABEL, Suite, TrialKind,
+        hash_file,
     },
     thresholds::{ThresholdCommitment, ThresholdFile},
 };
 use resut_bench_adapters::{
-    Fault, MemoryCounters, Mode, Outcome, Phase, PhaseData, Provider, Status,
+    ExternalModel, Fault, MemoryCounters, Mode, Outcome, Phase, PhaseData, Provider, Status,
 };
 use serde::Serialize;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 pub(crate) fn new_run(
@@ -34,6 +35,9 @@ pub(crate) fn new_run(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<RunSummary> {
     let loaded = LoadedSuite::read(path, digest)?;
+    if loaded.suite.host_policy.study() && thresholds.is_some() {
+        return Err(Error::invalid(STUDY_LABEL));
+    }
     let thresholds = thresholds
         .map(|path| ThresholdFile::read(path).and_then(|(file, _)| file.commit()))
         .transpose()?;
@@ -111,6 +115,7 @@ fn start_run(
         suite: artifact(&loaded.bytes),
         suite_source: std::path::absolute(path)?,
         comparison_category: loaded.suite.comparison_category,
+        study_label: policy.study().then(|| STUDY_LABEL.into()),
         host_policy: loaded.suite.host_policy.clone(),
         host_baseline: baseline.unwrap_or_else(|| probe.snapshot(policy, &[])),
         environment,
@@ -122,7 +127,7 @@ fn start_run(
     };
     store.create(&run, &loaded.bytes, thresholds)?;
     if run.status != RunStatus::InProgress {
-        return Ok(summary(&run.run_id, run.status, run.failure.as_ref()));
+        return Ok(summary(&run, run.status, run.failure.as_ref()));
     }
     execute(store, &run, &loaded.suite, &mut probe, cancelled)
 }
@@ -135,6 +140,11 @@ pub(crate) fn resume(
     let mut store = Store::writer(&data_root()?)?;
     check_pending(&mut store)?;
     let run = store.show(id)?;
+    if run.host_policy.study() {
+        return Err(Error::invalid(
+            "start a fresh observation study to preserve block history",
+        ));
+    }
     let mut loaded = LoadedSuite::parse(store.read_object(&run.suite)?, Some(&run.suite.sha256))?;
     loaded.resolve_paths(&run.suite_source)?;
     let _cooperating = loaded
@@ -159,10 +169,10 @@ pub(crate) fn resume(
     }
     // Never launch the newly supplied binary just to discover that it changed.
     for (instance, expected) in loaded.suite.providers.iter().zip(&run.providers) {
-        check_pins(instance, expected)?;
+        check_pins(instance, loaded.suite.external_model(instance), expected)?;
     }
     if run.status == RunStatus::HostRefused && run.providers.is_empty() {
-        return Ok(summary(&run.run_id, run.status, run.failure.as_ref()));
+        return Ok(summary(&run, run.status, run.failure.as_ref()));
     }
     require_real_opt_in(&loaded.suite)?;
     let mut host = MacHost;
@@ -187,7 +197,7 @@ pub(crate) fn resume(
         ));
     }
     if run.status != RunStatus::InProgress {
-        return Ok(summary(&run.run_id, run.status, run.failure.as_ref()));
+        return Ok(summary(&run, run.status, run.failure.as_ref()));
     }
     execute(&mut store, &run, &loaded.suite, &mut probe, cancelled)
 }
@@ -262,16 +272,17 @@ fn identities(
     for instance in &suite.providers {
         if let Some(kind) = instance.adapter.klein() {
             let paths = instance.klein_paths();
-            let pins = instance.klein_pins(kind);
+            let model = suite.external_model(instance);
+            let pins = instance.klein_pins(kind, model);
             let context = deadlines.context(Phase::Preflight, cancelled);
             pins.verify_files(&paths, context).map_err(provider_fault)?;
             if verified_snapshots.insert((paths.snapshot.clone(), pins.inventory)) {
-                pins.verify_snapshot(&paths.snapshot, context)
+                pins.verify_snapshot(&paths.snapshot, model, context)
                     .map_err(provider_fault)?;
             }
             klein_identities.insert(
                 &instance.id,
-                discover_klein(store, instance, &deadlines, cancelled)?,
+                discover_klein(store, instance, model, &deadlines, cancelled)?,
             );
         }
     }
@@ -318,6 +329,7 @@ fn identities(
                 scratch.path(),
                 daemon.as_deref(),
                 suite.sample_interval_ms,
+                suite.external_model(instance),
             )?;
             let outcome = phase(&mut provider, Phase::Discover, &deadlines, cancelled)
                 .map_err(|failure| provider_error(&failure))?;
@@ -328,6 +340,7 @@ fn identities(
                 ));
             };
             let mut engine_build = None;
+            let mut z_image_scheduler = None;
             let mut admission_failure = None;
             if let RunProvider::Engine(engine) = &mut provider {
                 let info = engine.build().expect("discovered Engine identity").clone();
@@ -352,7 +365,7 @@ fn identities(
                     },
                 );
                 engine_build = Some(info);
-                engine.set_workload(suite.workload.engine_settings());
+                engine.set_workloads(suite.engine_settings(instance));
                 admission_failure = probe_engine(
                     engine.as_mut(),
                     store,
@@ -361,6 +374,7 @@ fn identities(
                     &deadlines,
                     cancelled,
                 )?;
+                z_image_scheduler = engine.z_image_scheduler().map(str::to_owned);
             }
             let identity = ProviderIdentity {
                 instance_id: instance.id.clone(),
@@ -371,10 +385,11 @@ fn identities(
                 scenario_sha256: scenario,
                 daemon_sha256: daemon,
                 engine_build,
+                z_image_scheduler,
                 klein_pins: None,
                 admission_failure,
             };
-            check_pins(instance, &identity)?;
+            check_pins(instance, suite.external_model(instance), &identity)?;
             Ok(identity)
         })
         .collect()
@@ -383,13 +398,14 @@ fn identities(
 fn discover_klein(
     store: &Store,
     instance: &Instance,
+    model: ExternalModel,
     deadlines: &Deadlines,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<ProviderIdentity> {
     let kind = instance.adapter.klein().expect("Klein adapter kind");
-    let pins = instance.klein_pins(kind);
+    let pins = instance.klein_pins(kind, model);
     let mut scratch = store.scratch()?;
-    let mut provider = RunProvider::new(instance, scratch.path(), None, 10)?;
+    let mut provider = RunProvider::new(instance, scratch.path(), None, 10, model)?;
     store.mark_provider(&PendingProvider::Probe {
         instance_id: instance.id.clone(),
         scratch: scratch.path().to_owned(),
@@ -420,6 +436,7 @@ fn discover_klein(
         scenario_sha256: None,
         daemon_sha256: None,
         engine_build: None,
+        z_image_scheduler: None,
         klein_pins: Some(pins.identity()),
         admission_failure: None,
     })
@@ -502,14 +519,18 @@ fn pins(instance: &Instance) -> Result<Pins> {
     })
 }
 
-fn check_pins(instance: &Instance, expected: &ProviderIdentity) -> Result<()> {
+fn check_pins(
+    instance: &Instance,
+    model: ExternalModel,
+    expected: &ProviderIdentity,
+) -> Result<()> {
     let mismatch =
         |reason: &str| incompatible(format!("provider instance {}: {reason}", instance.id));
     if instance.id != expected.instance_id || instance.adapter != expected.adapter {
         return Err(mismatch("instance identity differs"));
     }
     if let Some(kind) = instance.adapter.klein() {
-        let pins = instance.klein_pins(kind);
+        let pins = instance.klein_pins(kind, model);
         if expected.klein_pins.as_ref() != Some(&pins.identity()) {
             return Err(mismatch("Klein installation or snapshot pins differ"));
         }
@@ -576,6 +597,8 @@ fn begin_attempt(
         started_trials: 0,
         host_before: Vec::new(),
         host_after: Vec::new(),
+        host_samples: Vec::new(),
+        recovery: None,
         lifetime_memory: None,
         daemon_identification: None,
         failure: None,
@@ -605,8 +628,9 @@ fn execute(
             .zip(&run.providers)
             .find(|(instance, _)| instance.id == block.instance_id)
             .ok_or_else(|| Error::new("integrity_failed", "scheduled instance missing"))?;
+        let model = suite.external_model(instance);
         let mut attempt = begin_attempt(store, run, block_index, identity.mode)?;
-        if let Err(error) = check_pins(instance, identity) {
+        if let Err(error) = check_pins(instance, model, identity) {
             return invalidate(store, run, &mut attempt, error, &[]);
         }
         let before = host::check(probe, &run.host_policy, &[], &run.host_baseline, cancelled);
@@ -626,6 +650,7 @@ fn execute(
             scratch.path(),
             identity.daemon_sha256.as_deref(),
             suite.sample_interval_ms,
+            model,
         )?;
         let engine = instance.adapter == AdapterKind::ResutEngine;
         let klein = instance.adapter.klein().is_some();
@@ -638,10 +663,12 @@ fn execute(
             attempt: attempt.attempt,
             scratch: scratch.path().to_owned(),
         })?;
-        let result = (|| -> Result<Option<TrialFailure>> {
+        let mut run_block = |provider: &mut RunProvider,
+                             attempt: &mut BlockResult|
+         -> Result<Option<TrialFailure>> {
             if !engine
                 && let Err(failure) = phases(
-                    &mut provider,
+                    provider,
                     &[
                         Phase::Capabilities,
                         Phase::Preflight,
@@ -666,25 +693,33 @@ fn execute(
                 } else {
                     store.scratch()?
                 };
-                let requested = instance.request(&suite.workload, slot);
+                let mut requested = instance.request(suite.workload(slot.alternate), slot);
+                if engine && requested["model"] == resut_bench_adapters::Z_IMAGE_MODEL {
+                    let scheduler = identity.z_image_scheduler.as_deref().ok_or_else(|| {
+                        Error::new(
+                            "integrity_failed",
+                            "admitted Engine Z-Image scheduler missing",
+                        )
+                    })?;
+                    requested.insert("scheduler".into(), Value::String(scheduler.into()));
+                }
                 provider.configure_trial(trial_scratch.path(), requested.clone(), slot.kind);
                 let started = now()?;
                 // Persist admission before sending any trial request. A killed
                 // worker can leave an admitted slot without a finished record.
                 if attempt.started_trials <= index {
                     attempt.started_trials = index + 1;
-                    store.save_attempt(run, &attempt)?;
+                    store.save_attempt(run, attempt)?;
                 }
                 let mut effective = None;
                 let result = (|| -> std::result::Result<(), TrialFailure> {
                     if slot.kind == TrialKind::ProcessCold {
-                        return phase(&mut provider, Phase::Start, &deadlines, cancelled)
-                            .map(|_| ());
+                        return phase(provider, Phase::Start, &deadlines, cancelled).map(|_| ());
                     }
                     if slot.kind == TrialKind::Warmup {
-                        phase(&mut provider, Phase::Warmup, &deadlines, cancelled)?;
+                        phase(provider, Phase::Warmup, &deadlines, cancelled)?;
                     }
-                    match phase(&mut provider, Phase::Generate, &deadlines, cancelled)? {
+                    match phase(provider, Phase::Generate, &deadlines, cancelled)? {
                         Outcome::Supported(PhaseData::TrialSettings {
                             effective: reported,
                             ..
@@ -699,7 +734,7 @@ fn execute(
                             ));
                         }
                     }
-                    phase(&mut provider, Phase::Collect, &deadlines, cancelled)?;
+                    phase(provider, Phase::Collect, &deadlines, cancelled)?;
                     Ok(())
                 })();
 
@@ -770,7 +805,7 @@ fn execute(
                 };
                 store.commit_trial(
                     run,
-                    &attempt,
+                    attempt,
                     &mut record,
                     evidence.output.as_deref(),
                     &stderr,
@@ -780,7 +815,7 @@ fn execute(
                 }
             }
             Ok(phases(
-                &mut provider,
+                provider,
                 if klein {
                     &[Phase::Unload, Phase::Stop]
                 } else {
@@ -790,17 +825,23 @@ fn execute(
                 cancelled,
             )
             .err())
-        })();
-
-        let klein_attestation = if klein && provider.cleanup().is_ok() {
-            phase(&mut provider, Phase::VerifyTermination, &deadlines, &|| {
-                false
-            })
-            .err()
-        } else {
-            None
         };
-        let cleanup = provider.cleanup();
+        let ((result, klein_attestation, cleanup, teardown_finished), host_samples) =
+            host::sample_block(probe, run.host_policy.study_sample_interval_ms, || {
+                let result = run_block(&mut provider, &mut attempt);
+
+                let klein_attestation = if klein && provider.cleanup().is_ok() {
+                    phase(&mut provider, Phase::VerifyTermination, &deadlines, &|| {
+                        false
+                    })
+                    .err()
+                } else {
+                    None
+                };
+                let cleanup = provider.cleanup();
+                (result, klein_attestation, cleanup, Instant::now())
+            });
+        attempt.host_samples = host_samples;
         if cleanup.is_ok() {
             store.clear_provider()?;
         } else {
@@ -808,13 +849,26 @@ fn execute(
         }
         let stderr = provider.take_stderr();
         let owned = provider.unverified_owned_processes();
-        let after = host::check(
-            probe,
-            &run.host_policy,
-            &owned,
-            &run.host_baseline,
-            cancelled,
-        );
+        let after = if run.host_policy.study() && cleanup.is_ok() {
+            let (after, recovery) = host::study_recovery(
+                probe,
+                &run.host_policy,
+                &owned,
+                &run.host_baseline,
+                cancelled,
+                teardown_finished,
+            );
+            attempt.recovery = Some(recovery);
+            after
+        } else {
+            host::check(
+                probe,
+                &run.host_policy,
+                &owned,
+                &run.host_baseline,
+                cancelled,
+            )
+        };
         let refusal = host_refusal(
             &after,
             run,
@@ -827,7 +881,7 @@ fn execute(
             });
             attempt.lifetime_memory = Some(ProcessMemory::high_water(memory));
         }
-        if let Err(error) = check_pins(instance, identity) {
+        if let Err(error) = check_pins(instance, model, identity) {
             return invalidate(store, run, &mut attempt, error, &stderr);
         }
         if let Some(failure) = &klein_attestation
@@ -883,7 +937,7 @@ fn execute(
             &stderr,
         )?;
         if status != RunStatus::InProgress {
-            return Ok(summary(&run.run_id, status, failure.as_ref()));
+            return Ok(summary(run, status, failure.as_ref()));
         }
     }
     Err(Error::new(
@@ -893,17 +947,21 @@ fn execute(
 }
 
 fn host_refusal(check: &host::HostCheck, run: &RunRecord, boundary: &str) -> Option<TrialFailure> {
-    (run.host_policy.on_recovery_failure == RecoveryFailure::Refuse && !check.violations.is_empty())
-        .then(|| {
-            trial_failure(
-                None,
-                Status::Compromised,
-                format!(
-                    "host policy refused work {boundary}: {:?}",
-                    check.violations
-                ),
-            )
-        })
+    let refuse = match run.host_policy.on_recovery_failure {
+        RecoveryFailure::Refuse => !check.violations.is_empty(),
+        RecoveryFailure::Compromised => false,
+        RecoveryFailure::Record => host::violates_admission(&check.violations, &run.host_policy),
+    };
+    refuse.then(|| {
+        trial_failure(
+            None,
+            Status::Compromised,
+            format!(
+                "host policy refused work {boundary}: {:?}",
+                check.violations
+            ),
+        )
+    })
 }
 
 fn refuse_block(
@@ -922,7 +980,7 @@ fn refuse_block(
         Some(&failure),
         stderr,
     )?;
-    Ok(summary(&run.run_id, status, Some(&failure)))
+    Ok(summary(run, status, Some(&failure)))
 }
 
 fn invalidate(
@@ -1059,13 +1117,16 @@ pub(crate) fn now() -> Result<u64> {
 #[derive(Serialize)]
 pub(crate) struct RunSummary {
     run_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    study_label: Option<&'static str>,
     pub status: RunStatus,
     pub failure: Option<TrialFailure>,
 }
 
-fn summary(id: &str, status: RunStatus, failure: Option<&TrialFailure>) -> RunSummary {
+fn summary(run: &RunRecord, status: RunStatus, failure: Option<&TrialFailure>) -> RunSummary {
     RunSummary {
-        run_id: id.to_owned(),
+        run_id: run.run_id.clone(),
+        study_label: run.host_policy.study().then_some(STUDY_LABEL),
         status,
         failure: failure.cloned(),
     }
