@@ -1,0 +1,30 @@
+thresholds_revision = 1
+
+# Engine G7b collector-overhead budgets, set by the Engine coordinating
+# session with the user's confirmation before any G7b block was measured.
+# Gating (Minimal and Standard against the G8a baseline, Klein and Z-Image):
+# warm wall-time median at most +3% and daemon peak physical footprint at
+# most +2%. Observable and Research are compared with the same file for
+# information only. The remaining budgets are not part of the G7b gate; they
+# reuse the Klein build budgets (suites/thresholds/engine-klein.toml) as
+# material-change markers.
+[budgets.process_cold]
+wall_time = 0.50
+cli_rss = 0.10
+cli_physical_footprint = 0.10
+
+[budgets.model_cold]
+wall_time = 0.05
+cli_rss = 0.05
+cli_physical_footprint = 0.10
+daemon_rss = 0.05
+daemon_physical_footprint = 0.02
+mlx_peak_bytes = 0.05
+
+[budgets.warm]
+wall_time = 0.03
+cli_rss = 0.05
+cli_physical_footprint = 0.05
+daemon_rss = 0.05
+daemon_physical_footprint = 0.02
+mlx_peak_bytes = 0.05
