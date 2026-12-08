@@ -774,11 +774,46 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M7 — Repeatable Z-Image swap recovery
 
-- **Status:** in progress (go-ahead from the user on 2026-12-07 for M6–M9;
-  tooling in a sandboxed Codex session, real recovery runs by the reviewer
-  after the user's direct confirmation)
-- **Role:** Codex implementation session (unsandboxed on the reference Mac) ·
-  **Branch:** `m/M7-z-image-recovery`
+- **Status:** review (tooling; real study runs pending user confirmation)
+- **Role:** Codex implementation session (sandboxed pure tier) ·
+  **Branch:** `m/M7-z-image-recovery` · **Go-ahead:** 2026-12-07.
+- **Candidate:** `26456634dea18a0d436ef1b1a264741482974c0f`
+- **Checks (sandboxed pure tier, arm64 macOS 27.2.1, Rust 1.99.1):**
+  `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings`,
+  `cargo test --locked --workspace` (70 passed), and
+  `cargo tree --locked --workspace --edges normal,build,dev` (no Engine crate).
+  The CLI validated all five suite schedules. Tests covered in-block sampling,
+  immediate, delayed and expired recovery, continuation and study labels,
+  comparison refusal, both external interfaces and pin refusals, Engine
+  same-daemon switches and model reload, run schema revision 4, and replay
+  tables from injected host records. The Python entry point and reviewer shell
+  commands passed syntax checks. Neither Engine executable was on PATH.
+- **Pending reference tier:** After direct user confirmation, the reviewer
+  builds with `cargo build --locked --release -p resut-bench`, resolves the
+  G2 snapshots in local copies and runs `resut-bench validate --suite FILE`
+  for each. Run `RESUT_BENCH_REAL=1 resut-bench run --suite FILE` in this order
+  with the isolated study data root and cooperating GPU lock:
+
+  | Suite | Estimated GPU workload |
+  | --- | ---: |
+  | `01-z-image-provider-order.toml` | 8 min |
+  | `02-mflux-model-order.toml` | 5 min |
+  | `03-diffusers-model-order.toml` | 6 min |
+  | `04-engine-z-image-epochs.toml` | 4 min |
+  | `05-engine-model-switch-epochs.toml` | 16 min |
+
+  Retain `runs show RUN_ID` for each recorded run and run
+  `resut-bench study RUN_ID [RUN_ID ...]` across them. The 39-minute GPU
+  estimate excludes preflight, teardown and up to 102 minutes of recovery
+  waits. [Exact reviewer commands and evidence capture](docs/validation/M7-z-image-recovery.md#reference-reviewer-commands)
+- **Known limits:** Real provider admission, host counter coverage and recovery
+  remain unverified. Engine admission requires its capabilities to accept the
+  pinned model, the neutral guidance request and a sole advertised scheduler.
+  One-second sampling can miss brief peaks. Policy replay can be censored
+  by the observation window or unavailable counters. Keep all refusal records.
+  The checked-in Klein suites match the baseline at `11a1002`. U3 remains
+  pending recorded observations, analysis and independent review.
 - **Outcome:** evidence-based, repeatable host recovery for Z-Image on each
   provider that generates it. A proposed recovery policy goes to the decision
   owner before any Z-Image timing baseline or Z-Image build verdict.
@@ -918,8 +953,7 @@ the decision.
 
 ### Next action
 
-M7 is in progress in a fresh sandboxed Codex implementation session on
-`m/M7-z-image-recovery` (recovery-study tooling and pure tier). The repeated
-Z-Image blocks run on the reference Mac only after the user confirms them
-directly in the reviewer session. M7 ends `needs-user` for U3; M8 proceeds
-while that decision is open.
+M7 tooling is ready for independent review. After the user's direct
+confirmation, the reviewer runs the five reference-Mac suites and returns
+the recorded runs to the M7 implementation session for analysis. M7 then
+ends `needs-user` for U3.
