@@ -1075,7 +1075,7 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M11 — Z-Image benchmark runs and build verdicts under the U3 policy
 
-- **Status:** review
+- **Status:** done (approved by Claude on 2026-12-08 in round 1; merged to `main`)
 - **Role:** Codex implementation session (sandboxed) · **Branch:** `m/M11-z-image-verdicts`
 - **Candidate:** `d84166e6cfd4a1951b02e593cb95900ff7b0ffc8`.
 - **Checks (sandboxed pure tier):** `cargo fmt --check`,
@@ -1104,6 +1104,21 @@ infeasible records the evidence and stops instead of substituting another.
   validation requires direct user confirmation in the reviewer session.
   [Budget derivation](suites/thresholds/engine-z-image.toml) ·
   [Implementation provenance](docs/provenance/sessions.md#2026-12-08--m11-implementation).
+- **Review:** Claude approved round 1 with no blocking findings. Admission
+  enforces every U3 value and retained control for any benchmark-mode suite
+  whose primary workload is Z-Image; alternate workloads stay study-only.
+  On the candidate, formatting, locked Clippy and all 86 tests passed. On a
+  copy of the G8a store, `compare` refused the Z-Image study run (exit 1)
+  and still gave the Klein run `improved`. The warm wall-time spread of 4.29%
+  matches the G8a baseline build's own range (7.474–7.795 s).
+- **Fixed thresholds (before any judged candidate is measured):**
+  `suites/thresholds/engine-z-image.toml` SHA-256
+  `16e2364dc83cef28ef3317a5d8ef3e65bc1e369c3ad32f9749ce57be205f4298`, suite
+  `suites/engine-z-image-builds.toml` SHA-256
+  `1457b2bc732564316ff9368991b372cb98649aaa27ae7f92774ee116dba49325`. Budgets
+  come from M7 study runs `7ed975871cd379803f18d3f2bbb017ae` and
+  `4200f33644090fe0665e7ca39144b8ee` and G8a study run
+  `ecf8259560938fb32114fff5e9a8d60a`, using within-build spreads only.
 - **Approval:** the user approved this on 2026-12-08 ("Yes, build it") after the
   G8a run showed Z-Image could only run as an observation study.
 - **Outcome:** Z-Image runs in benchmark mode and `compare` gives build verdicts
