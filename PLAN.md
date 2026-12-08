@@ -777,6 +777,10 @@ infeasible records the evidence and stops instead of substituting another.
 - **Status:** needs-user (U3: adopt or change the proposed Z-Image policy)
 - **Role:** Codex implementation session (sandboxed pure tier) ·
   **Branch:** `m/M7-z-image-recovery` · **Go-ahead:** 2026-12-07.
+- **Review (Claude, 2026-12-08):** approved and merged to `main`; the
+  milestone stays `needs-user` only for U3. The reviewer reran the U3 replay
+  from the validation doc (34/34 blocks pass, recovery 2–6 ms) and the full
+  suite on the merge.
 - **Candidate:** `e086a8030c4b45a80e68687d3b1c61c0f8661f7d` (analysis and N1).
   Claude approved tooling `2645663` in round 1 without blocking findings.
   The reviewer passed fmt, Clippy, 70 workspace tests, and an Engine-free
@@ -968,6 +972,8 @@ the decision.
 
 ### Next action
 
-The decision owner reviews U3 and adopts or revises the proposed Z-Image
-host policy using the recorded M7 evidence. Z-Image timing baselines and
-build verdicts remain gated on that decision.
+- U3 (decision owner): adopt or revise the proposed Z-Image host policy
+  from the recorded M7 evidence. Z-Image timing baselines and build verdicts
+  stay gated on that decision.
+- M8 (evidence-bundle export) is in progress in a sandboxed Codex session on
+  `m/M8-export` (worktree `build/m8-work`). M9 follows under the U4 scope.
