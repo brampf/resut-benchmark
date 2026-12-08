@@ -42,7 +42,7 @@ pub struct GenerationMeasurements {
 
 pub(crate) fn resource_usage(pid: libc::pid_t) -> io::Result<libc::rusage_info_v4> {
     let mut usage = MaybeUninit::<libc::rusage_info_v4>::uninit();
-    // SAFETY: the PID is the owned child; the buffer is the size required by V4.
+    // SAFETY: the query is read-only and the writable buffer is the size required by V4.
     let result =
         unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V4, usage.as_mut_ptr().cast()) };
     if result == 0 {

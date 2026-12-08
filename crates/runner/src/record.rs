@@ -48,6 +48,8 @@ pub struct ProviderIdentity {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) engine_build: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) klein_pins: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = "^[a-f0-9]{64}$"))]
     pub(crate) daemon_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -147,6 +149,7 @@ pub struct TrialProvenance {
 pub(crate) enum OutputSource {
     MockVerifiedGeneratedFile,
     EngineVerifiedArtifact,
+    KleinDecodedPng,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema)]

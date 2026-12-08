@@ -21,12 +21,20 @@ profile = "reference"
 guidance = 1.0
 
 [host_policy]
+keep_awake = true
 minimum_free_memory_percent = 15
 maximum_swap_increase_bytes = 536870912
 require_no_thermal_warning = true
 recovery_timeout_ms = 5000
 on_recovery_failure = "refuse"
 competing_process_names = ["resutd"]
+active_competing_process_names = [
+    "WallpaperAerialsExtension", "ScreenSaverEngine", "legacyScreenSaver",
+    "Siliconed", "silicore-worker",
+]
+# 10% of one logical CPU allows idle helpers and catches sustained work.
+active_competitor_min_cpu_percent = 10
+active_competitor_window_ms = 250
 
 [deadlines_ms]
 discover = 10000

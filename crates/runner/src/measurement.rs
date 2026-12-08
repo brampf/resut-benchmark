@@ -83,6 +83,7 @@ pub(crate) enum Source {
     SwapUsageSysctl,
     IopmThermalWarningLevel,
     LibprocProcessNames,
+    ProcPidRusageCpuTime,
     EngineResult,
 }
 
@@ -105,6 +106,9 @@ pub(crate) enum Method {
     },
     Snapshot,
     NameMatch,
+    CpuTimeDelta {
+        target_window_ms: u32,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]

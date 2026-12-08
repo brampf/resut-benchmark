@@ -2,6 +2,7 @@ mod environment;
 mod execute;
 mod host;
 mod measurement;
+mod power;
 mod run_provider;
 
 pub mod record;
@@ -105,3 +106,7 @@ fn run(
     }
     report
 }
+
+#[cfg(test)]
+#[path = "../tests/engine_stand_in/mod.rs"]
+mod engine_stand_in;

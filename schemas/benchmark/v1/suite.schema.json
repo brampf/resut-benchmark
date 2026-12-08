@@ -35,7 +35,11 @@
     "host_policy": {
       "$ref": "#/$defs/HostPolicy",
       "default": {
+        "active_competing_process_names": [],
+        "active_competitor_min_cpu_percent": 10,
+        "active_competitor_window_ms": 250,
         "competing_process_names": [],
+        "keep_awake": false,
         "maximum_swap_increase_bytes": 536870912,
         "minimum_free_memory_percent": 15,
         "on_recovery_failure": "refuse",
@@ -121,12 +125,42 @@
     "HostPolicy": {
       "type": "object",
       "properties": {
-        "competing_process_names": {
+        "active_competing_process_names": {
+          "description": "Exact names screened by CPU activity. An empty list skips CPU sampling.",
           "type": "array",
           "default": [],
           "items": {
             "type": "string"
           }
+        },
+        "active_competitor_min_cpu_percent": {
+          "description": "Inclusive CPU threshold, in percent of one logical CPU. Default is 10.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 10,
+          "maximum": 10000,
+          "minimum": 1
+        },
+        "active_competitor_window_ms": {
+          "description": "CPU sampling window in milliseconds. Default is 250.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 250,
+          "maximum": 1000,
+          "minimum": 1
+        },
+        "competing_process_names": {
+          "description": "Exact names that trigger a violation on presence.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "keep_awake": {
+          "description": "Hold and verify temporary display-idle and system-idle sleep assertions.",
+          "type": "boolean",
+          "default": false
         },
         "maximum_swap_increase_bytes": {
           "type": "integer",
@@ -199,6 +233,12 @@
           ],
           "default": null
         },
+        "entry_point": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "mode": {
           "$ref": "#/$defs/Lifecycle",
           "default": "per_invocation"
@@ -210,6 +250,12 @@
           ],
           "default": null
         },
+        "python": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "scenario": {
           "type": [
             "string",
@@ -217,6 +263,12 @@
           ],
           "default": null,
           "pattern": "^/"
+        },
+        "snapshot": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false

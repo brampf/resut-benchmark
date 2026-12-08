@@ -74,7 +74,8 @@ runner can read earlier revision 2 records from it.
 ## Pair two Resut Engine builds
 
 The opt-in real tier uses the reference Apple Silicon Mac with 64 GB in an
-unsandboxed reviewer session after the decision owner confirms. Prepare two
+unsandboxed reviewer session after the decision owner confirms. Apply the
+[real-run host preparation](#run-the-real-klein-tier) before each run. Prepare two
 compatible release builds before starting. Set
 `BASELINE_ENGINE_RELEASE_DIR` and `CANDIDATE_ENGINE_RELEASE_DIR` to the
 directories containing the two built pairs. From the Benchmark checkout root,
@@ -111,6 +112,133 @@ daemon startup, first generation and resident generations. CLI memory,
 sampled daemon memory and Engine allocator observations are separate fields.
 The runner pins both executables and holds the cooperating lock through
 teardown and recovery. [Engine adapter contract](docs/adapters/engine.md)
+
+## Compare Klein 4B across providers
+
+The external-only suite runs MFLUX and Diffusers in ABBA order and works
+without an Engine installation. The three-provider suite uses Engine,
+MFLUX and Diffusers in a three-round Latin square. Each block contains an
+excluded warmup and five measured generations. The Engine also records its
+process-cold and model-cold phases. The workload is the pinned Klein 4B
+snapshot, 512 × 512 pixels, four steps, seed 42, guidance 1.0 and the G2 mug
+prompt. The comparison category is practical performance. RNG and scheduler
+equivalence remain unestablished. [Adapter contracts](docs/adapters/klein.md)
+
+### Recreate the G2 Klein environments
+
+Environment recreation and real runs take place in the unsandboxed reviewer
+session on the reference Mac after the decision owner confirms. Start at the
+Benchmark checkout root. G2 used the arm64 macOS wheel for uv 0.13.13,
+downloaded separately to `build/g2/uv-0.13.13.whl`. Verify and extract that
+wheel into the project. [uv 0.13.13 files](https://pypi.org/project/uv/0.13.13/#files)
+
+```sh
+mkdir -p build/g2/tools
+printf '%s  %s\n' \
+  c2fb77e3002ee32e993f964a0f5edb2df289bf4e20ca0cc4f0b82e0668910c02 \
+  build/g2/uv-0.13.13.whl | shasum -a 256 -c && \
+  unzip -p build/g2/uv-0.13.13.whl '*/scripts/uv' > build/g2/tools/uv && \
+  chmod u+x build/g2/tools/uv
+printf '%s  %s\n' \
+  e3884223f0cef50c8691167411c9607bc9f4dbf62f936a783abc8a5a250cde80 \
+  build/g2/tools/uv | shasum -a 256 -c
+```
+
+Use the G2 setup commands in this order.
+
+```sh
+export UV_CACHE_DIR="$PWD/build/g2/uv-cache"
+export UV_PYTHON_INSTALL_DIR="$PWD/build/g2/python"
+uv="$PWD/build/g2/tools/uv"
+"$uv" python install --no-bin 3.12.16
+"$uv" venv --python 3.12.16 build/venvs/mflux
+"$uv" pip install --only-binary :all: --python build/venvs/mflux/bin/python 'mflux==0.24.0'
+"$uv" venv --python 3.12.16 build/venvs/diffusers
+"$uv" pip install --only-binary :all: --python build/venvs/diffusers/bin/python \
+  'diffusers==0.43.0' 'torch==2.15.0' 'transformers==5.26.0' \
+  'accelerate==1.16.0' 'huggingface-hub==2.6.0' 'pillow==13.0.0'
+```
+
+After the installs, sync the environments to the exact G2 freezes. The
+resolver can select newer transitive releases during the initial installs.
+
+```sh
+for provider in mflux diffusers; do
+  python="build/venvs/$provider/bin/python"
+  freeze="schemas/providers/$provider-g2.freeze.txt"
+  "$uv" pip sync --only-binary :all: --python "$python" "$freeze"
+  "$uv" pip check --python "$python"
+  "$uv" pip freeze --python "$python" | diff -u "$freeze" -
+done
+```
+
+The runner rechecks the live freeze, the interpreter and the MFLUX launcher
+against G2. The generated launcher contains its interpreter path, so
+recreating G2 in its original checkout location matters for the launcher hash.
+[G2 provisioning](docs/validation/G2-providers.md#reproduction-and-evidence)
+
+### Run the real Klein tier
+
+Use the retained Hub snapshot from G2. It contains about 16 GB of verified
+inference files. If provisioning is needed, use the authorized Klein-only
+download command from G2 with the pinned revision and include filters.
+The runner hashes the 18 files before timing, which can affect filesystem
+cache state. Before **every real run**, confirm that there are no Siliconed
+(`silicontrol`) jobs or other benchmark workloads running for other projects.
+Start with the display awake. Every real Klein suite sets `keep_awake = true`.
+The run worker holds temporary display and system idle-sleep assertions with
+the same semantics as `/usr/bin/caffeinate -d -i`. The assertions end with the
+worker and leave system settings intact. The activity screen still monitors
+screen saver processes at block boundaries. Keep the reference workspace's cooperating lock
+(`logs/gpu.lock`) configured. Prepare one compatible Engine executable pair
+under `build/engines/baseline/` for the three-provider run and keep the
+retained Engine model store configured read-only. [G2 snapshot setup](docs/validation/G2-providers.md#model-pins-and-download-estimate)
+[Engine preparation](#pair-two-resut-engine-builds)
+
+From the repository root, copy the suites to `build/` with the snapshot
+path filled in. The other relative paths keep the same meaning there. Set
+`hub` to the actual cache location if it differs.
+
+```sh
+export CARGO_TARGET_DIR="$PWD/build/target"
+cargo build --locked --release -p resut-bench
+bench="$PWD/build/target/release/resut-bench"
+revision=e7b7dc27f91deacad38e78976d1f2b499d76a294
+hub="$HOME/.cache/huggingface/hub"
+snapshot="$hub/models--black-forest-labs--FLUX.2-klein-4B/snapshots/$revision"
+for suite in klein-4b-external klein-4b-practical; do
+  sed "s|../build/klein-snapshot/$revision|$snapshot|g" \
+    "suites/$suite.toml" > "build/$suite.toml"
+  "$bench" validate --suite "build/$suite.toml"
+done
+
+export RESUT_BENCH_DATA_ROOT="$(mktemp -d "$PWD/build/klein-data.XXXXXX")"
+(
+  export PATH=/usr/bin:/bin
+  if command -v resut || command -v resutd; then exit 1; fi
+  RESUT_BENCH_REAL=1 "$bench" run --suite build/klein-4b-external.toml
+) > build/klein-external-run.json
+cat build/klein-external-run.json
+RESUT_BENCH_REAL=1 "$bench" run --suite build/klein-4b-practical.toml \
+  > build/klein-practical-run.json
+cat build/klein-practical-run.json
+
+for name in external practical; do
+  run_id=$(jq -er .run_id "build/klein-$name-run.json")
+  "$bench" runs show "$run_id" > "build/klein-$name-record.json"
+  "$bench" report "$run_id" --format json > "build/klein-$name-report.json"
+  "$bench" report "$run_id" --format html > "build/klein-$name-report.html"
+  jq '{g2_comparison_context, g2_comparison}' "build/klein-$name-report.json"
+done
+```
+
+Check both run statuses, the recorded schedules and host recovery. The G2
+section in each report compares the external providers' wall time, maximum
+RSS and physical footprint medians and ranges with G2. It gives median
+percentage deltas using the G2 medians as denominators. Interpret changes
+with the recorded host state, counterbalanced block order and the inclusion
+of PNG decode in the timed interval. Engine resident phases have their own
+measurement scope and no G2 counterpart. [Original G2 measurements](docs/validation/G2-providers.md#klein-results)
 
 ## Offline reports and build verdicts
 
@@ -204,16 +332,29 @@ sample_interval_ms = 10
 minimum_free_memory_percent = 15
 maximum_swap_increase_bytes = 536870912
 require_no_thermal_warning = true
+keep_awake = false
 recovery_timeout_ms = 5000
 on_recovery_failure = "refuse"
-# competing_process_names = ["configured-process-name"]
+# competing_process_names = ["name-checked-on-presence"]
+# active_competing_process_names = ["name-checked-for-cpu-activity"]
+active_competitor_min_cpu_percent = 10
+active_competitor_window_ms = 250
 ```
 
 The runner records memory pressure, free memory, swap, thermal state and
 matching process names before each block and after teardown. Swap growth
 uses the stored run baseline, including on resume. The matcher uses exact
 macOS process names and excludes identified processes from the owned tree.
-Recovery polls up to the configured window. With `refuse`, a check that
+The presence list catches processes such as an idle `resutd` that can hold
+model memory. The activity list samples the change in each matching process's
+CPU time and records its PID, name and percent of one logical CPU. A process
+at or above the threshold triggers a violation. Real Klein suites use 10%
+over 250 ms, which allows idle wallpaper helpers and catches sustained CPU
+work. macOS exposes no public per-process GPU counter. CPU activity serves as
+the proxy. A missing CPU sample is recorded as unavailable with its reason.
+Both name lists default to empty. The integral threshold accepts 1–10,000%
+and the window accepts 1–1,000 ms. Recovery retries reserve time for CPU
+sampling within the configured recovery window. With `refuse`, a check that
 still fails stops the run before the next block starts and returns
 `host_refused` with exit code 7. A completed block keeps its result and
 teardown evidence. If teardown follows the final block, the run completes
@@ -221,6 +362,16 @@ with the violation recorded. With `compromised`, the run can continue
 while marking the affected block and its trials for exclusion.
 Unavailable checks remain visible as gaps in screening. They do not
 establish a pass or clear a violation during recovery.
+
+With `keep_awake = true`, the worker acquires both IOKit assertions before
+provider discovery. The baseline and each block boundary store
+`power_assertions`, with the system-wide display assertion and the worker's
+own display and idle-system assertions. Missing or unreadable assertions
+refuse a new run at baseline with exit code 7. The record keeps the refusal
+and the available observations. An interrupted run requires fresh assertions
+on resume. A missing assertion at a block boundary enters the host recovery
+policy. The check uses IOKit state and the screen saver activity screen
+continues to provide an independent observation.
 
 ## Verify
 
@@ -246,6 +397,12 @@ and local lock files. Run them with
 The reported comparison goldens and read-only report tests run with
 `cargo test --locked -p resut-bench --test m5_reporting`.
 Distribution tests run with `cargo test --locked -p resut-bench-reporting`.
+The Klein pure-tier checks run with
+`cargo test --locked -p resut-bench --lib klein_tests`. They replay sanitized
+outputs through stand-in processes and temporary data, snapshot and lock paths.
+They cover both recorded schedules, external-provider pins, PNG decoding and
+hashing, and numerical-equivalence refusal. The full dependency tree contains
+no Engine crate.
 SIGKILL and disk-full tests use test-owned subprocesses and temporary
 stores. Disk exhaustion is simulated with the object quota.
 
