@@ -663,7 +663,7 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M6 — MFLUX and Diffusers adapters and the cross-provider Klein baseline
 
-- **Status:** review (round 1 changes ready for re-review)
+- **Status:** done (approved by Claude on 2026-12-08 after the reference tier; merged to `main`)
 - **Role:** Codex implementation session (sandboxed, pure tier) · **Branch:**
   `m/M6-mflux-diffusers`
 - **Candidate:** `aeb60bd1d5f1d9443dda856e0a0a47a6beab7952`
@@ -694,11 +694,44 @@ infeasible records the evidence and stops instead of substituting another.
   entry-point syntax compilation and a CLI missing-venv refusal. The full
   suite still exercises ABBA and Latin-square schedules, verified PNGs,
   memory metrics, pin refusals and AT-11.
-- **Pending reference tier:** The reviewer has recreated the G2 environments.
-  Obtain the user's direct confirmation in the reviewer session before
-  reading the Hub snapshot or running either Klein suite on the reference
-  Mac. Real IOKit assertion behavior, provider timings, host recovery and
-  observed deltas from G2 remain pending. [Reviewer command sequence](README.md#run-the-real-klein-tier)
+- **Reference tier (Claude, 2026-12-08, reference Mac, user-confirmed):**
+  candidate `aeb60bd`, release build. A first attempt (runs `4b837f6b…`,
+  `f4e1ecf2…`) was correctly `host_refused` before any generation:
+  `WallpaperAerialsExtension` used 52–69% CPU. Power assertions were held,
+  recorded at baseline and block boundary, and released. The user chose to
+  run anyway with a label: copies of both suites drop that one name from
+  `active_competing_process_names` (header comment in
+  `build/klein-4b-*-wallpaper-load.toml`). A 30 s monitor then showed it at
+  0.0% CPU in all 19 samples, so the load did not recur during the runs.
+  - Two-provider run `e14788b0…` (PATH `/usr/bin:/bin`, no `resut`):
+    complete, ABBA (mflux, diffusers, diffusers, mflux), 24 trials ok, no
+    host violations.
+  - Three-provider run `3bfdee7e…`: complete, Latin square (E M D / M D E /
+    D E M), 60 trials ok, no host violations. Engine process-cold median
+    60 ms, model-cold 14.16 s, warm 3.40 s (n = 15).
+  - G2 comparison (three-provider run; two-provider run within 4%): MFLUX
+    wall 4.30 s vs 5.29 s (−19%), Diffusers 9.35 s vs 16.65 s (−44%).
+    RSS and footprint match G2 within 1.3% (MFLUX 9.07 / 11.11 GiB,
+    Diffusers 0.69 / 17.46 GiB). Explanation: the G2 trials (22:59 UTC on
+    2026-12-05) overlapped the Klein HTTP download, which finished at
+    23:25, and the Z-Image download, which finished at 00:01. The host then
+    held 3.7 GiB of swap at 38% free memory, against under 1 GiB of swap and
+    45% free here. Memory being unchanged while only time moved is consistent
+    with contention rather than a provider change.
+  - Images: Diffusers PNGs are byte-identical across trials and to G2
+    (`8b8d553f…`). MFLUX PNG bytes differ per trial only in embedded
+    EXIF/XMP metadata; all 30 decode to one RGB hash, equal to G2's decoded
+    hash `23c2528c…`.
+  - Teardown: no `resutd` left; `resut`/`resutd` digests unchanged; the
+    Engine model store stat snapshot is unchanged; no display assertion held
+    afterwards. Reports: `build/m6-real/{external,practical}-report.{json,html}`.
+  - Venvs: recreated by the reviewer with the G2 commands after the user's
+    direct approval, then synced to the G2 freezes (`logs/M6-venvs.md`).
+- **Follow-ups (non-blocking):** store a decoded-pixel hash per PNG next
+  to the file hash, so per-trial determinism is visible without re-decoding
+  (MFLUX metadata makes file hashes differ). Find out why
+  `WallpaperAerialsExtension` sometimes decodes video with a still desktop
+  photo; the activity screen catches it either way.
 - **Known limits:** MFLUX's qualified CLI exports neither resolved timesteps
   nor RNG identity. Diffusers reports timesteps and uses a CPU Torch generator
   for initial sampling. The comparison establishes practical performance
@@ -883,9 +916,6 @@ the decision.
 
 ### Next action
 
-Claude re-reviews M6 candidate `aeb60bd` for the CPU activity screen,
-environment instructions and temporary IOKit assertions. The G2
-environments have been recreated by the reviewer. Obtain the user's direct
-confirmation in the reviewer session before reading the Hub cache or running
-the reference tier. The review records reference results and any findings
-before merge.
+M6 is done. M7 (repeatable Z-Image swap recovery) starts under the user's
+2026-12-07 go-ahead for M6–M9. Every real run still needs the user's direct
+confirmation in the reviewer session.
