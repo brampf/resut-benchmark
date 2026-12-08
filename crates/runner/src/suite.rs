@@ -3,7 +3,8 @@ use crate::{
     bench_error::{Error, Result},
 };
 use resut_bench_adapters::{
-    KLEIN_MODEL, KLEIN_REVISION, KleinKind, KleinPaths, KleinPins, Mode, Phase,
+    ExternalModel, KLEIN_MODEL, KLEIN_REVISION, KleinKind, KleinPaths, KleinPins, Mode, Phase,
+    Z_IMAGE_MODEL, Z_IMAGE_REVISION,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,8 @@ pub struct Suite {
     #[schemars(range(min = 1, max = 1))]
     suite_revision: u32,
     pub workload: Workload,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternate_workload: Option<Workload>,
     pub comparison_category: Category,
     #[serde(default)]
     pub host_policy: HostPolicy,
@@ -51,6 +54,10 @@ pub struct Suite {
 
 fn sample_interval() -> u32 {
     10
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn one() -> u32 {
@@ -122,6 +129,9 @@ pub struct HostPolicy {
     #[schemars(range(min = 1, max = 1000))]
     pub(crate) active_competitor_window_ms: u32,
     pub(crate) on_recovery_failure: RecoveryFailure,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 250, max = 60000))]
+    pub(crate) study_sample_interval_ms: Option<u32>,
 }
 
 impl Default for HostPolicy {
@@ -137,6 +147,7 @@ impl Default for HostPolicy {
             active_competitor_min_cpu_percent: 10,
             active_competitor_window_ms: 250,
             on_recovery_failure: RecoveryFailure::Refuse,
+            study_sample_interval_ms: None,
         }
     }
 }
@@ -146,6 +157,15 @@ impl Default for HostPolicy {
 pub(crate) enum RecoveryFailure {
     Refuse,
     Compromised,
+    Record,
+}
+
+pub(crate) const STUDY_LABEL: &str = "observation study: no timing baseline";
+
+impl HostPolicy {
+    pub(crate) fn study(&self) -> bool {
+        self.on_recovery_failure == RecoveryFailure::Record
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
@@ -177,12 +197,12 @@ impl Instance {
         }
     }
 
-    pub(crate) fn klein_pins(&self, kind: KleinKind) -> KleinPins {
+    pub(crate) fn klein_pins(&self, kind: KleinKind, model: ExternalModel) -> KleinPins {
         #[cfg(test)]
         if let Some(pins) = &self.settings.test_pins {
             return pins.clone();
         }
-        KleinPins::published(kind)
+        KleinPins::published(kind, model)
     }
 
     pub(crate) fn request(
@@ -194,6 +214,10 @@ impl Instance {
         if let Some(kind) = self.adapter.klein() {
             request.insert("scheduler".into(), serde_json::json!(kind.scheduler()));
             request.insert("profile".into(), serde_json::Value::Null);
+            if workload.model == Z_IMAGE_MODEL && kind == KleinKind::Mflux {
+                request.insert("steps".into(), serde_json::json!(8));
+                request.insert("guidance".into(), serde_json::Value::Null);
+            }
         }
         request
     }
@@ -232,6 +256,8 @@ pub struct InstanceSettings {
     pub mode: Lifecycle,
     #[schemars(regex(pattern = "^/"))]
     pub scenario: Option<PathBuf>,
+    #[serde(skip_serializing_if = "StudyWorkload::is_primary")]
+    pub(crate) study_workload: StudyWorkload,
     pub daemon: Option<PathBuf>,
     pub model_store: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -244,6 +270,21 @@ pub struct InstanceSettings {
     #[serde(skip)]
     #[schemars(skip)]
     pub(crate) test_pins: Option<KleinPins>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum StudyWorkload {
+    #[default]
+    Primary,
+    Alternate,
+    Alternating,
+}
+
+impl StudyWorkload {
+    fn is_primary(&self) -> bool {
+        *self == Self::Primary
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, JsonSchema)]
@@ -298,6 +339,8 @@ pub struct TrialSlot {
     pub prompt_index: usize,
     pub seed: u64,
     pub kind: TrialKind,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) alternate: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
@@ -306,6 +349,7 @@ pub enum TrialKind {
     Cold,
     ProcessCold,
     ModelCold,
+    StudySwitch,
     Warmup,
     Measured,
 }
@@ -445,22 +489,75 @@ impl Suite {
         deadlines
     }
 
+    pub(crate) fn workload(&self, alternate: bool) -> &Workload {
+        if alternate {
+            self.alternate_workload
+                .as_ref()
+                .expect("validated alternate workload")
+        } else {
+            &self.workload
+        }
+    }
+
+    pub(crate) fn external_model(&self, instance: &Instance) -> ExternalModel {
+        self.workload(instance.settings.study_workload == StudyWorkload::Alternate)
+            .external_model()
+    }
+
+    pub(crate) fn engine_settings(
+        &self,
+        instance: &Instance,
+    ) -> Vec<BTreeMap<String, serde_json::Value>> {
+        let selections: &[bool] = match instance.settings.study_workload {
+            StudyWorkload::Primary => &[false],
+            StudyWorkload::Alternate => &[true],
+            StudyWorkload::Alternating => &[false, true],
+        };
+        selections
+            .iter()
+            .map(|&alternate| {
+                let workload = self.workload(alternate);
+                instance.request(
+                    workload,
+                    &TrialSlot {
+                        trial_id: 0,
+                        prompt_index: 0,
+                        seed: workload.seeds[0],
+                        kind: TrialKind::ModelCold,
+                        alternate,
+                    },
+                )
+            })
+            .collect()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
-        let workload = &self.workload;
-        if [
-            &workload.model,
-            &workload.model_revision,
-            &workload.scheduler,
-            &workload.precision,
-        ]
-        .iter()
-        .any(|text| invalid_label(text))
-            || workload.profile.as_deref().is_some_and(invalid_label)
-            || workload.prompts.is_empty()
-            || workload.prompts.iter().any(|prompt| prompt.0.len() > 2_048)
-            || workload.seeds.is_empty()
-            || [workload.width, workload.height, workload.steps].contains(&0)
-            || self.repetitions == 0
+        for workload in std::iter::once(&self.workload).chain(&self.alternate_workload) {
+            workload.validate(self.host_policy.study())?;
+        }
+        let study = self.host_policy.study();
+        if self.host_policy.study_sample_interval_ms.is_some() != study
+            || self
+                .host_policy
+                .study_sample_interval_ms
+                .is_some_and(|ms| !(250..=60000).contains(&ms))
+            || (study && self.host_policy.recovery_timeout_ms == 0)
+            || (self.alternate_workload.is_some()
+                && (!study
+                    || self.workload.model != Z_IMAGE_MODEL
+                    || self.alternate_workload.as_ref().is_none_or(|w| {
+                        w.model != KLEIN_MODEL || w.prompts.len() != 1 || w.seeds.len() != 1
+                    })
+                    || self.workload.prompts.len() != 1
+                    || self.workload.seeds.len() != 1
+                    || self.warmups != 0
+                    || self.repetitions != 1))
+        {
+            return Err(Error::invalid(
+                "invalid observation study policy or alternate workload",
+            ));
+        }
+        if self.repetitions == 0
             || self.host_policy.minimum_free_memory_percent > 100
             || self.host_policy.recovery_timeout_ms > 300_000
             || !(1..=10_000).contains(&self.host_policy.active_competitor_min_cpu_percent)
@@ -482,6 +579,17 @@ impl Suite {
         }
         let mut ids = BTreeSet::new();
         for provider in &self.providers {
+            let selection = provider.settings.study_workload;
+            if selection != StudyWorkload::Primary
+                && (self.alternate_workload.is_none()
+                    || (selection == StudyWorkload::Alternating
+                        && provider.adapter != AdapterKind::ResutEngine))
+            {
+                return Err(Error::invalid(
+                    "study workload selection requires an alternate workload; alternating epochs require Engine",
+                ));
+            }
+            let workload = self.workload(selection == StudyWorkload::Alternate);
             let id = provider.id.as_bytes();
             if id.is_empty()
                 || id.len() > 64
@@ -522,6 +630,8 @@ impl Suite {
                         .is_none_or(|path| path.as_os_str().is_empty())
                     || provider.settings.scenario.is_some()
                     || !matches!(provider.settings.mode, Lifecycle::PerInvocation)
+                    || (selection == StudyWorkload::Alternating
+                        && self.workload(true).profile.is_none())
                     || workload.profile.is_none()
                     || workload
                         .guidance
@@ -565,15 +675,16 @@ impl Suite {
                         )
                     });
                 }
-                if workload.model != KLEIN_MODEL
-                    || workload.model_revision != KLEIN_REVISION
-                    || workload.precision != "bf16"
-                    || workload.guidance != Some(1.0)
-                    || !matches!(
-                        workload.scheduler.as_str(),
-                        "flux2_euler" | "provider_default"
-                    )
-                    || workload.seeds.iter().any(|seed| *seed > i64::MAX as u64)
+                if workload.model != Z_IMAGE_MODEL
+                    && (workload.model != KLEIN_MODEL
+                        || workload.model_revision != KLEIN_REVISION
+                        || workload.precision != "bf16"
+                        || workload.guidance != Some(1.0)
+                        || !matches!(
+                            workload.scheduler.as_str(),
+                            "flux2_euler" | "provider_default"
+                        )
+                        || workload.seeds.iter().any(|seed| *seed > i64::MAX as u64))
                 {
                     return Err(Error {
                         code: 3,
@@ -599,13 +710,19 @@ impl Suite {
                 "rounds must be a positive multiple of the provider instance count",
             ));
         }
-        let cases = (workload.prompts.len() as u64).saturating_mul(workload.seeds.len() as u64);
+        let cases =
+            (self.workload.prompts.len() as u64).saturating_mul(self.workload.seeds.len() as u64);
         let trials_per_instance =
             cases.saturating_mul(u64::from(self.warmups) + u64::from(self.repetitions));
         let resident_count = self
             .providers
             .iter()
             .map(|p| match (p.adapter, p.mode()) {
+                (AdapterKind::ResutEngine, _)
+                    if p.settings.study_workload == StudyWorkload::Alternating =>
+                {
+                    4
+                }
                 (AdapterKind::ResutEngine, _) => 2,
                 (_, Mode::Resident) => 1,
                 _ => 0,
@@ -630,35 +747,54 @@ impl Suite {
         for round in 0..self.rounds.unwrap_or(n) {
             for position in 0..n {
                 let provider = &self.providers[((round + position) % n) as usize];
+                let alternate = provider.settings.study_workload == StudyWorkload::Alternate;
+                let workload = self.workload(alternate);
                 let cases = || {
-                    (0..self.workload.prompts.len()).flat_map(|prompt| {
-                        self.workload.seeds.iter().map(move |seed| (prompt, *seed))
-                    })
+                    (0..workload.prompts.len())
+                        .flat_map(|prompt| workload.seeds.iter().map(move |seed| (prompt, *seed)))
                 };
                 let mut trials = Vec::new();
-                let mut append = |kind, (prompt_index, seed)| {
+                let mut append = |kind, alternate, (prompt_index, seed)| {
                     trials.push(TrialSlot {
                         trial_id: next,
                         prompt_index,
                         seed,
                         kind,
+                        alternate,
                     });
                     next += 1;
                 };
-                if provider.adapter == AdapterKind::ResutEngine {
-                    append(TrialKind::ProcessCold, (0, self.workload.seeds[0]));
-                    append(TrialKind::ModelCold, (0, self.workload.seeds[0]));
-                } else if provider.mode() == Mode::Resident {
-                    append(TrialKind::Cold, (0, self.workload.seeds[0]));
-                }
-                for _ in 0..self.warmups {
-                    for case in cases() {
-                        append(TrialKind::Warmup, case);
+                if provider.settings.study_workload == StudyWorkload::Alternating {
+                    let first = round % 2 == 1;
+                    append(
+                        TrialKind::ProcessCold,
+                        first,
+                        (0, self.workload(first).seeds[0]),
+                    );
+                    for (kind, alternate) in [
+                        (TrialKind::ModelCold, first),
+                        (TrialKind::ModelCold, !first),
+                        (TrialKind::StudySwitch, first),
+                        (TrialKind::StudySwitch, !first),
+                    ] {
+                        append(kind, alternate, (0, self.workload(alternate).seeds[0]));
                     }
-                }
-                for _ in 0..self.repetitions {
-                    for case in cases() {
-                        append(TrialKind::Measured, case);
+                } else {
+                    if provider.adapter == AdapterKind::ResutEngine {
+                        append(TrialKind::ProcessCold, alternate, (0, workload.seeds[0]));
+                        append(TrialKind::ModelCold, alternate, (0, workload.seeds[0]));
+                    } else if provider.mode() == Mode::Resident {
+                        append(TrialKind::Cold, alternate, (0, workload.seeds[0]));
+                    }
+                    for _ in 0..self.warmups {
+                        for case in cases() {
+                            append(TrialKind::Warmup, alternate, case);
+                        }
+                    }
+                    for _ in 0..self.repetitions {
+                        for case in cases() {
+                            append(TrialKind::Measured, alternate, case);
+                        }
                     }
                 }
                 blocks.push(Block {
@@ -674,13 +810,55 @@ impl Suite {
 }
 
 impl Workload {
-    pub(crate) fn engine_settings(&self) -> BTreeMap<String, serde_json::Value> {
-        self.request(&TrialSlot {
-            trial_id: 0,
-            prompt_index: 0,
-            seed: self.seeds[0],
-            kind: TrialKind::ModelCold,
-        })
+    fn external_model(&self) -> ExternalModel {
+        if self.model == Z_IMAGE_MODEL {
+            ExternalModel::ZImage
+        } else {
+            ExternalModel::Klein
+        }
+    }
+
+    fn validate(&self, study: bool) -> Result<()> {
+        if [
+            &self.model,
+            &self.model_revision,
+            &self.scheduler,
+            &self.precision,
+        ]
+        .iter()
+        .any(|text| invalid_label(text))
+            || self.profile.as_deref().is_some_and(invalid_label)
+            || self.prompts.is_empty()
+            || self.prompts.iter().any(|prompt| prompt.0.len() > 2_048)
+            || self.seeds.is_empty()
+            || [self.width, self.height, self.steps].contains(&0)
+            || self.guidance.is_some_and(|guidance| !guidance.is_finite())
+        {
+            return Err(Error::invalid("invalid workload"));
+        }
+        if matches!(self.model.as_str(), Z_IMAGE_MODEL | "z-image-turbo")
+            || self.model_revision == Z_IMAGE_REVISION
+        {
+            if !study {
+                return Err(Error::invalid(STUDY_LABEL));
+            }
+            if self.model != Z_IMAGE_MODEL
+                || self.model_revision != Z_IMAGE_REVISION
+                || self.precision != "bf16"
+                || self.guidance != Some(0.0)
+                || self.scheduler != "provider_default"
+                || self.steps != 9
+                || self.width != 512
+                || self.height != 512
+                || self.seeds != [42]
+                || self.prompts.len() != 1
+            {
+                return Err(Error::invalid(
+                    "Z-Image study requires the pinned G2 workload",
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn request(&self, slot: &TrialSlot) -> BTreeMap<String, serde_json::Value> {
@@ -763,4 +941,121 @@ pub(crate) fn hex(digest: &[u8]) -> String {
         write!(result, "{byte:02x}").expect("writing to a String");
     }
     result
+}
+
+#[cfg(test)]
+mod study_tests {
+    use super::*;
+
+    const CASES: [(&str, usize); 5] = [
+        (
+            include_str!("../../../suites/m7/01-z-image-provider-order.toml"),
+            9,
+        ),
+        (
+            include_str!("../../../suites/m7/02-mflux-model-order.toml"),
+            8,
+        ),
+        (
+            include_str!("../../../suites/m7/03-diffusers-model-order.toml"),
+            8,
+        ),
+        (
+            include_str!("../../../suites/m7/04-engine-z-image-epochs.toml"),
+            3,
+        ),
+        (
+            include_str!("../../../suites/m7/05-engine-model-switch-epochs.toml"),
+            6,
+        ),
+    ];
+
+    #[test]
+    fn study_suites_preserve_controls_and_schedule_the_five_conditions() {
+        for (index, (bytes, blocks)) in CASES.into_iter().enumerate() {
+            let suite = LoadedSuite::parse(bytes.as_bytes().to_vec(), None)
+                .unwrap()
+                .suite;
+            let schedule = suite.schedule();
+            assert_eq!(schedule.len(), blocks);
+            let host = &suite.host_policy;
+            assert!(host.study() && host.keep_awake && host.require_no_thermal_warning);
+            assert_eq!(host.study_sample_interval_ms, Some(1000));
+            assert_eq!(host.recovery_timeout_ms, 180_000);
+            for name in [
+                "WallpaperAerialsExtension",
+                "ScreenSaverEngine",
+                "legacyScreenSaver",
+                "Siliconed",
+                "silicore-worker",
+            ] {
+                assert!(
+                    host.active_competing_process_names
+                        .iter()
+                        .any(|entry| entry == name)
+                );
+            }
+            assert_eq!(
+                suite.cooperating_lock.as_deref(),
+                Some(Path::new("../../../logs/gpu.lock"))
+            );
+            for round in schedule.chunks(suite.providers.len()) {
+                let ids: BTreeSet<_> = round.iter().map(|block| &block.instance_id).collect();
+                assert_eq!(ids.len(), suite.providers.len());
+            }
+            for (provider_index, provider) in suite.providers.iter().enumerate() {
+                let positions: Vec<_> = schedule
+                    .iter()
+                    .filter(|block| block.instance_id == provider.id)
+                    .map(|block| block.position as usize)
+                    .collect();
+                assert!(positions.len() >= 3);
+                for (round, position) in positions.into_iter().enumerate() {
+                    let n = suite.providers.len();
+                    assert_eq!(position, (provider_index + n - round % n) % n);
+                }
+            }
+            if index == 4 {
+                for (round, block) in schedule.iter().enumerate() {
+                    let first = round % 2 == 1;
+                    let selectors: Vec<_> =
+                        block.trials.iter().map(|slot| slot.alternate).collect();
+                    assert_eq!(selectors, [first, first, !first, first, !first]);
+                    let kinds: Vec<_> = block.trials.iter().map(|slot| slot.kind).collect();
+                    assert_eq!(
+                        kinds,
+                        [
+                            TrialKind::ProcessCold,
+                            TrialKind::ModelCold,
+                            TrialKind::ModelCold,
+                            TrialKind::StudySwitch,
+                            TrialKind::StudySwitch,
+                        ]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn study_validation_refuses_other_z_image_revisions_and_benchmark_mode() {
+        let suite = CASES[0].0;
+        let wrong_revision = suite.replace(Z_IMAGE_REVISION, KLEIN_REVISION);
+        assert!(LoadedSuite::parse(wrong_revision.into_bytes(), None).is_err());
+        let baseline = suite
+            .replace(
+                "on_recovery_failure = \"record\"",
+                "on_recovery_failure = \"refuse\"",
+            )
+            .replace("study_sample_interval_ms = 1000", "");
+        let error = LoadedSuite::parse(baseline.into_bytes(), None)
+            .err()
+            .unwrap();
+        assert_eq!(error.detail, STUDY_LABEL);
+        let invalid = suite.replace(
+            "study_sample_interval_ms = 1000",
+            "study_sample_interval_ms = 0",
+        );
+        assert!(LoadedSuite::parse(invalid.into_bytes(), None).is_err());
+    }
 }

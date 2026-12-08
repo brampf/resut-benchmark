@@ -8,6 +8,7 @@ use crate::{
     reporting::{self, Selection},
     run,
     store::{Store, data_override, data_root},
+    study::{self, RecoveryPolicy},
     suite::LoadedSuite,
 };
 use resut_bench_adapters::{MockProvider, Mode, Phase, Provider, Status};
@@ -35,6 +36,7 @@ const USAGE: &str = "Usage:
   resut-bench report RUN_ID --format json|html
   resut-bench export RUN_ID --format evidence-bundle (--trial ID | --all-eligible) --output DIR
   resut-bench verify-bundle DIR
+  resut-bench study [--policy FILE] RUN_ID [RUN_ID ...]
   resut-bench compare --run RUN_ID --baseline-instance A --candidate-instance B --thresholds FILE
   resut-bench compare --baseline RUN_ID --candidate RUN_ID --thresholds FILE
       [--baseline-instance A] [--candidate-instance B] [--allow-incompatible]";
@@ -84,6 +86,10 @@ enum Request {
         destination: PathBuf,
     },
     VerifyBundle(PathBuf),
+    Study {
+        ids: Vec<String>,
+        policy: Option<PathBuf>,
+    },
     Compare {
         selection: Selection,
         thresholds: PathBuf,
@@ -183,6 +189,22 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Request> {
     if first == "verify-bundle" {
         let path = PathBuf::from(args.next()?);
         return args.next().is_none().then_some(Request::VerifyBundle(path));
+    }
+    if first == "study" {
+        let mut policy = None;
+        let mut ids = Vec::new();
+        while let Some(arg) = args.next() {
+            if arg == "--policy" && policy.is_none() && ids.is_empty() {
+                policy = Some(PathBuf::from(args.next()?));
+            } else {
+                let id = arg.into_string().ok()?;
+                if id.starts_with('-') {
+                    return None;
+                }
+                ids.push(id);
+            }
+        }
+        return (!ids.is_empty()).then_some(Request::Study { ids, policy });
     }
     if first == "compare" {
         return parse_compare(args);
@@ -401,6 +423,12 @@ fn execute_request(
             )?)?;
         }
         Request::VerifyBundle(path) => write_json(evidence::verify(&path)?)?,
+        Request::Study { ids, policy } => {
+            let store = Store::reader(&data_root()?)?
+                .ok_or_else(|| Error::new("run_not_found", "run store is empty"))?;
+            let policy = policy.as_deref().map(RecoveryPolicy::read).transpose()?;
+            write_json(study::analyze(&store, &ids, policy)?)?;
+        }
         Request::Compare {
             selection,
             thresholds,

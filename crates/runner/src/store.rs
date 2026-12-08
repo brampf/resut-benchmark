@@ -460,6 +460,7 @@ impl Store {
             Some(publish(&tx, &self.objects, self.object_limit, stderr)?)
         };
         block.set_status(block_status);
+        block.excluded_from_statistics |= run.host_policy.study();
         // A recovery refusal after successful teardown belongs to the run.
         block.failure = if block_status == BlockStatus::Complete {
             None
@@ -689,7 +690,7 @@ fn check_db_revision(revision: u32) -> Result<()> {
 }
 
 fn check_run_revision(revision: u32) -> Result<()> {
-    if !matches!(revision, 2 | RUN_REVISION) {
+    if !matches!(revision, 2 | 3 | RUN_REVISION) {
         return Err(Error::new("unsupported_run_revision", revision.to_string()));
     }
     Ok(())

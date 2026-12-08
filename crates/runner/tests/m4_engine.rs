@@ -331,7 +331,7 @@ fn two_builds_finish_abba_with_cold_and_warm_metrics() {
     assert!(output.status.success(), "{summary}, {}", case.log(0));
     assert_eq!(summary["status"], "complete");
     let run = case.show(run_id(&summary));
-    let schema = include_str!("../../../schemas/benchmark/v3/run.schema.json");
+    let schema = include_str!("../../../schemas/benchmark/v4/run.schema.json");
     jsonschema::draft202012::new(&serde_json::from_str(schema).unwrap())
         .unwrap()
         .validate(&run)

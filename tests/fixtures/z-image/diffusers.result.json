@@ -1,0 +1,43 @@
+{
+  "component_dtypes": {
+    "text_encoder": "torch.bfloat16",
+    "transformer": "torch.bfloat16",
+    "vae": "torch.bfloat16"
+  },
+  "device": "mps:0",
+  "diffusers_version": "0.43.0",
+  "guidance_scale": 0.0,
+  "height": 512,
+  "pipeline": "ZImagePipeline",
+  "prompt": "A blue ceramic mug on a wooden table in morning light.",
+  "requested_steps": 9,
+  "result_revision": 2,
+  "rng": "torch.Generator(cpu)",
+  "scheduler": "FlowMatchEulerDiscreteScheduler",
+  "seed": 42,
+  "sigmas": [
+    1.0,
+    0.9600000381469727,
+    0.9130435585975647,
+    0.8571428060531616,
+    0.7894737124443054,
+    0.7058823704719543,
+    0.5999999642372131,
+    0.46153849363327026,
+    0.27272728085517883,
+    0.0
+  ],
+  "snapshot_revision": "f332072aa78be7aecdf3ee76d5c247082da564a6",
+  "timesteps": [
+    1000.0,
+    960.0000610351562,
+    913.0435791015625,
+    857.142822265625,
+    789.4736938476562,
+    705.8823852539062,
+    599.9999389648438,
+    461.5384826660156,
+    272.727294921875
+  ],
+  "width": 512
+}

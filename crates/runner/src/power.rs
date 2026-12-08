@@ -13,7 +13,7 @@ pub(crate) enum AssertionKind {
     IdleSystem,
 }
 
-pub(crate) trait AssertionApi {
+pub(crate) trait AssertionApi: Sync {
     fn create(&self, kind: AssertionKind) -> io::Result<u32>;
     fn release(&self, id: u32);
     fn system_display(&self) -> io::Result<bool>;

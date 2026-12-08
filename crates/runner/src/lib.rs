@@ -9,6 +9,7 @@ mod run_provider;
 pub mod record;
 mod reporting;
 mod store;
+mod study;
 mod thresholds;
 
 mod bench_error;

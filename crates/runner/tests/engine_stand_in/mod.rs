@@ -15,6 +15,8 @@ use std::{
 
 const MODEL: &str = "black-forest-labs/FLUX.2-klein-4B";
 const REVISION: &str = "e7b7dc27f91deacad38e78976d1f2b499d76a294";
+const Z_MODEL: &str = resut_bench_adapters::Z_IMAGE_MODEL;
+const Z_REVISION: &str = resut_bench_adapters::Z_IMAGE_REVISION;
 const PNG: &[u8] = include_bytes!("../../../../tests/fixtures/engine/solid-512.png");
 
 fn example(file: &str, label: &str) -> Value {
@@ -252,6 +254,14 @@ fn fixture_cli() {
             if scenario == "new_discovery" {
                 capabilities["discovery_revision"] = json!(2);
             }
+            if scenario == "study_switch" {
+                let mut z_image = capabilities["models"][0].clone();
+                z_image["model"] = json!(Z_MODEL);
+                z_image["revision"] = json!(Z_REVISION);
+                z_image["schedulers"] = json!(["fixture_z_euler"]);
+                z_image["guidance"] = json!({"min": 0.0, "max": 0.0});
+                capabilities["models"].as_array_mut().unwrap().push(z_image);
+            }
             capabilities
         }
         "start" => {
@@ -301,13 +311,26 @@ fn fixture_cli() {
             thread::sleep(Duration::from_millis(35));
             daemon_status("ready", &daemon)
         }
-        "model" if subcommand == "list" => ipc(json!({
-            "kind": "models", "models": [{
-                "model": MODEL, "revision": REVISION,
-                "state": if runtime.join("resident").exists() { "resident" } else { "available" },
-                "referenced": false, "store_bytes": 1
-            }]
-        })),
+        "model" if subcommand == "list" => {
+            let model = |id, revision, resident| {
+                json!({
+                    "model": id, "revision": revision,
+                    "state": if resident { "resident" } else { "available" },
+                    "referenced": false, "store_bytes": 1
+                })
+            };
+            let resident = fs::read_to_string(runtime.join("resident")).unwrap_or_default();
+            let models = if scenario == "study_switch" {
+                // Both models can become resident; Z-Image evicts Klein when loaded.
+                vec![
+                    model(MODEL, REVISION, resident.contains("klein")),
+                    model(Z_MODEL, Z_REVISION, resident.contains("z-image")),
+                ]
+            } else {
+                vec![model(MODEL, REVISION, !resident.is_empty())]
+            };
+            ipc(json!({"kind": "models", "models": models}))
+        }
         "generate" if subcommand == "--request" => {
             if [
                 "resource_refused",
@@ -329,9 +352,25 @@ fn fixture_cli() {
             let request: Value = serde_json::from_slice(&fs::read(&operand).unwrap()).unwrap();
             assert_eq!(request["seed"], "000000000000002a");
             assert_eq!(request["request_revision"], 1);
-            assert_eq!(request["parameters"]["guidance"], 1.0);
-            if scenario != "lost_residency" {
-                fs::write(runtime.join("resident"), b"loaded").unwrap();
+            if scenario == "study_switch" {
+                let resident = runtime.join("resident");
+                if request["model"] == Z_MODEL {
+                    assert_eq!(request["revision"], Z_REVISION);
+                    assert_eq!(request["parameters"]["scheduler"], "fixture_z_euler");
+                    assert_eq!(request["parameters"]["guidance"], 0.0);
+                    assert_eq!(request["parameters"]["steps"], 9);
+                    fs::write(resident, "z-image").unwrap();
+                } else {
+                    assert_eq!(request["model"], MODEL);
+                    assert_eq!(request["parameters"]["guidance"], 1.0);
+                    let loaded = fs::read_to_string(&resident).unwrap_or_default();
+                    fs::write(resident, format!("{loaded} klein")).unwrap();
+                }
+            } else {
+                assert_eq!(request["parameters"]["guidance"], 1.0);
+                if scenario != "lost_residency" {
+                    fs::write(runtime.join("resident"), b"loaded").unwrap();
+                }
             }
             let path = data.join("objects/image-fixture.png");
             fs::write(

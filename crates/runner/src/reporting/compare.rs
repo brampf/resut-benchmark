@@ -6,7 +6,7 @@ use crate::{
     bench_error::{Error, Result},
     record::{ProviderIdentity, RunRecord},
     store::Store,
-    suite::Category,
+    suite::{Category, STUDY_LABEL},
     thresholds::{ThresholdCommitment, ThresholdFile},
 };
 use resut_bench_reporting::{Bootstrap, Case, Estimate, Identity, Verdict};
@@ -125,6 +125,9 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
         .then(|| Run::load(store, candidate_id))
         .transpose()?;
     let candidate_run = other_run.as_ref().unwrap_or(&baseline_run);
+    if baseline_run.record.host_policy.study() || candidate_run.record.host_policy.study() {
+        return Err(Error::new("invalid_comparison", STUDY_LABEL));
+    }
     let baseline = select(&baseline_run.record, baseline, "baseline")?;
     let candidate = select(&candidate_run.record, candidate, "candidate")?;
     if other_run.is_none() && baseline.instance_id == candidate.instance_id {

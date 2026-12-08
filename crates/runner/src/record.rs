@@ -4,7 +4,7 @@ use crate::{
     suite::{AdapterKind, Block, Category, HostPolicy, RecoveryFailure, TrialKind},
 };
 
-pub(crate) const RUN_REVISION: u32 = 3;
+pub(crate) const RUN_REVISION: u32 = 4;
 use resut_bench_adapters::{DaemonIdentification, Mode, Phase, Status};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -48,6 +48,8 @@ pub struct ProviderIdentity {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) engine_build: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) z_image_scheduler: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) klein_pins: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = "^[a-f0-9]{64}$"))]
@@ -69,7 +71,7 @@ pub(crate) enum RunStatus {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunRecord {
-    #[schemars(range(min = 3, max = 3))]
+    #[schemars(range(min = 4, max = 4))]
     pub(crate) run_revision: u32,
     #[schemars(regex(pattern = "^[a-f0-9]{32}$"))]
     pub(crate) run_id: String,
@@ -80,6 +82,8 @@ pub struct RunRecord {
     #[schemars(regex(pattern = "^/"))]
     pub(crate) suite_source: PathBuf,
     pub(crate) comparison_category: Category,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) study_label: Option<String>,
     pub(crate) host_policy: HostPolicy,
     pub(crate) host_baseline: HostSnapshot,
     pub(crate) environment: Environment,
@@ -150,6 +154,7 @@ pub(crate) enum OutputSource {
     MockVerifiedGeneratedFile,
     EngineVerifiedArtifact,
     KleinDecodedPng,
+    ZImageDecodedPng,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema)]
@@ -157,6 +162,7 @@ pub(crate) enum OutputSource {
 pub(crate) enum EnginePhase {
     ProcessCold,
     ModelCold,
+    ModelReload,
     Warm,
 }
 
@@ -185,6 +191,10 @@ pub struct BlockResult {
     pub(crate) started_trials: usize,
     pub(crate) host_before: Vec<HostCheck>,
     pub(crate) host_after: Vec<HostCheck>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) host_samples: Vec<crate::host::MemorySample>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) recovery: Option<crate::host::Recovery>,
     pub(crate) lifetime_memory: Option<ProcessMemory>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) daemon_identification: Option<DaemonIdentification>,

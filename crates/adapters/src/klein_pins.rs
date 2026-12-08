@@ -11,6 +11,14 @@ use std::{
 pub const MODEL: &str = "black-forest-labs/FLUX.2-klein-4B";
 pub const REVISION: &str = "e7b7dc27f91deacad38e78976d1f2b499d76a294";
 pub const INVENTORY: &str = include_str!("../../../schemas/providers/klein-4b-g2-inventory.json");
+pub const Z_IMAGE_MODEL: &str = "Tongyi-MAI/Z-Image-Turbo";
+pub const Z_IMAGE_REVISION: &str = "f332072aa78be7aecdf3ee76d5c247082da564a6";
+pub const Z_IMAGE_INVENTORY: &str =
+    include_str!("../../../schemas/providers/z-image-turbo-g2-inventory.json");
+pub const Z_IMAGE_ENTRY_SHA256: &str =
+    "badc687e9b9b5d90ac322b3316de76d4fae8858a28e267754fa415f3cbc39ba3";
+pub const Z_IMAGE_MFLUX_SHA256: &str =
+    "a78e4e3215643eeeb37c640e89fa3229faeb9d8f623a4626bf7caf1195e803ea";
 pub const PYTHON_SHA256: &str = "6520e7641f42d4a2922f3e3663f75a2049b38c5dc5d740a3e66ecbb2ebef13e7";
 pub const MFLUX_SHA256: &str = "9682a0bfae58eb257d0c994c06023adb437779156c92e93fc56a2f0b0436c2b1";
 pub const MFLUX_FREEZE: &str = "934f52e461c2f7bb07cac5f9cfd2323c46bc56bc88e71b53beae2d57f0d2fc0c";
@@ -100,21 +108,28 @@ fn git_blob(file: File, size: u64, context: PhaseContext<'_>) -> Result<String, 
     Ok(hex(&sha))
 }
 
-pub fn snapshot(root: &Path, inventory: &str, context: PhaseContext<'_>) -> Result<(), Fault> {
-    let fail = |detail| pin_fault("Klein snapshot", root, detail);
-    let inventory: Inventory = serde_json::from_str(inventory).expect("checked-in Klein inventory");
-    if inventory.repository != MODEL || inventory.revision != REVISION {
+pub fn snapshot(
+    root: &Path,
+    inventory: &str,
+    model: &str,
+    revision: &str,
+    context: PhaseContext<'_>,
+) -> Result<(), Fault> {
+    let fail = |detail| pin_fault("provider snapshot", root, detail);
+    let inventory: Inventory =
+        serde_json::from_str(inventory).expect("checked-in provider inventory");
+    if inventory.repository != model || inventory.revision != revision {
         return Err(fail("inventory model or revision differs"));
     }
-    if root.file_name().is_none_or(|name| name != REVISION) || !root.is_dir() {
+    if root.file_name().is_none_or(|name| name != revision) || !root.is_dir() {
         return Err(fail("pinned revision directory missing or misnamed"));
     }
     for entry in inventory.files {
         context.check()?;
         let path = root.join(entry.file);
-        let mismatch = |detail| pin_fault("Klein snapshot file", &path, detail);
+        let mismatch = |detail| pin_fault("provider snapshot file", &path, detail);
         let mut file =
-            file(&path).map_err(|error| pin_fault("Klein snapshot file", &path, error))?;
+            file(&path).map_err(|error| pin_fault("provider snapshot file", &path, error))?;
         if file.metadata()?.len() != entry.bytes {
             return Err(mismatch("byte count differs from the verified inventory"));
         }

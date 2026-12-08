@@ -1,0 +1,101 @@
+{
+  "files": [
+    {
+      "bytes": 467,
+      "digest": "570c63a7c5580f63d0a8ed622324f50015dcf914",
+      "file": "model_index.json"
+    },
+    {
+      "bytes": 173,
+      "digest": "2349bc43351afa730341d07dd44fce4ace1c4257",
+      "file": "scheduler/scheduler_config.json"
+    },
+    {
+      "bytes": 726,
+      "digest": "e49eccdc32f36da9c09cfa0e737084f9e0105e5e",
+      "file": "text_encoder/config.json"
+    },
+    {
+      "bytes": 239,
+      "digest": "20a8a9156fc8c3f25295ca067f61fdf120d517c5",
+      "file": "text_encoder/generation_config.json"
+    },
+    {
+      "bytes": 3957900840,
+      "digest": "328a91d3122359d5547f9d79521205bc0a46e1f79a792dfe650e99fc2d651223",
+      "file": "text_encoder/model-00001-of-00003.safetensors"
+    },
+    {
+      "bytes": 3987450520,
+      "digest": "6cd087b316306a68c562436b5492edbcf6e16c6dba3a1308279caa5a58e21ca5",
+      "file": "text_encoder/model-00002-of-00003.safetensors"
+    },
+    {
+      "bytes": 99630640,
+      "digest": "7ca841ee75b9c61267c0c6148fd8d096d3d21b6d3e161256a9b878154f91fc52",
+      "file": "text_encoder/model-00003-of-00003.safetensors"
+    },
+    {
+      "bytes": 32819,
+      "digest": "95c0a0059df040d75dc6c396b174382cf61d2f91",
+      "file": "text_encoder/model.safetensors.index.json"
+    },
+    {
+      "bytes": 1671853,
+      "digest": "31349551d90c7606f325fe0f11bbb8bd5fa0d7c7",
+      "file": "tokenizer/merges.txt"
+    },
+    {
+      "bytes": 11422654,
+      "digest": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+      "file": "tokenizer/tokenizer.json"
+    },
+    {
+      "bytes": 9732,
+      "digest": "417d038a63fa3de29cfde265caedae14d1a58d92",
+      "file": "tokenizer/tokenizer_config.json"
+    },
+    {
+      "bytes": 2776833,
+      "digest": "4783fe10ac3adce15ac8f358ef5462739852c569",
+      "file": "tokenizer/vocab.json"
+    },
+    {
+      "bytes": 473,
+      "digest": "c579190a5e03d602a2fd9647221c9d0d9441f150",
+      "file": "transformer/config.json"
+    },
+    {
+      "bytes": 9973693184,
+      "digest": "95facd593e2549e8252acb571c653d57f7ddb7f1060d4e81712f152555a88804",
+      "file": "transformer/diffusion_pytorch_model-00001-of-00003.safetensors"
+    },
+    {
+      "bytes": 9973714824,
+      "digest": "a4bbe43ee184a1fb5af4b412d27555f532893bdc3165b1149e304ed82b5d7015",
+      "file": "transformer/diffusion_pytorch_model-00002-of-00003.safetensors"
+    },
+    {
+      "bytes": 4672282880,
+      "digest": "aba4e37a590e63210878160a718d916d80398f4e1f78ab6c9b2b2a00d92769fa",
+      "file": "transformer/diffusion_pytorch_model-00003-of-00003.safetensors"
+    },
+    {
+      "bytes": 48969,
+      "digest": "a3cadc1ed28e334ef58d4e6bbda107e25168ef47",
+      "file": "transformer/diffusion_pytorch_model.safetensors.index.json"
+    },
+    {
+      "bytes": 805,
+      "digest": "894fa30ac1950cef422189d2d4cef11043c62875",
+      "file": "vae/config.json"
+    },
+    {
+      "bytes": 167666902,
+      "digest": "f5b59a26851551b67ae1fe58d32e76486e1e812def4696a4bea97f16604d40a3",
+      "file": "vae/diffusion_pytorch_model.safetensors"
+    }
+  ],
+  "repository": "Tongyi-MAI/Z-Image-Turbo",
+  "revision": "f332072aa78be7aecdf3ee76d5c247082da564a6"
+}

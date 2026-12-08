@@ -16,7 +16,31 @@ use std::{
     time::Instant,
 };
 
-pub use crate::klein_pins::{MODEL as KLEIN_MODEL, REVISION as KLEIN_REVISION};
+pub use crate::klein_pins::{
+    MODEL as KLEIN_MODEL, REVISION as KLEIN_REVISION, Z_IMAGE_MODEL, Z_IMAGE_REVISION,
+};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExternalModel {
+    Klein,
+    ZImage,
+}
+
+impl ExternalModel {
+    fn pin(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Klein => (MODEL, REVISION),
+            Self::ZImage => (Z_IMAGE_MODEL, Z_IMAGE_REVISION),
+        }
+    }
+
+    fn base_model(self) -> &'static str {
+        match self {
+            Self::Klein => "flux2-klein-4b",
+            Self::ZImage => "z-image-turbo",
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KleinKind {
@@ -64,17 +88,25 @@ pub struct KleinPins {
 }
 
 impl KleinPins {
-    pub fn published(kind: KleinKind) -> Self {
+    pub fn published(kind: KleinKind, model: ExternalModel) -> Self {
+        let (entry_point, mflux_cli, inventory) = match model {
+            ExternalModel::Klein => (digest(ENTRY_POINT), klein_pins::MFLUX_SHA256, INVENTORY),
+            ExternalModel::ZImage => (
+                klein_pins::Z_IMAGE_ENTRY_SHA256.into(),
+                klein_pins::Z_IMAGE_MFLUX_SHA256,
+                klein_pins::Z_IMAGE_INVENTORY,
+            ),
+        };
         Self {
             python: klein_pins::PYTHON_SHA256.into(),
-            entry_point: digest(ENTRY_POINT),
-            mflux_cli: (kind == KleinKind::Mflux).then(|| klein_pins::MFLUX_SHA256.into()),
+            entry_point,
+            mflux_cli: (kind == KleinKind::Mflux).then(|| mflux_cli.into()),
             freeze: match kind {
                 KleinKind::Mflux => klein_pins::MFLUX_FREEZE,
                 KleinKind::Diffusers => klein_pins::DIFFUSERS_FREEZE,
             }
             .into(),
-            inventory: INVENTORY,
+            inventory,
         }
     }
 
@@ -107,13 +139,20 @@ impl KleinPins {
         Ok(())
     }
 
-    pub fn verify_snapshot(&self, path: &Path, context: PhaseContext<'_>) -> Result<(), Fault> {
-        klein_pins::snapshot(path, self.inventory, context)
+    pub fn verify_snapshot(
+        &self,
+        path: &Path,
+        model: ExternalModel,
+        context: PhaseContext<'_>,
+    ) -> Result<(), Fault> {
+        let (repository, revision) = model.pin();
+        klein_pins::snapshot(path, self.inventory, repository, revision, context)
     }
 }
 
 pub struct KleinProvider {
     kind: KleinKind,
+    model: ExternalModel,
     paths: KleinPaths,
     pins: KleinPins,
     block_scratch: PathBuf,
@@ -126,9 +165,16 @@ pub struct KleinProvider {
 }
 
 impl KleinProvider {
-    pub fn new(kind: KleinKind, paths: KleinPaths, pins: KleinPins, scratch: PathBuf) -> Self {
+    pub fn new(
+        kind: KleinKind,
+        model: ExternalModel,
+        paths: KleinPaths,
+        pins: KleinPins,
+        scratch: PathBuf,
+    ) -> Self {
         Self {
             kind,
+            model,
             paths,
             pins,
             block_scratch: scratch.clone(),
@@ -144,6 +190,10 @@ impl KleinProvider {
     pub fn configure_trial(&mut self, scratch: PathBuf, requested: BTreeMap<String, Value>) {
         self.scratch = scratch;
         self.requested = requested;
+    }
+
+    pub fn model(&self) -> ExternalModel {
+        self.model
     }
 
     pub fn take_output(&mut self) -> Option<Vec<u8>> {
@@ -265,7 +315,7 @@ impl KleinProvider {
                     .arg(self.paths.mflux_cli.as_ref().expect("MFLUX CLI path"))
                     .arg("--model")
                     .arg(&self.paths.snapshot)
-                    .args(["--base-model", "flux2-klein-4b", "--metadata"]);
+                    .args(["--base-model", self.model.base_model(), "--metadata"]);
             }
             KleinKind::Diffusers => {
                 command
@@ -334,7 +384,7 @@ impl KleinProvider {
             None
         };
         Ok(settings(json!({
-            "model": result.model, "model_revision": REVISION, "profile": null,
+            "model": result.model, "model_revision": self.model.pin().1, "profile": null,
             "prompt": result.prompt, "seed": result.seed, "width": result.width, "height": result.height,
             "steps": result.steps, "guidance": result.guidance, "precision": precision,
             "scheduler": self.kind.scheduler(),
@@ -351,18 +401,22 @@ impl KleinProvider {
         &self,
         result: DiffusersResult,
     ) -> Result<BTreeMap<String, Value>, Fault> {
-        if result.result_revision != 1
+        let (revision, pipeline) = match self.model {
+            ExternalModel::Klein => (1, "Flux2KleinPipeline"),
+            ExternalModel::ZImage => (2, "ZImagePipeline"),
+        };
+        if result.result_revision != revision
             || result.diffusers_version != self.kind.version()
-            || result.pipeline != "Flux2KleinPipeline"
+            || result.pipeline != pipeline
             || !matches!(result.device.as_str(), "mps" | "mps:0")
-            || result.snapshot_revision != REVISION
+            || result.snapshot_revision != self.model.pin().1
             || result.rng != "torch.Generator(cpu)"
             || result.timesteps.len() != result.requested_steps as usize
             || result.sigmas.len() != result.timesteps.len() + 1
         {
-            return Err(malformed(
-                "Diffusers result differs from the revision 1 invocation contract",
-            ));
+            return Err(malformed(format!(
+                "Diffusers result differs from the revision {revision} invocation contract"
+            )));
         }
         let precision = (result.component_dtypes.len() == 3
             && ["text_encoder", "transformer", "vae"].iter().all(|key| {
@@ -373,7 +427,7 @@ impl KleinProvider {
             }))
         .then_some("bf16");
         Ok(settings(json!({
-            "model": MODEL, "model_revision": result.snapshot_revision, "profile": null,
+            "model": self.model.pin().0, "model_revision": result.snapshot_revision, "profile": null,
             "prompt": result.prompt, "seed": result.seed, "width": result.width, "height": result.height,
             "steps": result.requested_steps, "guidance": result.guidance_scale, "precision": precision,
             "scheduler": result.scheduler,
@@ -436,7 +490,7 @@ struct MfluxResult {
     prompt: String,
     seed: u64,
     steps: u32,
-    guidance: f64,
+    guidance: Option<f64>,
     width: u32,
     height: u32,
     precision: String,
