@@ -923,7 +923,7 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M9 — Siliconed resident-provider qualification (conditional)
 
-- **Status:** review (reference run recorded; no-go for a managed resident adapter)
+- **Status:** done (approved by Claude on 2026-12-08; finding: no-go for a managed resident adapter with the current interface; merged to `main`)
 - **Role:** Codex implementation session (sandboxed pure tier); Claude reviewer
   for the unsandboxed reference tier after direct user confirmation.
   **Branch:** `spike/m9-siliconed` · **Go-ahead:** 2026-12-07 within U4.
@@ -1047,4 +1047,9 @@ the decision.
 
 ### Next action
 
-M9 recommendation awaits the decision owner (adapter approval or not); M1–M9 complete otherwise.
+M1–M9 are done. M9 found no-go for a managed Siliconed adapter until
+Siliconed documents an ownership-safe quit and exclusive queue use; no adapter
+work starts without the decision owner's separate approval. Open follow-ups:
+the Engine-side provider-neutral bundle identity (U2) and measurement lease
+(U6), a second Engine build for a true build-versus-build verdict, and the
+non-blocking items recorded under M5 and M6.
