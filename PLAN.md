@@ -1229,9 +1229,9 @@ the decision.
 
 ### Next action
 
-M1–M10 are done. M11 is ready for independent Claude review of the
-candidate and proposed thresholds. Any real Z-Image benchmark run requires
-the decision owner's direct confirmation in that session.
+M1–M11 are done. Z-Image build verdicts are available under U3 with the
+fixed thresholds recorded in M11; any real Z-Image benchmark run requires the
+decision owner's direct confirmation in the reviewer session.
 
 The G8a build-versus-build run ran on 2026-12-08 with the
 user's direct confirmation (real tier, ABBA, keep-awake, GPU lock, measurement
