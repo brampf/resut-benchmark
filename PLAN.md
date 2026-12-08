@@ -851,9 +851,52 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M8 — Evidence-bundle export (G4 completion)
 
-- **Status:** todo (scope depends on U2)
+- **Status:** done (approved by Claude on 2026-12-08 after one fix; merged to `main`)
 - **Role:** Codex implementation session (sandboxed) · **Branch:**
   `m/M8-export`
+- **Candidate:** `adc37f084fea8f53442818143f29084753765f93`.
+  The user gave the go-ahead on 2026-12-07 under U2 option a.
+- **Review:** Claude committed `309bb0a` because the linked worktree index
+  was unwritable, reproduced the real-data checks, and raised B1 in round 1.
+  Claude approved `adc37f0` in round 2. B1 preserves recorded compiler flags
+  and refuses private flags before publication. N1 takes `suite_revision`
+  from the stored suite.
+- **Checks (sandboxed pure tier, arm64 macOS 27.2.1, Rust 1.99.1):**
+  `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`
+  and `cargo test --locked --workspace` passed (69 tests). Neither Engine
+  executable was on PATH. The locked workspace dependency tree with normal,
+  build and dev edges had no Engine crate. The vendor manifest verified and
+  all nine published bundle cases produced their labelled results. Tests
+  covered closed shapes, duplicate names and output collisions, portable
+  paths, symlink substitution, measured and estimated observation mapping,
+  unchanged empty and benign compiler flags, refusal without publication
+  for private flags in both export modes, the stored suite revision,
+  unsupported producer identities, and competing publishers with a single
+  complete destination.
+- **Integration checks with main at `da78097`:** formatting, locked Clippy
+  and all 77 workspace tests passed. The locked dependency tree contained
+  no Engine crate. `write_schemas` reproduced the suite v1 and run v4
+  schemas byte-for-byte. The merged CLI replayed all 34 M7 study blocks
+  under the adopted policy and exported and verified Engine trial 2 from
+  both the saved M7 run `4200f33644090fe0665e7ca39144b8ee` and the M4 run.
+- **Checks (sandboxed read-only stored-data tier):** M4 run
+  `2cb3022b1d7679ff69d50650ab2b6bc1`, trial 2, exported and verified.
+  A copy at another root verified with the data root set to an absent
+  directory. A same-length byte change and a missing PNG each produced
+  `integrity_failed` (exit 1). The entire Engine identity matched the stored
+  trial, and CLI, daemon and allocator sources remained distinct. The
+  manifest and PNG scan found no prompt, credential patterns or private
+  absolute paths. MFLUX and Diffusers
+  trials in both M6 runs returned `unsupported` (exit 3) with the
+  provider-neutral identity detail. In the mixed run
+  `3bfdee7e038a57d4b7ee591ccca16e5c`, all 21 eligible Engine bundles
+  exported and verified. File lists and SHA-256 for all 100 files across the
+  two input stores matched before and after the replay.
+- **Known limits:** revision 1 only. Export covers successful Engine jobs
+  with verified output, including warmups. The public Engine interfaces
+  identify no released MCP reader, so the reader exchange was not run.
+  No new provider or GPU workload ran. See the [export contract](docs/export.md)
+  and [implementation provenance](docs/provenance/sessions.md#2026-12-08--m8-implementation).
 - **Outcome:** immutable, portable exports that conform to the Engine-published
   evidence-bundle schema, verified with its fixtures and without an Engine
   install (BEN-013, DAT-002, DAT-004).
@@ -974,7 +1017,4 @@ the decision.
 
 ### Next action
 
-- M8 (evidence-bundle export) is in progress in a sandboxed Codex session on
-  `m/M8-export` (worktree `build/m8-work`). M9 follows under the U4 scope.
-- U3 is fully decided: Klein uses the G2 screening values; Z-Image uses the
-  M7 policy adopted on 2026-12-08.
+M8 is done. M9 (Siliconed resident-provider qualification) starts under the user's 2026-12-07 go-ahead, within the U4 scope. Its real step (launching Siliconed and one Z-Image generation through `silicontrol`) runs only after the user confirms it directly in the reviewer session and no other project's Siliconed jobs are running. U3 is fully decided: Klein uses the G2 screening values; Z-Image uses the M7 policy adopted on 2026-12-08.

@@ -61,6 +61,13 @@ fn build(binary: &Path) -> Value {
         document["variant"] = json!("observable");
         document["features"] = json!(["telemetry"]);
     }
+    match scenario.as_str() {
+        "benign_flags" => document["compiler_flags"] = json!(["-O", "-g"]),
+        "private_flags" => {
+            document["compiler_flags"] = json!(["--remap-path-prefix=/private/fixture=public"]);
+        }
+        _ => {}
+    }
     document["engine_version"] = json!(if scenario == "new_version" {
         "0.2.0"
     } else {

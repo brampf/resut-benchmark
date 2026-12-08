@@ -326,6 +326,25 @@ printf 'Compare exit %s\n' "$compare_status"
 Review each phase and metric. In particular, short startup samples can
 produce an inconclusive verdict even in an A/A control.
 
+## Export and verify evidence
+
+Select an Engine generation trial by its numeric ID from `runs show`, or
+export all eligible Engine trials as a collection. The output directory must
+be new and its parent must exist outside the run store.
+
+```sh
+"$bench" export "$run_id" --format evidence-bundle --trial "$trial_id" --output ./trial-bundle
+"$bench" verify-bundle ./trial-bundle
+
+"$bench" export "$run_id" --format evidence-bundle --all-eligible --output ./run-bundles
+for bundle in ./run-bundles/trial-*; do "$bench" verify-bundle "$bundle"; done
+```
+
+Verification works after copying the directory and needs neither the run store
+nor an Engine installation. Explicit MFLUX, Diffusers and mock selections
+return `unsupported` because revision 1 requires an Engine build identity.
+[Evidence bundle contract](docs/export.md)
+
 ## Measurement and host policy
 
 `runs show` includes wall time in nanoseconds from provider spawn or request
@@ -420,6 +439,9 @@ and local lock files. Run them with
 The reported comparison goldens and read-only report tests run with
 `cargo test --locked -p resut-bench --test m5_reporting`.
 Distribution tests run with `cargo test --locked -p resut-bench-reporting`.
+Evidence bundle fixtures and verification tests run with
+`cargo test --locked -p resut-bench --lib evidence::tests`. The paired M4
+stand-in test also exercises the export and verify CLI.
 The Klein pure-tier checks run with
 `cargo test --locked -p resut-bench --lib klein_tests`. They replay sanitized
 outputs through stand-in processes and temporary data, snapshot and lock paths.

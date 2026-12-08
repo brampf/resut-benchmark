@@ -325,7 +325,7 @@ fn same_commit_instrumentation_pair_keeps_variant_and_features() {
 
 #[test]
 fn two_builds_finish_abba_with_cold_and_warm_metrics() {
-    let case = Case::new("ok", "ok", false);
+    let case = Case::new("benign_flags", "ok", false);
     let thresholds = fixture_thresholds(&case);
     let (output, summary) = run_with_thresholds(&case, &thresholds);
     assert!(output.status.success(), "{summary}, {}", case.log(0));
@@ -413,6 +413,7 @@ fn two_builds_finish_abba_with_cold_and_warm_metrics() {
         }
     }
     let id = run_id(&summary);
+    check_evidence_export(&case, id, trials);
     let (output, comparison) = compare_with_thresholds(&case, id, &thresholds);
     assert!(output.status.success(), "{comparison}");
     assert_eq!(
@@ -504,6 +505,197 @@ fn two_builds_finish_abba_with_cold_and_warm_metrics() {
             probe_commands,
             ["--version", "start", "capabilities", "stop"]
         );
+    }
+}
+
+fn check_evidence_export(case: &Case, run_id: &str, trials: &[Value]) {
+    let suite: toml::Value = toml::from_str(&fs::read_to_string(&case.suite).unwrap()).unwrap();
+    let suite_revision = suite["suite_revision"].as_integer().unwrap().to_string();
+    let collection = case.temp.path().join("evidence");
+    let export = || {
+        let mut command = case.cli();
+        command.args([
+            "export",
+            run_id,
+            "--format",
+            "evidence-bundle",
+            "--all-eligible",
+            "--output",
+        ]);
+        command.arg(&collection);
+        command
+    };
+    let (output, result) = json_output(&mut export());
+    assert!(output.status.success(), "{result}");
+    let bundles = result["bundles"].as_array().unwrap();
+    assert_eq!(bundles.len(), 8);
+    for (entry, trial) in bundles
+        .iter()
+        .zip(trials.iter().filter(|trial| !trial["output"].is_null()))
+    {
+        assert_eq!(entry["trial_id"], trial["trial_id"]);
+        let dir = collection.join(entry["path"].as_str().unwrap());
+        let manifest = fs::read_to_string(dir.join("bundle.json")).unwrap();
+        for forbidden in ["/private/", "prompts", "stderr", "model_store"] {
+            assert!(!manifest.contains(forbidden), "{forbidden}");
+        }
+        let bundle: Value = serde_json::from_str(&manifest).unwrap();
+        assert_eq!(bundle["job_id"], trial["provider_job_id"]);
+        assert_eq!(bundle["suite_revision"], suite_revision);
+        assert_eq!(
+            bundle["engine"],
+            trial["provenance"]["provider"]["engine_build"]
+        );
+        assert_eq!(
+            bundle["outputs"][0]["artifact"]["sha256"],
+            trial["output"]["sha256"]
+        );
+        let metrics = &trial["metrics"];
+        let exported = bundle["measurements"].as_array().unwrap();
+        assert_eq!(
+            exported.len(),
+            5 + metrics["engine"].as_array().unwrap().len()
+        );
+        assert_eq!(exported[0]["metric"], "wall_time");
+        assert_eq!(
+            exported[0]["observation"]["method"]["aggregation"],
+            "duration"
+        );
+        assert_eq!(
+            exported[0]["observation"]["value"],
+            metrics["wall_time"]["observation"]["value"]
+        );
+        for (index, scope, field) in [
+            (1, "memory", "rss"),
+            (2, "memory", "physical_footprint"),
+            (3, "cli_memory", "rss"),
+            (4, "cli_memory", "physical_footprint"),
+        ] {
+            let source = &metrics[scope][field];
+            let observed = &exported[index]["observation"];
+            assert_eq!(observed["availability"], source["observation"]["status"]);
+            assert_eq!(observed["value"], source["observation"]["value"]);
+            assert_eq!(exported[index]["source"], source["source"]);
+            if observed["availability"] == "measured" {
+                if scope == "memory" {
+                    assert_eq!(observed["method"]["aggregation"], "sampled_peak");
+                    assert_eq!(
+                        observed["method"]["sample_count"],
+                        source["method"]["sample_count"]
+                    );
+                    assert_eq!(observed["method"]["target_interval_ns"], 5_000_000);
+                } else {
+                    assert_eq!(observed["method"]["aggregation"], "high_water");
+                }
+            }
+        }
+        for (measurement, stored) in exported[5..]
+            .iter()
+            .zip(metrics["engine"].as_array().unwrap())
+        {
+            assert_eq!(measurement["metric"], stored["metric"]);
+            assert_eq!(measurement["source"], stored["engine_source"]);
+            assert_eq!(measurement["stage"], stored["stage"]);
+            assert_eq!(measurement["observation"], stored["observation"]);
+        }
+        let (output, verified) = json_output(case.cli().args(["verify-bundle"]).arg(&dir));
+        assert!(output.status.success(), "{verified}");
+        assert_eq!(verified["verified_outputs"], 1);
+    }
+    let (output, result) = json_output(&mut export());
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(result["status"], "destination_exists");
+
+    let trial_id = bundles[0]["trial_id"].to_string();
+    let single = case.temp.path().join("single");
+    let single_export = |destination: &Path| {
+        let mut command = case.cli();
+        command.args([
+            "export",
+            run_id,
+            "--format",
+            "evidence-bundle",
+            "--trial",
+            &trial_id,
+            "--output",
+        ]);
+        command.arg(destination).stdout(Stdio::piped());
+        command
+    };
+    fs::create_dir(&single).unwrap();
+    let (output, result) = json_output(&mut single_export(&single));
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(result["status"], "destination_exists");
+    assert_eq!(fs::read_dir(&single).unwrap().count(), 0);
+
+    let raced = case.temp.path().join("concurrent");
+    let first = single_export(&raced).spawn().unwrap();
+    let second = single_export(&raced).spawn().unwrap();
+    let mut outcomes = [first, second].map(|child| {
+        let (output, result) = read_json_output(child.wait_with_output().unwrap());
+        (
+            output.status.code().unwrap(),
+            result["status"].as_str().unwrap().to_owned(),
+        )
+    });
+    outcomes.sort_unstable();
+    assert_eq!(
+        outcomes,
+        [(0, "ok".to_owned()), (1, "destination_exists".to_owned())]
+    );
+    let (output, verified) = json_output(case.cli().args(["verify-bundle"]).arg(&raced));
+    assert!(output.status.success(), "{verified}");
+
+    let inside_store = case.temp.path().join("bench-data/bundle");
+    let (_, result) = json_output(&mut single_export(&inside_store));
+    assert_eq!(result["status"], "invalid_destination");
+    assert!(!inside_store.exists());
+}
+
+#[test]
+fn private_engine_compiler_flags_refuse_publication() {
+    let case = Case::new("ok", "private_flags", false);
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+    let id = run_id(&summary);
+    let run = case.show(id);
+    let trial = run["trials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|trial| trial["instance_id"] == "candidate" && !trial["output"].is_null())
+        .unwrap();
+    assert_eq!(
+        trial["provenance"]["provider"]["engine_build"]["compiler_flags"],
+        serde_json::json!(["--remap-path-prefix=/private/fixture=public"])
+    );
+    let trial_id = trial["trial_id"].to_string();
+    for selection in [&["--trial", trial_id.as_str()][..], &["--all-eligible"][..]] {
+        let destination = case.temp.path().join("refused-bundle");
+        let (output, response) = json_output(
+            case.cli()
+                .args(["export", id, "--format", "evidence-bundle"])
+                .args(selection)
+                .arg("--output")
+                .arg(&destination),
+        );
+        assert_eq!(output.status.code(), Some(1), "{response}");
+        assert_eq!(response["status"], "private_metadata");
+        assert!(
+            response["detail"]
+                .as_str()
+                .unwrap()
+                .contains("engine.compiler_flags")
+        );
+        assert!(!response.to_string().contains("/private/fixture"));
+        assert!(!destination.exists());
+        assert!(!fs::read_dir(case.temp.path()).unwrap().any(|entry| {
+            entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".resut-evidence-")
+        }));
     }
 }
 

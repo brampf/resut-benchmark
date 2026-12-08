@@ -457,6 +457,10 @@ impl LoadedSuite {
 }
 
 impl Suite {
+    pub(crate) fn revision(&self) -> u32 {
+        self.suite_revision
+    }
+
     pub(crate) fn deadlines(&self) -> impl Iterator<Item = (Phase, u32)> + '_ {
         let limits = &self.deadlines_ms;
         Phase::ALL
@@ -930,7 +934,7 @@ pub(crate) fn hash_file(path: &Path) -> io::Result<String> {
     Ok(hex(&hasher.finalize()))
 }
 
-fn hex(digest: &[u8]) -> String {
+pub(crate) fn hex(digest: &[u8]) -> String {
     use std::fmt::Write;
     let mut result = String::with_capacity(digest.len() * 2);
     for byte in digest {

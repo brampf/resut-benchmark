@@ -1,4 +1,5 @@
 mod contract;
+pub use contract::parse_unique_json;
 
 use crate::{
     Fault, Mode, Outcome, Phase, PhaseContext, PhaseData, Provider, Status,
