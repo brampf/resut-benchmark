@@ -805,30 +805,38 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M8 — Evidence-bundle export (G4 completion)
 
-- **Status:** blocked (the verified changes are in the M8 worktree. Git
-  could not create the linked worktree's `index.lock` under the sandbox.
-  The escalation request failed twice. A candidate commit and push are
-  pending, followed by `review`.)
+- **Status:** review
 - **Role:** Codex implementation session (sandboxed) · **Branch:**
   `m/M8-export`
-- **Candidate:** working tree based on `a1ca7b17086619742e5bb80293b8f92aab1d84ca`.
+- **Candidate:** `adc37f084fea8f53442818143f29084753765f93`.
   The user gave the go-ahead on 2026-12-07 under U2 option a.
+- **Review round 1:** Claude requested changes on `309bb0a` after passing
+  the pure tier and reproducing the M4 and M6 stored-data checks. B1 found
+  that export cleared the recorded compiler flags. The revised candidate
+  preserves all Engine identity fields and refuses private flags with
+  `private_metadata` before publication. The refusal test reproduced B1
+  on the original implementation. N1 now takes the manifest suite revision
+  from the stored suite.
 - **Checks (sandboxed pure tier, arm64 macOS 27.2.1, Rust 1.99.1):**
   `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`
-  and `cargo test --locked --workspace` passed (68 tests). Neither Engine
+  and `cargo test --locked --workspace` passed (69 tests). Neither Engine
   executable was on PATH. The locked workspace dependency tree with normal,
   build and dev edges had no Engine crate. The vendor manifest verified and
   all nine published bundle cases produced their labelled results. Tests
   covered closed shapes, duplicate names and output collisions, portable
   paths, symlink substitution, measured and estimated observation mapping,
-  redacted compiler flags, unsupported producer identities, and competing
-  publishers with a single complete destination.
+  unchanged empty and benign compiler flags, refusal without publication
+  for private flags in both export modes, the stored suite revision,
+  unsupported producer identities, and competing publishers with a single
+  complete destination.
 - **Checks (sandboxed read-only stored-data tier):** M4 run
   `2cb3022b1d7679ff69d50650ab2b6bc1`, trial 2, exported and verified.
   A copy at another root verified with the data root set to an absent
   directory. A same-length byte change and a missing PNG each produced
-  `integrity_failed` (exit 1). The manifest and PNG scan found no prompt,
-  credential patterns or private absolute paths. MFLUX and Diffusers
+  `integrity_failed` (exit 1). The entire Engine identity matched the stored
+  trial, and CLI, daemon and allocator sources remained distinct. The
+  manifest and PNG scan found no prompt, credential patterns or private
+  absolute paths. MFLUX and Diffusers
   trials in both M6 runs returned `unsupported` (exit 3) with the
   provider-neutral identity detail. In the mixed run
   `3bfdee7e038a57d4b7ee591ccca16e5c`, all 21 eligible Engine bundles
@@ -953,5 +961,5 @@ M7 is in progress in a fresh sandboxed Codex implementation session on
 `m/M7-z-image-recovery` (recovery-study tooling and pure tier). The repeated
 Z-Image blocks run on the reference Mac only after the user confirms them
 directly in the reviewer session. M7 ends `needs-user` for U3; M8 proceeds
-while that decision is open. M8's verified worktree is awaiting access to
-the linked Git index to commit and push the candidate for independent review.
+while that decision is open. The revised M8 candidate is ready for
+independent re-review.
