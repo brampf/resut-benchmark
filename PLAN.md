@@ -1075,8 +1075,35 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M11 — Z-Image benchmark runs and build verdicts under the U3 policy
 
-- **Status:** in progress (started 2026-12-08)
+- **Status:** review
 - **Role:** Codex implementation session (sandboxed) · **Branch:** `m/M11-z-image-verdicts`
+- **Candidate:** `d84166e6cfd4a1951b02e593cb95900ff7b0ffc8`.
+- **Checks (sandboxed pure tier):** `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings` and
+  `cargo test --locked --workspace` passed (86 tests).
+  `cargo tree --locked --workspace --edges normal,build,dev` showed no Engine
+  crate. The checked-in suite validated with ABBA order. Tests admitted the
+  U3 settings and stricter limits, refused each weakened control and
+  unpinned workload, and obtained a deterministic Z-Image verdict using
+  Engine stand-ins. Study comparisons returned `invalid_comparison`,
+  including with the cross-run compatibility override.
+- **Checks (sandboxed read-only stored-data tier):** all five M7 runs and
+  the G8a Z-Image study read successfully and replayed with
+  `study --policy suites/m7/policy/z-image-replay.toml`. M7 qualified
+  34/34 blocks in 2–6 ms. G8a qualified 4/4 blocks in 4–6 ms. The G8a study
+  comparison returned exit 1 with the study label. The G8a Klein record also
+  read successfully. File lists and hashes of both source stores matched
+  before and after the checks.
+- **Decisions and limits:** U3 retains the fixed 250 ms activity window.
+  The proposed thresholds use the maximum within-build, within-condition
+  spreads in G8a and the standalone M7 Engine observations. G8a used two
+  different builds, with two samples per cold phase for each build. The
+  proposed budgets allow 30% for process-cold wall time, 10% for model-cold
+  CLI footprint and 5% for all other declared metrics.
+  No GPU or real-provider execution ran in implementation. Real benchmark
+  validation requires direct user confirmation in the reviewer session.
+  [Budget derivation](suites/thresholds/engine-z-image.toml) ·
+  [Implementation provenance](docs/provenance/sessions.md#2026-12-08--m11-implementation).
 - **Approval:** the user approved this on 2026-12-08 ("Yes, build it") after the
   G8a run showed Z-Image could only run as an observation study.
 - **Outcome:** Z-Image runs in benchmark mode and `compare` gives build verdicts
@@ -1187,16 +1214,18 @@ the decision.
 
 ### Next action
 
-M1–M10 are done; M11 (Z-Image verdicts) is in progress with Codex. The G8a build-versus-build run ran on 2026-12-08 with the
+M1–M10 are done. M11 is ready for independent Claude review of the
+candidate and proposed thresholds. Any real Z-Image benchmark run requires
+the decision owner's direct confirmation in that session.
+
+The G8a build-versus-build run ran on 2026-12-08 with the
 user's direct confirmation (real tier, ABBA, keep-awake, GPU lock, measurement
 lease held and released in all 8 blocks; Engine baseline `4bc95a1`, candidate
 `0c9cf48`). Klein 512², 4 steps: compare verdict `improved` (warm median
 3.248 → 2.957 s, warm daemon footprint 14.93 → 9.03 GiB, peak 9.11 GiB). Z-Image
 512², 9 steps ran as an observation study, without a verdict: warm median
 7.602 → 6.927 s, footprint 20.63 → 20.61 GiB, all blocks qualified under the U3
-replay. Evidence is in ignored `build/g8a/`. Follow-up: Z-Image benchmark
-runs and compare verdicts under the adopted U3 policy (the suite validator still
-admits Z-Image only as a study). M9 found no-go for a managed Siliconed adapter
+replay. Evidence is in ignored `build/g8a/`. M9 found no-go for a managed Siliconed adapter
 until Siliconed documents an ownership-safe quit and exclusive queue use; no
 adapter work starts without the decision owner's separate approval. Other open
 follow-ups: the non-blocking items recorded under M5, M6 and M10.
