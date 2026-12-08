@@ -969,8 +969,39 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M10 — Engine G7a follow-up: schema refresh, revision 2 export, measurement lease
 
-- **Status:** in progress (started 2026-12-08)
+- **Status:** review
 - **Role:** Codex implementation session (sandboxed) · **Branch:** `m/M10-g7a`
+- **Candidate:** `16bcc6744868b65d74c5e78c6829a84e1cda033a`.
+- **Checks (sandboxed pure tier, arm64 macOS 27.2.1, Rust 1.99.1):**
+  `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`
+  and `cargo test --locked --workspace` passed (82 tests).
+  `cargo tree --locked --workspace --edges normal,build,dev` contained no
+  Engine crate. Both vendor checksum manifests verified. The 94 revision 1
+  cases and 11 revision 2 cases matched their schema labels. Tests also cover
+  optional replies, both external producer identities, and holder grant,
+  refusal, early exit, generation error, cancellation and reaping before stop.
+- **Checks (sandboxed read-only stored-data tier):** all 24 eligible bundles
+  from M6 run `e14788b01e3000a15c9bb0fc3ff6bda8` and all 57 from
+  `3bfdee7e038a57d4b7ee591ccca16e5c` exported as revision 2 and verified.
+  MFLUX trial 2 of the first run passed the Engine v2 schema, relocation and
+  privacy checks. A same-length byte change to the relocated PNG returned
+  `integrity_failed` (exit 1). The manifest and PNG scan found no private
+  paths or credential markers, and all image data chunks matched the source.
+  The original bundle is retained under ignored `artifacts/m10/mflux-trial-2/`.
+  M4 run `2cb3022b1d7679ff69d50650ab2b6bc1`, trial 2, verified in revision 1
+  (exported by the Benchmark at `c4d4854`) and revision 2 with identical PNGs.
+  File lists and SHA-256 for all 100 files across the two input stores matched
+  before and after the checks.
+- **Decisions and limits:** all new exports default to revision 2. External
+  PNGs can contain private text and EXIF metadata. The exporter checks the
+  full stored file, strips those chunks while preserving image data, and
+  records the published bytes' digest. Engine PNGs retain their original
+  bytes. The measurement lease begins after daemon readiness and protects
+  generation. Absent G7a fields select digest pinning, which also runs for
+  lease-capable builds. No Engine contract defect was found. A real G7a
+  lease, real provider execution and GPU work were not run.
+  [Export contract](docs/export.md) ·
+  [Implementation provenance](docs/provenance/sessions.md#2026-12-08--m10-implementation).
 - **Approval:** the user approved this follow-up ("Yes, after the merge"); the
   Engine coordinating session reported G7a merged to Engine main as `7c7e9c5`.
   The revision 2 MFLUX bundle is part of the Engine's G7a acceptance.
@@ -1094,7 +1125,7 @@ the decision.
 
 ### Next action
 
-M1–M9 are done. M10 (Engine G7a follow-up) is in progress with Codex. M9
+M1–M9 are done. M10 (Engine G7a follow-up) is ready for independent review. M9
 found no-go for a managed Siliconed adapter until Siliconed documents an
 ownership-safe quit and exclusive queue use; no adapter work starts without
 the decision owner's separate approval. Other open follow-ups: a second Engine
