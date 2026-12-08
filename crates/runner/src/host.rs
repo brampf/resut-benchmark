@@ -183,7 +183,6 @@ fn process_list<T, U>(
             let value: Vec<_> = screen.matches.into_iter().map(convert).collect();
             match screen.incomplete_reason {
                 None => Observation::Measured { value },
-                Some(reason) if value.is_empty() => Observation::Unavailable { value: (), reason },
                 Some(reason) => Observation::Estimated { value, reason },
             }
         }
@@ -573,7 +572,7 @@ fn update_violations(
         ),
         (
             Violation::CompetingProcesses,
-            state.competitors.value().map(|matches| !matches.is_empty()),
+            presence_violation(&state.competitors),
         ),
         (
             Violation::ActiveCompetingProcesses,
@@ -592,6 +591,14 @@ fn update_violations(
             Some(false) => violations.retain(|violation| *violation != kind),
             _ => {}
         }
+    }
+}
+
+fn presence_violation(screen: &Metric<Vec<Competitor>>) -> Option<bool> {
+    match &screen.observation {
+        Observation::Measured { value } => Some(!value.is_empty()),
+        Observation::Estimated { value, .. } if !value.is_empty() => Some(true),
+        _ => None,
     }
 }
 
@@ -623,6 +630,35 @@ fn active_violation(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_process_census_preserves_empty_matches_without_clearing_a_violation() {
+        let reason = "some process names were unavailable: proc_name(123): Operation not permitted";
+        let screen = |matches, incomplete_reason| {
+            process_list(
+                Ok(ProcessScreen {
+                    matches,
+                    incomplete_reason,
+                }),
+                |process| process,
+            )
+        };
+        let empty = screen(Vec::<Competitor>::new(), Some(reason.into()));
+        assert_eq!(presence_violation(&empty), None);
+        assert_eq!(
+            serde_json::to_value(empty).unwrap()["observation"],
+            serde_json::json!({"status":"estimated","value":[],"reason":reason})
+        );
+        let visible = screen(
+            vec![Competitor {
+                pid: 456,
+                name: "fixture".into(),
+            }],
+            Some(reason.into()),
+        );
+        assert_eq!(presence_violation(&visible), Some(true));
+        assert_eq!(presence_violation(&screen(Vec::new(), None)), Some(false));
+    }
 
     #[test]
     fn unavailable_cpu_is_preserved_and_cannot_clear_a_violation() {

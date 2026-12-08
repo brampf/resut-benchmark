@@ -127,7 +127,10 @@ and a thermal warning fail the default policy. The process screen matches
 configured names exactly and excludes owned processes by PID and start
 time. Default names are empty. When macOS withholds some process names,
 an incomplete screen reports visible matches as a lower bound and still
-enforces them. An incomplete screen with no visible matches is unavailable. macOS inputs come from the memorystatus
+enforces them. A partial census records the observed match list as
+`estimated` with its reason, including an empty list. Only a complete
+empty presence screen clears a recorded competitor violation. A failed
+census is unavailable. macOS inputs come from the memorystatus
 pressure sysctl, the read-only `memorystatus_get_level` percentage,
 the swap usage sysctl, IOKit thermal warning level and libproc names.
 The thermal probe maps normal, warning and critical. Other successful

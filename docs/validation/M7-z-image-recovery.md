@@ -1,12 +1,12 @@
 # M7 — Z-Image Turbo swap recovery observation study
 
-**Status** · Tooling ready for review. Reference-Mac runs and observations
-await direct user confirmation in the reviewer session.
+**Status** · Reference study complete. U3 awaits the decision owner's adoption
+or revision of the proposed policy.
 
-G2's single MFLUX smoke run reached 17.44 GiB RSS and 27.35 GiB peak physical
-footprint, with swap up 1,439.19 MiB after exit. Diffusers left swap up
-544.06 MiB after its separate smoke run. Both exceeded the 512 MiB G2 screen.
-These were separate smoke observations. [G2 evidence](G2-providers.md#z-image-turbo-smoke)
+On 2026-12-08, the reviewer ran the five suites after direct user confirmation
+on the reference Mac (Mac17,16, M5 Pro, 64 GB, macOS 27.2.1 build 26B131).
+The Benchmark release build was `43efe3d`. Engine reported commit
+`a08c410bf636529ecba313d2d1e8c87a97876235` and scheduler `z_image_euler`.
 
 ## Conditions
 
@@ -38,8 +38,7 @@ The 39-minute GPU workload estimate is a planning allowance based on G2
 smoke durations for the external providers and allowance for unmeasured
 Engine Z-Image loads and model switches. These are estimates. Budget up to
 102 minutes of additional wall time if all 34 blocks wait the full recovery
-window, plus preflight and teardown. Reference measurements will establish
-actual elapsed time.
+window, plus preflight and teardown.
 [Provider settings and BEN-007 differences](../adapters/z-image.md)
 
 ## Host method
@@ -77,12 +76,14 @@ actual elapsed time.
 
 ## Reference reviewer commands
 
-Run this section on the reference Mac only after direct user confirmation.
-Use the retained M6 Engine pair at `build/engines/baseline/{resut,resutd}`,
-the U5 store, the pinned G2/M6 venvs, and both retained Hub snapshots.
-Keep the display awake and confirm there are no other GPU workloads or
-Siliconed jobs. Preserve pin refusals. Use the existing M6 setup record for
-any needed repair after the decision owner authorizes it.
+The reviewer ran the following sequence on the reference Mac after direct user
+confirmation. The retained inputs were the M6 Engine pair at
+`build/engines/baseline/{resut,resutd}`, the U5 store, the pinned G2/M6 venvs,
+and both retained Hub snapshots. The
+resolved suite copies, summaries, stderr, status codes, store and study
+tables are in `build/m7-review.zOsCrT`, the ignored build directory created by
+`mktemp` below. The separate 30-second monitor is in
+`build/m7-host-monitor.log`, also ignored.
 [Setup and installed pins](../../README.md#recreate-the-g2-klein-environments)
 
 From the repository root, run the following in a POSIX shell. The commands
@@ -158,35 +159,174 @@ fi
 printf '%s\n' "$m7"
 ```
 
-Preserve the five resolved suites, run records, exit statuses, stderr and
-study tables, and retain the data root for policy replay. Record the candidate
-and Engine commit, host identity, refused conditions and any deviations.
-A later analysis can pass a TOML file containing
-`maximum_swap_increase_bytes`, `minimum_free_memory_percent`, and
-`recovery_timeout_ms` to `resut-bench study --policy FILE RUN_ID...`.
-Use the recorded predecessor, round and model sequence to document any
-order restrictions. The tables expose how many blocks support each policy
-and which observations are censored by the original polling horizon.
+## Recorded observations
 
-## Observations
+All five suites returned exit 0 with status `complete`. The table counts
+process-cold startup trials in the Engine totals. Together the records contain
+34 completed blocks and 70 successful trials, of which 58 generated images.
 
-Pending reviewer records. Fill in the run IDs, completed block counts,
-admission or teardown failures, sample coverage and the per-condition
-tables from `study`. Evaluate Z-only, model switches and predecessor effects
-from the actual ordering. Record any unavailable host counters.
+| Suite | Run ID | Completed blocks | Successful trials |
+| --- | --- | ---: | --- |
+| 01 Provider order | `7ed975871cd379803f18d3f2bbb017ae` | 9 | Engine 9, MFLUX 3, Diffusers 3 |
+| 02 MFLUX model order | `468a0d09b061d5fc4828cb35a6dbf213` | 8 | Z-Image 4, Klein 4 |
+| 03 Diffusers model order | `7e4ce170b8126f1819b2447ea76cf2a1` | 8 | Z-Image 4, Klein 4 |
+| 04 Engine Z-only epochs | `4200f33644090fe0665e7ca39144b8ee` | 3 | Engine 9 |
+| 05 Engine model-switch epochs | `92b729f702234ad39cc044588481fa78` | 6 | Engine 30 |
+
+Ranges below are across each condition's individual block measurements.
+Z denotes Z-Image Turbo and K denotes Klein 4B. Swap deltas are in bytes
+and the post-teardown delta is relative to each run's baseline.
+
+| Suite | Provider and condition | Recovered | Peak swap growth | Post-teardown swap delta | Minimum free memory | Maximum pressure | Recovery time |
+| --- | --- | ---: | ---: | ---: | ---: | --- | ---: |
+| 01 | Engine Z-only, varied provider order | 3/3 | 0 | 0 | 61–67% | Normal | 3–4 ms |
+| 01 | MFLUX Z, varied provider order | 3/3 | 0 | 0 | 50–52% | Normal | 3–4 ms |
+| 01 | Diffusers Z, varied provider order | 3/3 | 0 | 0 | 59–60% | Normal | 3 ms |
+| 02 | MFLUX Z, alternating model blocks | 4/4 | 0 | 0 | 50–51% | Normal | 3 ms |
+| 02 | MFLUX K, alternating model blocks | 4/4 | 0 | 0 | 72–76% | Normal | 3–4 ms |
+| 03 | Diffusers Z, alternating model blocks | 4/4 | 0 | 0 | 53–58% | Normal | 2–6 ms |
+| 03 | Diffusers K, alternating model blocks | 4/4 | 0 | 0 | 61–63% | Normal | 3–4 ms |
+| 04 | Engine Z-only epochs | 3/3 | 0 | 0 | 58–69% | Normal | 4 ms |
+| 05 | Engine Z/K/Z/K in one daemon | 3/3 | 0 | 0 | 59–70% | Normal | 4–5 ms |
+| 05 | Engine K/Z/K/Z in one daemon | 3/3 | 0 | 0 | 60–63% | Normal | 4–5 ms |
+
+All ten conditions reached `repeated_recovery`. The 916 in-block samples
+(6–56 per block) showed no swap growth. Every block qualified at its first
+post-teardown memory sample, 2–6 ms after verified teardown. These offsets
+measure the first qualifying observation. Each block also retained the
+full boundary check as a second sample. The 32 monitor readings at roughly
+30-second intervals all show 897.25 MiB swap used, consistent with the
+940,834,816 B recorded baseline in every run. Exact run baselines were
+88–90% free, with 88% in suite 02.
+
+The reviewer described G2's host state as roughly 33–38% free, with
+existing swap during the provisioning session. The G2 smoke report gives
+3,502.81 MiB at MFLUX's start and 3,652.38 MiB at Diffusers' start, then
+increases of 1,439.19 MiB and 544.06 MiB respectively. M7 began with more
+free memory and less existing swap, and observed zero growth. The records
+establish a host-state difference. The effect of Hub download activity on
+the Z-Image smoke observations remains unverified.
+[G2 smoke evidence](G2-providers.md#z-image-turbo-smoke)
+
+### Coverage limits
+
+- All five runs used one lightly loaded host state. There is no preloaded-host
+  condition, and the proposed 55% admission boundary was not exercised near
+  that threshold. The one-second sampling cadence can miss shorter peaks.
+- IOKit reported `IOPMGetThermalWarningLevel returned 0xe00002f0` on all
+  baselines and block boundaries. The thermal state is unavailable.
+- The process-name census was partial, including `proc_name(59849):
+  Operation not permitted` at several baselines. Empty visible matches
+  cannot establish the absence of a competitor. N1 now records such a
+  result as estimated with its empty match list and reason. A partial list
+  with a visible match still triggers the screen. The historical records
+  preserve their original unavailable observations.
+- The 250 ms activity screen is a CPU proxy for competing GPU work.
+  With the light host and observed orders, the data support recovery across
+  all tested orders. Carryover at higher load remains unobserved.
+
+### Evidence manifest
+
+SHA-256 of the original suite-named records and study output, relative to
+the repository root. The implementation replay used a copy of the store.
+
+```text
+eb743280ac6239b1196515033acad5978ccec1d5715723417ded7b1f931d0b0c  build/m7-review.zOsCrT/01-z-image-provider-order.record.json
+9d682bd6cd14cd3debed13d7f731aa32eeee70cc1a13c52a536d05271d7d97d0  build/m7-review.zOsCrT/02-mflux-model-order.record.json
+750e0fbb0502b726c007e40140511b18c952cc54a26b65c8ca25fe6668294236  build/m7-review.zOsCrT/03-diffusers-model-order.record.json
+d057252d8b5045614af1eb38b047313f3c457860b7f8eabd0a5ff5fa49645b3a  build/m7-review.zOsCrT/04-engine-z-image-epochs.record.json
+66d63e254cd984a59734f4a32dc41066eca56806c7b62482ba80f62c3fe056a3  build/m7-review.zOsCrT/05-engine-model-switch-epochs.record.json
+17e520f346ca84fda23e5add1605452e4de42452843e76976635a3b1697994c9  build/m7-review.zOsCrT/study.json
+```
 
 ## Proposed Z-Image host policy for U3
 
-| Policy decision | Evidence and proposal |
-| --- | --- |
-| Swap increase tolerance | Pending recorded evidence |
-| Recovery window | Pending recorded evidence |
-| Minimum free-memory percentage | Pending recorded evidence |
-| Block-order or epoch constraints | Pending recorded evidence |
-| Engine recommendation | Pending recorded evidence |
-| MFLUX recommendation | Pending recorded evidence |
-| Diffusers recommendation | Pending recorded evidence |
+Use **55% free memory at admission and at the recovery boundary**. In the
+largest observed drawdown, MFLUX fell from 90% before the block to 50% in
+block 9 of run `7ed975871cd379803f18d3f2bbb017ae`. Adding the measured
+40 percentage points to the 15% study floor gives a 55% boundary threshold.
+Requiring the same floor at recovery restores that headroom ahead of the
+next block. This calculation assumes a comparable drawdown at lower
+admission levels. The current evidence cannot establish that assumption.
 
-Record the supporting run IDs and exact replay policy file and command
-with the findings. After independent review of the real runs and analysis,
-M7 moves to `needs-user` for the decision owner's U3 policy freeze.
+Retain the **512 MiB** cap on swap growth over the run baseline. The M7
+runs exercised zero growth, so they cannot establish a larger tolerance.
+Use a **30-second** bounded window as an operational limit. Every recorded
+block qualified in milliseconds, and the data contain no delayed recovery
+from which to estimate a timeout. Keep normal memory pressure and refuse
+after failed recovery. Keep the existing activity screen, power assertions
+and cooperating GPU lock. Require no reported thermal warning, with
+unavailable thermal readings explicitly visible as an evidence gap. Add
+no provider-order or daemon-epoch restriction under this proposed policy.
+Keep the counterbalanced scheduling rule.
+
+| Provider | Recommendation |
+| --- | --- |
+| Engine | Apply the common gate to standalone daemon epochs and alternating Z/K epochs. Z-only recovered in 6/6 blocks, and both alternating directions recovered in 3/3 epochs each. |
+| MFLUX | Apply the common gate and retain the activity screen. All 7 Z blocks recovered, and MFLUX supplied the largest observed free-memory drawdown and lowest sampled free memory. |
+| Diffusers | Apply the common gate to the independent invocations. All 7 Z blocks recovered, including four in the mixed-model order. |
+
+### Example and replay
+
+This example is the proposed setting for a Z-Image suite after U3. Keep the
+suite's cooperating lock configured at the workspace GPU lock. The study
+suites above retain their original observation parameters.
+
+```toml
+[host_policy]
+minimum_free_memory_percent = 55
+maximum_swap_increase_bytes = 536870912
+recovery_timeout_ms = 30000
+on_recovery_failure = "refuse"
+require_no_thermal_warning = true
+keep_awake = true
+competing_process_names = ["resutd"]
+active_competing_process_names = [
+    "WallpaperAerialsExtension", "ScreenSaverEngine", "legacyScreenSaver",
+    "Siliconed", "silicore-worker",
+]
+active_competitor_min_cpu_percent = 10
+active_competitor_window_ms = 250
+```
+
+The proposed recovery replay passed **34/34 blocks** in **2–6 ms**, with
+zero unknown or excluded outcomes. All 34 admissions passed the proposed
+memory and swap thresholds, observed normal pressure, verified the three
+power readings and contained no recorded control violation. The first
+post-teardown memory sample showed 80–91% free and the full post-teardown
+check showed 88–90% free. The replay evaluates the recorded controls and
+cannot resolve unavailable thermal or process information.
+
+From the repository root, copy the stored study data for replay and check
+the original admission snapshots against the same settings. The command
+reads only saved observations and artifacts.
+
+```sh
+set -eu
+evidence="$PWD/build/m7-review.zOsCrT"
+out="$(mktemp -d "$PWD/build/m7-u3-replay.XXXXXX")"
+cargo build --locked -p resut-bench
+cp -R "$evidence/data" "$out/data"
+set --
+for id in $(jq -r '.runs[].run_id' "$evidence/runs.json"); do
+  set -- "$@" "$id"
+done
+RESUT_BENCH_DATA_ROOT="$out/data" build/target/debug/resut-bench study \
+  --policy suites/m7/policy/z-image-replay.toml "$@" > "$out/replay.json"
+jq -e '[.tables[].blocks[]] | length == 34 and all(.[];
+  .replay.recovered == true and (.boundary_control_violation | not))' "$out/replay.json"
+jq '[.tables[].blocks[].replay.time_to_recovery_ms] | {min: min, max: max}' "$out/replay.json"
+jq -es '
+  [.[] as $r | $r.block_results[] | .host_before[] |
+    {free: .initial.free_memory.observation.value,
+     swap_delta: (.initial.swap_used.observation.value - $r.host_baseline.swap_used.observation.value),
+     pressure: .initial.pressure.observation.value,
+     awake: ([.initial.power_assertions[].value] | all),
+     violations: .violations}]
+  | length == 34 and all(.[]; .free >= 55 and .swap_delta <= 536870912 and
+                               .pressure == "normal" and .awake and .violations == [])
+' "$evidence"/0*.record.json
+```
+
+U3 is open. The policy has been evaluated on the reference records for
+this observation study.

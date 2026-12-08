@@ -26,6 +26,25 @@
   | `smoke-z-image/mflux-smoke/image.metadata.json` | `1cd1e62cc0d8293f9b54220d327879d65d147cf62bb41ecba82257b4023a31d0` | Kept contract fields, substituted `SNAPSHOT` for the absolute path and removed timestamp and timing. Fixture SHA-256 `0f765f778f05ef20415f8e60bd3f493dcb606c5cf60cd92bce87afd4c7df4d7b`. |
   | `smoke-z-image-diffusers/diffusers-smoke/stdout.txt` | `5f883261217f2f370cd2cd9d21831528804cc7a82f6e7d3276506ac4f750b575` | Selected result fields, dropped the extra scheduler configuration and added Benchmark result revision and provider version. Fixture SHA-256 `0c3854d6cea7f0aff5a4d7d403105e1a44fb4759c666877789826f572ab6fc70`. |
 
+### M7 review round 1 continuation
+
+- The reviewer approved tooling candidate `2645663` and supplied the user-confirmed
+  reference-Mac evidence from release build `43efe3d`. Inputs were the five
+  resolved suite records, their status codes, the run index and study tables in
+  ignored `build/m7-review.zOsCrT`, the 30-second monitor in
+  `build/m7-host-monitor.log`, the reviewer findings, and the published G2
+  validation for the historical contrast.
+- Original records were read only. The replay used a separate copy of the
+  Benchmark run store under `build/m7-u3-replay.*`. All 34 admissions and
+  recoveries passed the proposed numerical thresholds in the saved records.
+  The evidence hashes, policy input and replay commands are in the
+  [M7 validation](../validation/M7-z-image-recovery.md).
+- N1 inputs were the existing Benchmark host and process-screen code, the
+  recorded unreadable census observations, and the existing contract ADR.
+  The regression injects partial and complete census results. This
+  continuation used no providers, GPU, external model paths, venvs or system
+  settings changes.
+
 ## 2026-12-07 — M6 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed pure tier on
