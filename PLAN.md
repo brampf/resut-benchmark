@@ -969,9 +969,31 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M10 — Engine G7a follow-up: schema refresh, revision 2 export, measurement lease
 
-- **Status:** review
+- **Status:** done (approved by Claude on 2026-12-08 in round 1; merged to `main`)
 - **Role:** Codex implementation session (sandboxed) · **Branch:** `m/M10-g7a`
-- **Candidate:** `16bcc6744868b65d74c5e78c6829a84e1cda033a`.
+- **Candidate:** `123d7a61db9e57bef7f09596aac2a4173818928e`.
+- **Review:** Claude approved round 1 with no blocking findings. The vendored
+  v1 schemas and fixtures and the v2 schema, fixtures and fixture output are
+  byte-identical to Engine `7c7e9c5`, and both manifests verify. On the merged
+  tree, formatting, locked Clippy and all 82 tests passed, with no Engine crate
+  in the dependency tree. On copies of the stored data, MFLUX trial 2 of
+  `e14788b01e3000a15c9bb0fc3ff6bda8` exported as revision 2, byte-identical to
+  the retained bundle, verified, verified after relocation with no data root,
+  returned `integrity_failed` (exit 1) after a one-byte change, and contained
+  no prompt, credential or local-path text. M4 Engine trial 2 exported as
+  revision 2 with `producer.kind = "engine"` and its daemon job ID, and
+  verified. The stored M6 run and the M7 study replay still read. The Engine
+  conformance check is the Benchmark verifier passing all 105 Engine fixture
+  cases; no separate Engine-side validator exists.
+- **Follow-ups (not blocking):** the first real lease validation runs with the
+  G8a build-versus-build run, whose baseline is the G7a build `7c7e9c5`. The
+  lease covers the block's private daemon endpoint only; cross-session GPU
+  exclusion still relies on `$RESUT_GPU_LOCK`.
+- **GPU lock incident (2026-12-08):** Engine-side `lockf` without `-k` let two
+  holders lock different inodes between about 15:02 and 17:20 local time. The
+  Benchmark opens the lock path fresh for each run and never deletes it. Its
+  last real run that day ended about 09:10, so no Benchmark measurement is
+  affected and nothing needs re-measuring.
 - **Checks (sandboxed pure tier, arm64 macOS 27.2.1, Rust 1.99.1):**
   `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`
   and `cargo test --locked --workspace` passed (82 tests).
@@ -989,7 +1011,7 @@ infeasible records the evidence and stops instead of substituting another.
   paths or credential markers, and all image data chunks matched the source.
   The original bundle is retained under ignored `artifacts/m10/mflux-trial-2/`.
   M4 run `2cb3022b1d7679ff69d50650ab2b6bc1`, trial 2, verified in revision 1
-  (exported by the Benchmark at `c4d4854`) and revision 2 with identical PNGs.
+  (exported by the Benchmark at `1563274`) and revision 2 with identical PNGs.
   File lists and SHA-256 for all 100 files across the two input stores matched
   before and after the checks.
 - **Decisions and limits:** all new exports default to revision 2. External
@@ -1070,6 +1092,8 @@ the decision.
   Engine-owned, and needs a small Engine follow-up milestone.
   **Decided:** option a. Export Engine-provider trials only. Engine follow-up:
   a provider-neutral producer identity in a later bundle revision.
+  **Resolved (2026-12-08, M10):** Engine G7a published bundle revision 2 with
+  an external producer identity; MFLUX and Diffusers trials now export.
 - **U3 — Recovery tolerances (OD-07).** The Engine provider now lands in M4, so
   the Klein host policy is needed then, before MFLUX and Diffusers.
   *Recommendation:* adopt the G2 screening values (15% free-memory floor,
@@ -1122,12 +1146,16 @@ the decision.
   installation.
   **Decided:** digest pinning is the interim REL-015 control. Engine follow-up:
   a measurement lease that still allows generation.
+  **Resolved (2026-12-08, M10):** Engine G7a published the measurement lease;
+  the Engine adapter holds it per measured block on G7a builds and keeps digest
+  pinning for all builds.
 
 ### Next action
 
-M1–M9 are done. M10 (Engine G7a follow-up) is ready for independent review. M9
-found no-go for a managed Siliconed adapter until Siliconed documents an
-ownership-safe quit and exclusive queue use; no adapter work starts without
-the decision owner's separate approval. Other open follow-ups: a second Engine
-build for a true build-versus-build verdict, and the non-blocking items
-recorded under M5 and M6.
+M1–M10 are done. Next: the G8a build-versus-build ABBA run when the Engine
+coordinating session sends the G8a candidate (baseline `7c7e9c5`); it needs the
+user's direct confirmation, with Siliconed and Lamadu idle. M9 found no-go for a
+managed Siliconed adapter until Siliconed documents an ownership-safe quit and
+exclusive queue use; no adapter work starts without the decision owner's
+separate approval. Other open follow-ups: the non-blocking items recorded under
+M5, M6 and M10.

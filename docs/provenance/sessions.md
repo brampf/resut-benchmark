@@ -3,7 +3,7 @@
 ## 2026-12-08 — M10 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). M10 approved by the
-  decision owner. Primary checkout, branch `m/M10-g7a` from `c4d4854`,
+  decision owner. Primary checkout, branch `m/M10-g7a` from `1563274`,
   sandboxed and CPU-only.
 - Public Engine files read at `7c7e9c50c7695f638a5f6112ca06738cbc6f42a1`:
   `README.md`, `schemas/README.md`,
