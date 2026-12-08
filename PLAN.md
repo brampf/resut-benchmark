@@ -989,6 +989,13 @@ infeasible records the evidence and stops instead of substituting another.
   G8a build-versus-build run, whose baseline is the G7a build `7c7e9c5`. The
   lease covers the block's private daemon endpoint only; cross-session GPU
   exclusion still relies on `$RESUT_GPU_LOCK`.
+- **Engine history rewrite (2026-12-08):** the Engine rewrote its history for
+  public release with unchanged content. Engine hashes recorded here, in
+  `schemas/engine/*/SOURCE_COMMIT` and in Engine build identities refer to the old
+  history; the Engine's `docs/provenance/history-rewrite.md` maps them (for example
+  `7c7e9c5` is now `4bc95a1`, `deb3d23` is `0392ed3`, `a08c410` is `03c3518`). The
+  Benchmark records an Engine build's `git_commit` as reported and never resolves
+  it, so builds with old-history commits are accepted; reports cite the map.
 - **GPU lock incident (2026-12-08):** Engine-side `lockf` without `-k` let two
   holders lock different inodes between about 15:02 and 17:20 local time. The
   Benchmark opens the lock path fresh for each run and never deletes it. Its
