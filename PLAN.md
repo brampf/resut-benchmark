@@ -1159,10 +1159,16 @@ the decision.
 
 ### Next action
 
-M1–M10 are done. Next: the G8a build-versus-build ABBA run when the Engine
-coordinating session sends the G8a candidate (baseline `7c7e9c5`); it needs the
-user's direct confirmation, with Siliconed and Lamadu idle. M9 found no-go for a
-managed Siliconed adapter until Siliconed documents an ownership-safe quit and
-exclusive queue use; no adapter work starts without the decision owner's
-separate approval. Other open follow-ups: the non-blocking items recorded under
-M5, M6 and M10.
+M1–M10 are done. The G8a build-versus-build run ran on 2026-12-08 with the
+user's direct confirmation (real tier, ABBA, keep-awake, GPU lock, measurement
+lease held and released in all 8 blocks; Engine baseline `4bc95a1`, candidate
+`0c9cf48`). Klein 512², 4 steps: compare verdict `improved` (warm median
+3.248 → 2.957 s, warm daemon footprint 14.93 → 9.03 GiB, peak 9.11 GiB). Z-Image
+512², 9 steps ran as an observation study, without a verdict: warm median
+7.602 → 6.927 s, footprint 20.63 → 20.61 GiB, all blocks qualified under the U3
+replay. Evidence is in ignored `build/g8a/`. Follow-up: Z-Image benchmark
+runs and compare verdicts under the adopted U3 policy (the suite validator still
+admits Z-Image only as a study). M9 found no-go for a managed Siliconed adapter
+until Siliconed documents an ownership-safe quit and exclusive queue use; no
+adapter work starts without the decision owner's separate approval. Other open
+follow-ups: the non-blocking items recorded under M5, M6 and M10.
