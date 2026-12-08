@@ -39,7 +39,7 @@ impl HostProbe for QuietHost {
         };
         HostSnapshot {
             observed_at_unix_ms: now().unwrap(),
-            free_memory: snapshot(Ok(40), Unit::Percent, Source::MemorystatusGetLevel),
+            free_memory: snapshot(Ok(55), Unit::Percent, Source::MemorystatusGetLevel),
             pressure: snapshot(
                 Ok(Level::Normal),
                 Unit::Level,
@@ -65,6 +65,29 @@ impl HostProbe for QuietHost {
 fn shell(path: &Path, script: &str) {
     fs::write(path, script).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+fn stage_engine_fixture(engine: &Instance, index: usize, scenario: &str) {
+    use std::io::Write;
+
+    let current = std::env::current_exe().unwrap();
+    fs::create_dir_all(engine.executable.parent().unwrap()).unwrap();
+    shell(
+        &engine.executable,
+        &format!(
+            "#!/bin/sh\nexport FIXTURE_EXE=\"$0\" FIXTURE_ACTION=\"$1\" FIXTURE_SUB=\"$2\" FIXTURE_VALUE=\"$3\" FIXTURE_INDEX={index} FIXTURE_SCENARIO={scenario}\nexec '{}' --ignored --exact engine_stand_in::fixture_cli --nocapture 3>&1 >/dev/null\n",
+            current.display(),
+        ),
+    );
+    let daemon = engine.settings.daemon.as_ref().unwrap();
+    fs::copy(current, daemon).unwrap();
+    if index != 0 {
+        writeln!(
+            fs::OpenOptions::new().append(true).open(daemon).unwrap(),
+            "{index}"
+        )
+        .unwrap();
+    }
 }
 
 fn fixture_suite(root: &Path, three: bool) -> (PathBuf, LoadedSuite) {
@@ -229,17 +252,7 @@ fi
         instance.settings.test_pins = Some(pins);
     }
     if three {
-        let engine = &loaded.suite.providers[0];
-        let current = std::env::current_exe().unwrap();
-        fs::create_dir_all(engine.executable.parent().unwrap()).unwrap();
-        shell(
-            &engine.executable,
-            &format!(
-                "#!/bin/sh\nexport FIXTURE_EXE=\"$0\" FIXTURE_ACTION=\"$1\" FIXTURE_SUB=\"$2\" FIXTURE_VALUE=\"$3\" FIXTURE_INDEX=0 FIXTURE_SCENARIO=engine_precision\nexec '{}' --ignored --exact engine_stand_in::fixture_cli --nocapture 3>&1 >/dev/null\n",
-                current.display()
-            ),
-        );
-        fs::copy(current, engine.settings.daemon.as_ref().unwrap()).unwrap();
+        stage_engine_fixture(&loaded.suite.providers[0], 0, "engine_precision");
     }
     (suite_path, loaded)
 }
@@ -597,14 +610,13 @@ fn z_image_production_pins_match_the_committed_handoff() {
 
 #[test]
 fn engine_study_switches_models_within_one_owned_daemon_epoch() {
+    run_engine_fixture("execute::klein_tests::engine_study_fixture");
+}
+
+fn run_engine_fixture(test: &str) {
     let root = test_dir();
     let output = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--ignored",
-            "--exact",
-            "execute::klein_tests::engine_study_fixture",
-            "--nocapture",
-        ])
+        .args(["--ignored", "--exact", test, "--nocapture"])
         .env("FIXTURE_ROOT", root.path())
         .env("TMPDIR", root.path())
         .env("RESUT_BENCH_REAL", "1")
@@ -613,8 +625,9 @@ fn engine_study_switches_models_within_one_owned_daemon_epoch() {
         .unwrap();
     assert!(
         output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stdout)
+        "{output:?}\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
     );
 }
 
@@ -635,17 +648,7 @@ fn engine_study_fixture() {
         .replace("recovery_timeout_ms = 180000", "recovery_timeout_ms = 20");
     fs::write(&path, source).unwrap();
     let loaded = LoadedSuite::read(&path, None).unwrap();
-    let engine = &loaded.suite.providers[0];
-    let current = std::env::current_exe().unwrap();
-    fs::create_dir_all(engine.executable.parent().unwrap()).unwrap();
-    shell(
-        &engine.executable,
-        &format!(
-            "#!/bin/sh\nexport FIXTURE_EXE=\"$0\" FIXTURE_ACTION=\"$1\" FIXTURE_SUB=\"$2\" FIXTURE_VALUE=\"$3\" FIXTURE_INDEX=0 FIXTURE_SCENARIO=study_switch\nexec '{}' --ignored --exact engine_stand_in::fixture_cli --nocapture 3>&1 >/dev/null\n",
-            current.display(),
-        ),
-    );
-    fs::copy(current, engine.settings.daemon.as_ref().unwrap()).unwrap();
+    stage_engine_fixture(&loaded.suite.providers[0], 0, "study_switch");
     let mut store = Store::writer(&root.join("data")).unwrap();
     let summary = start_run(
         &mut store,
@@ -705,4 +708,108 @@ fn engine_study_fixture() {
         log.lines().filter(|line| line.starts_with("stop ")).count(),
         2
     );
+}
+
+#[test]
+fn z_image_compare_accepts_benchmarks_and_refuses_studies() {
+    run_engine_fixture("execute::klein_tests::z_image_compare_fixture");
+}
+
+#[test]
+#[ignore = "spawned by the Z-Image comparison test with temporary roots"]
+fn z_image_compare_fixture() {
+    use crate::{
+        reporting::{Selection, compare},
+        thresholds::ThresholdFile,
+    };
+
+    let root = PathBuf::from(std::env::var_os("FIXTURE_ROOT").unwrap());
+    let path = root.join("suite.toml");
+    let thresholds = root.join("thresholds.toml");
+    let proposed = include_str!("../../../suites/thresholds/engine-z-image.toml");
+    fs::write(&thresholds, proposed).unwrap();
+    ThresholdFile::read(&thresholds).unwrap();
+    // The stand-in reports a fixed allocator peak. This verdict does not
+    // depend on the host's clock or process counters.
+    fs::write(
+        &thresholds,
+        "thresholds_revision = 1\n[budgets.model_cold]\nmlx_peak_bytes = 0.05\n[budgets.warm]\nmlx_peak_bytes = 0.05\n",
+    ).unwrap();
+    let commitment = ThresholdFile::read(&thresholds)
+        .unwrap()
+        .0
+        .commit()
+        .unwrap();
+    let source = include_str!("../../../suites/engine-z-image-builds.toml")
+        .replace("../../logs/gpu.lock", "fixture.lock")
+        .replace("../../resut-engine/build/g6a-model-store", "fixture-store")
+        .replace("../build/engines/", "engines/")
+        .replace("repetitions = 5", "repetitions = 1");
+    fs::write(&path, &source).unwrap();
+    let loaded = LoadedSuite::read(&path, None).unwrap();
+    for (index, engine) in loaded.suite.providers.iter().enumerate() {
+        stage_engine_fixture(engine, index, "study_switch");
+    }
+
+    let mut store = Store::writer(&root.join("data")).unwrap();
+    let mut run = |loaded, thresholds| {
+        let summary = start_run(
+            &mut store,
+            loaded,
+            &path,
+            thresholds,
+            &mut QuietHost,
+            &super::host_tests::FakeAssertions::new(vec![Some(true); 9]),
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(summary.status, RunStatus::Complete, "{:?}", summary.failure);
+        summary.run_id
+    };
+    let benchmark = run(loaded, Some(&commitment));
+    fs::write(
+        &path,
+        source.replace(
+            "on_recovery_failure = \"refuse\"",
+            "on_recovery_failure = \"record\"\nstudy_sample_interval_ms = 1000",
+        ),
+    )
+    .unwrap();
+    let study = run(LoadedSuite::read(&path, None).unwrap(), None);
+
+    let within = |id: &str| Selection::Within {
+        run: id.into(),
+        baseline: "baseline".into(),
+        candidate: "candidate".into(),
+    };
+    let comparison = compare(&store, within(&benchmark), &thresholds).unwrap();
+    assert_eq!(
+        comparison.verdict,
+        resut_bench_reporting::Verdict::WithinBudget
+    );
+    let document = json!(comparison);
+    assert_eq!(
+        document["baseline"]["workload"]["model"],
+        resut_bench_adapters::Z_IMAGE_MODEL
+    );
+    let metrics = document["metrics"].as_array().unwrap();
+    assert_eq!(metrics.len(), 2);
+    for metric in metrics {
+        assert_eq!(metric["metric"], "mlx_peak_bytes");
+        assert_eq!(metric["ratio_interval"], json!([1.0, 1.0]));
+    }
+    for selection in [
+        within(&study),
+        Selection::Cross {
+            baseline_run: benchmark,
+            candidate_run: study,
+            baseline: None,
+            candidate: None,
+            allow_incompatible: true,
+        },
+    ] {
+        let error = compare(&store, selection, &thresholds).err().unwrap();
+        assert_eq!(error.status, "invalid_comparison");
+        assert_eq!(error.detail, STUDY_LABEL);
+    }
 }

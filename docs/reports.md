@@ -53,6 +53,17 @@ for each scheduled case of its phase. An unsupported or unrecorded metric
 can make the result inconclusive. The [Klein example](../suites/thresholds/engine-klein.toml)
 documents its relation to the M4 A/A noise floor.
 
+The [Z-Image Engine suite](../suites/engine-z-image-builds.toml) supports the
+same comparison forms for new benchmark runs admitted under
+[U3](validation/M7-z-image-recovery.md#proposed-z-image-host-policy-for-u3).
+The [proposed Z-Image budgets](../suites/thresholds/engine-z-image.toml) use
+the largest within-build, within-condition spreads across G8a and the
+standalone M7 Engine conditions. G8a measured two different builds. The
+spread calculation uses each build's samples separately, and the difference
+between their medians estimates neither repeatability nor a noise floor.
+Study runs remain ineligible for `compare`. Use `study --policy` to replay
+their recovery evidence.
+
 Within-run comparison selects distinct provider instances. Cross-run
 comparison selects the sole instance in a single-instance run or the
 `baseline` and `candidate` instances on their respective sides. Use the

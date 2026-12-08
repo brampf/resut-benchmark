@@ -240,6 +240,27 @@ with the recorded host state, counterbalanced block order and the inclusion
 of PNG decode in the timed interval. Engine resident phases have their own
 measurement scope and no G2 counterpart. [Original G2 measurements](docs/validation/G2-providers.md#klein-results)
 
+## Compare Z-Image Turbo builds
+
+Use `suites/engine-z-image-builds.toml` for two prepared Engine builds, following
+the [Klein build setup](#pair-two-resut-engine-builds). Configure the same
+cooperating lock used by other GPU work (`$RESUT_GPU_LOCK`). The ABBA suite
+uses the pinned G2 mug prompt, seed 42, 512 × 512 pixels, nine steps, BF16,
+guidance 0.0 and the Engine's advertised Z-Image scheduler. Benchmark
+admission requires the [adopted U3 host policy](docs/validation/M7-z-image-recovery.md#proposed-z-image-host-policy-for-u3)
+or stricter limits.
+
+```sh
+"$bench" validate --suite suites/engine-z-image-builds.toml
+thresholds=suites/thresholds/engine-z-image.toml
+```
+
+In the confirmed reference reviewer session, use `run --suite` with that
+suite and `--thresholds "$thresholds"`. Pass the same thresholds to
+`compare --run` with the returned run ID. The proposed budgets cover
+process-cold, model-cold and warm observations.
+[Report and comparison contracts](docs/reports.md)
+
 ## Z-Image recovery observation study
 
 The five suites in `suites/m7/` record system swap, free memory and pressure
@@ -252,7 +273,7 @@ a single run's host tables. `runs show RUN_ID` includes the full host series.
 
 ```sh
 resut-bench study RUN_ID [RUN_ID ...]
-resut-bench study --policy proposed-recovery.toml RUN_ID [RUN_ID ...]
+resut-bench study --policy suites/m7/policy/z-image-replay.toml RUN_ID [RUN_ID ...]
 ```
 
 The optional policy TOML declares the swap increase limit, free-memory floor

@@ -1,10 +1,10 @@
 # M7 — Z-Image Turbo swap recovery observation study
 
-**Status** · Reference study complete. U3 awaits the decision owner's adoption
-or revision of the proposed policy.
+**Status** · Reference study complete. The decision owner adopted the proposed
+Z-Image host policy under U3 on 2026-12-08.
 
 On 2026-12-08, the reviewer ran the five suites after direct user confirmation
-on the reference Mac (Mac17,16, M5 Pro, 64 GB, macOS 27.2.1 build 26B131).
+on the reference Mac (M5 Pro, 64 GB, macOS 27.2.1).
 The Benchmark release build was `43efe3d`. Engine reported commit
 `a08c410bf636529ecba313d2d1e8c87a97876235` and scheduler `z_image_euler`.
 
@@ -268,9 +268,13 @@ Keep the counterbalanced scheduling rule.
 
 ### Example and replay
 
-This example is the proposed setting for a Z-Image suite after U3. Keep the
-suite's cooperating lock configured at the workspace GPU lock. The study
-suites above retain their original observation parameters.
+The [M11 Engine suite](../../suites/engine-z-image-builds.toml) uses the
+adopted settings below. Configure its cooperating lock to match
+`$RESUT_GPU_LOCK`. The study suites retain their original observation
+parameters. The benchmark validator also permits a higher free-memory
+floor, lower swap cap, shorter recovery deadline, lower CPU threshold
+and additional process names. It retains the 250 ms activity window
+because changing the averaging window changes sensitivity to bursts.
 
 ```toml
 [host_policy]
@@ -328,5 +332,6 @@ jq -es '
 ' "$evidence"/0*.record.json
 ```
 
-U3 is open. The policy has been evaluated on the reference records for
-this observation study.
+The G8a Z-Image study run `ecf8259560938fb32114fff5e9a8d60a` supplies
+four additional blocks for replay with the same policy file. Both studies
+remain observation records.

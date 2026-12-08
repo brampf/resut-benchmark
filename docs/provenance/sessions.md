@@ -1,5 +1,24 @@
 # Session provenance
 
+## 2026-12-08 — M11 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). M11 approved by the
+  decision owner. Sandboxed and CPU-only, on `m/M11-z-image-verdicts` from
+  `50ffc61`.
+- Inputs: `AGENTS.md`, `PLAN.md`, benchmark requirements, README, changelog,
+  M7 and G2 validation notes, report and Z-Image adapter contracts, existing
+  Engine build suites and thresholds, and the runner, adapters and test
+  fixtures in this repository. Workflow guidance came from
+  `brampf-develop-project`, `brampf-develop-rust` and `brampf-toolchain-cargo`.
+- Read-only evidence: copies of the five M7 runs listed in PLAN and the G8a
+  Z-Image study `ecf8259560938fb32114fff5e9a8d60a`. Also read the G8a Klein
+  record `07dbb63b689ced4fb8471f720a19d0d3` for context. Budget estimates
+  use the stored Engine phase observations identified in the thresholds file.
+- No research handoff or handoff hashes. No research workspace, Engine
+  checkout, model store or third-party provider source was opened.
+  No accidental source exposure observed. Runtime tests used only
+  Benchmark-owned mocks, stand-ins and scripted host observations.
+
 ## 2026-12-08 — M10 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). M10 approved by the
