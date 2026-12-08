@@ -774,46 +774,53 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M7 — Repeatable Z-Image swap recovery
 
-- **Status:** review (tooling; real study runs pending user confirmation)
+- **Status:** needs-user (U3: adopt or change the proposed Z-Image policy)
 - **Role:** Codex implementation session (sandboxed pure tier) ·
   **Branch:** `m/M7-z-image-recovery` · **Go-ahead:** 2026-12-07.
-- **Candidate:** `26456634dea18a0d436ef1b1a264741482974c0f`
+- **Candidate:** `e086a8030c4b45a80e68687d3b1c61c0f8661f7d` (analysis and N1).
+  Claude approved tooling `2645663` in round 1 without blocking findings.
+  The reviewer passed fmt, Clippy, 70 workspace tests, and an Engine-free
+  Cargo dependency tree.
+- **Reference tier (Claude, user-confirmed 2026-12-08):** Mac17,16, M5 Pro,
+  64 GB, macOS 27.2.1 (26B131), release build `43efe3d`. All five suites
+  completed, with 34 blocks and 70 successful trials. Evidence is retained
+  read-only in ignored `build/m7-review.zOsCrT`.
+
+  | Suite | Run ID |
+  | --- | --- |
+  | 01 Z-Image provider order | `7ed975871cd379803f18d3f2bbb017ae` |
+  | 02 MFLUX model order | `468a0d09b061d5fc4828cb35a6dbf213` |
+  | 03 Diffusers model order | `7e4ce170b8126f1819b2447ea76cf2a1` |
+  | 04 Engine Z-only epochs | `4200f33644090fe0665e7ca39144b8ee` |
+  | 05 Engine model-switch epochs | `92b729f702234ad39cc044588481fa78` |
+
+  All ten conditions recovered repeatedly. Every block showed zero sampled
+  swap growth and zero post-teardown swap delta, normal pressure and first
+  qualifying recovery at 2–6 ms. The 30-second monitor stayed at 897.25 MiB
+  swap. [Commands, evidence hashes and observation tables](docs/validation/M7-z-image-recovery.md)
+- **Proposed U3 policy:** 55% free at admission and recovery (15% reference
+  floor plus the largest observed 40-point drawdown), 512 MiB swap growth
+  over the run baseline, 30 seconds to recover, and refusal after failed
+  recovery. Keep normal pressure, the thermal-warning check, activity screen,
+  keep_awake and the cooperating GPU lock. The study supports the common
+  gate for all three providers with counterbalanced scheduling and no
+  added order restriction. Replay passed 34/34 admissions and 34/34
+  recoveries. [Policy example and replay](docs/validation/M7-z-image-recovery.md#example-and-replay)
 - **Checks (sandboxed pure tier, arm64 macOS 27.2.1, Rust 1.99.1):**
   `cargo fmt --check`,
   `cargo clippy --locked --workspace --all-targets -- -D warnings`,
-  `cargo test --locked --workspace` (70 passed), and
+  `cargo test --locked --workspace` (71 passed), and
   `cargo tree --locked --workspace --edges normal,build,dev` (no Engine crate).
-  The CLI validated all five suite schedules. Tests covered in-block sampling,
-  immediate, delayed and expired recovery, continuation and study labels,
-  comparison refusal, both external interfaces and pin refusals, Engine
-  same-daemon switches and model reload, run schema revision 4, and replay
-  tables from injected host records. The Python entry point and reviewer shell
-  commands passed syntax checks. Neither Engine executable was on PATH.
-- **Pending reference tier:** After direct user confirmation, the reviewer
-  builds with `cargo build --locked --release -p resut-bench`, resolves the
-  G2 snapshots in local copies and runs `resut-bench validate --suite FILE`
-  for each. Run `RESUT_BENCH_REAL=1 resut-bench run --suite FILE` in this order
-  with the isolated study data root and cooperating GPU lock:
-
-  | Suite | Estimated GPU workload |
-  | --- | ---: |
-  | `01-z-image-provider-order.toml` | 8 min |
-  | `02-mflux-model-order.toml` | 5 min |
-  | `03-diffusers-model-order.toml` | 6 min |
-  | `04-engine-z-image-epochs.toml` | 4 min |
-  | `05-engine-model-switch-epochs.toml` | 16 min |
-
-  Retain `runs show RUN_ID` for each recorded run and run
-  `resut-bench study RUN_ID [RUN_ID ...]` across them. The 39-minute GPU
-  estimate excludes preflight, teardown and up to 102 minutes of recovery
-  waits. [Exact reviewer commands and evidence capture](docs/validation/M7-z-image-recovery.md#reference-reviewer-commands)
-- **Known limits:** Real provider admission, host counter coverage and recovery
-  remain unverified. Engine admission requires its capabilities to accept the
-  pinned model, the neutral guidance request and a sole advertised scheduler.
-  One-second sampling can miss brief peaks. Policy replay can be censored
-  by the observation window or unavailable counters. Keep all refusal records.
-  The checked-in Klein suites match the baseline at `11a1002`. U3 remains
-  pending recorded observations, analysis and independent review.
+  Verified all six evidence hashes and ran the documented replay from a
+  separate store copy. N1 coverage verifies partial empty process lists
+  retain an estimated observation with their reason and cannot clear a
+  prior presence violation. Visible matches still trigger the screen.
+- **Known limits:** Run baselines were 88–90% free, with one lightly loaded
+  host state and no preloaded-host condition. IOKit thermal level was
+  unavailable (`0xe00002f0`). Process-name coverage was partial and CPU
+  activity is a proxy for GPU contention. The one-second sampling cadence
+  can miss brief peaks. The study did not exercise the proposed admission
+  boundary or delayed recovery.
 - **Outcome:** evidence-based, repeatable host recovery for Z-Image on each
   provider that generates it. A proposed recovery policy goes to the decision
   owner before any Z-Image timing baseline or Z-Image build verdict.
@@ -923,6 +930,14 @@ the decision.
   **Decided:** the G2 screening values are the provisional Klein host policy from
   M4 onward. The Z-Image policy is frozen from the recovery evidence (M7 after the
   reorder) before any Z-Image baseline.
+  **Z-Image decision pending:** M7 proposes 55% free memory at admission and
+  recovery, a 512 MiB swap increase cap over baseline, a 30-second bounded
+  recovery window and refusal on failure. Retain normal pressure, the
+  thermal-warning and activity checks, keep_awake, the GPU lock and
+  counterbalanced scheduling. All 34 recorded blocks passed admission and
+  recovery replay on the lightly loaded reference Mac. The decision owner
+  still needs to adopt or revise the proposed policy.
+  [M7 proposal and evidence limits](docs/validation/M7-z-image-recovery.md#proposed-z-image-host-policy-for-u3)
 - **U4 — Siliconed qualification.** Qualifying Siliconed launches its GUI app
   and writes to its own application state, and it may need interactive license
   acceptance. *Recommendation:* defer until M6 is accepted. Then authorize M9
@@ -953,7 +968,6 @@ the decision.
 
 ### Next action
 
-M7 tooling is ready for independent review. After the user's direct
-confirmation, the reviewer runs the five reference-Mac suites and returns
-the recorded runs to the M7 implementation session for analysis. M7 then
-ends `needs-user` for U3.
+The decision owner reviews U3 and adopts or revises the proposed Z-Image
+host policy using the recorded M7 evidence. Z-Image timing baselines and
+build verdicts remain gated on that decision.
