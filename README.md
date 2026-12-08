@@ -326,6 +326,14 @@ printf 'Compare exit %s\n' "$compare_status"
 Review each phase and metric. In particular, short startup samples can
 produce an inconclusive verdict even in an A/A control.
 
+## Siliconed qualification
+
+The M9 spike provides a reviewer-run probe for the installed Siliconed app on
+the reference Mac. It checks whether an already provisioned Z-Image Turbo
+model can generate one image within U4 and records the resident lifecycle and
+app-state changes. The real run requires direct confirmation from the decision
+owner. [Reviewer command and evidence record](docs/validation/M9-siliconed.md)
+
 ## Export and verify evidence
 
 Select an Engine generation trial by its numeric ID from `runs show`, or

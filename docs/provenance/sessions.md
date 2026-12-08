@@ -1,5 +1,30 @@
 # Session provenance
 
+## 2026-12-08 — M9 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed on
+  `spike/m9-siliconed` from `45ef93d`. The 2026-12-07 go-ahead covers the U4
+  spike. Live contact is reserved for the reviewer after direct confirmation.
+- Project inputs read: supplied AGENTS.md, the G2 entry, milestone rules,
+  M7/M9 and U3/U4 portions of PLAN.md, README, the Unreleased CHANGELOG
+  excerpt, this ledger, requirement IDs and lifecycle excerpts, the G2
+  capability matrix, digest and gate excerpts, and M7 policy excerpts. Also
+  consulted `.gitignore`, M7 policies and lock-path references, the host
+  policy and cooperating-lock excerpts, the four Siliconed help invocations
+  and path in `drafts/g2/probe-providers.sh`, the Cargo workspace/toolchain
+  configuration, and the macOS `lockf` and `memory_pressure` manual pages and
+  `mdls` and `sips` command help. Workflow inputs were
+  `brampf-develop-project/SKILL.md`, `brampf-toolchain-cargo/SKILL.md` and
+  the Cargo skill's command reference.
+- Raw G2 inputs under `artifacts/g2/providers-unsandboxed/` were the stdout,
+  stderr and matching rows of `exit-codes.tsv` for `siliconed-help`,
+  `siliconed-add-help`, `siliconed-contract-help`, `siliconed-models-help`
+  and `siliconed-helper`. No separate research handoff or fixture was received.
+- No live provider command, Siliconed bundle or container access, Library
+  access, GPU run, or research-workspace/provider-source access occurred.
+  Probe checks used Benchmark-owned stand-ins and a synthetic PNG. No
+  accidental exposure observed.
+
 ## 2026-12-08 — M8 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed, CPU-only, on

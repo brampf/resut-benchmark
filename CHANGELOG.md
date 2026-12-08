@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Prepare the M9 Siliconed qualification probe and reviewer evidence template.
+  Live qualification awaits direct user confirmation.
 - Add offline pinned Z-Image Turbo study workloads for Engine, MFLUX and
   Diffusers, including cold daemon epochs and alternating model epochs.
 - Record in-block host observations and post-teardown recovery polling in run
