@@ -40,8 +40,10 @@ warmup trials carry the warmup exclusion flag.
 
 ## Records and resume
 
-The [run JSON Schema](../../schemas/benchmark/v4/run.schema.json) identifies
-`run_revision = 4`. The current runner also reads
+The [run JSON Schema](../../schemas/benchmark/v5/run.schema.json) identifies
+`run_revision = 5` and includes Engine measurement lease outcomes on blocks.
+The current runner also reads
+[revision 4 records](../../schemas/benchmark/v4/run.schema.json),
 [revision 3 records](../../schemas/benchmark/v3/run.schema.json) and
 [revision 2](../../schemas/benchmark/v2/run.schema.json). A run stores the exact suite copy by SHA-256, the
 absolute source path for local resume checks, the schedule, environment and

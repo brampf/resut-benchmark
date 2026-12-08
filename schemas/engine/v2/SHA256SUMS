@@ -1,0 +1,4 @@
+16ab8bbd29d7c3de4403c1d630f3fb02bf6356f11e08dce230f1c69bb923056f  ./SOURCE_COMMIT
+8d47a7dd41e77cd5ad85d39a235625bf04c7dcfdf23266c9274fb409b210e000  ./evidence-bundle.schema.json
+eb7e2ea0a754bc647c7048506ab57881b3cf00de6bc3fb7c8240bab6e97fb6d1  ./fixtures/outputs/notes.txt
+21ff3a511183838ff073c2e3e1d964b7c4cbd0e6121163f2eb5c59b33c521df5  ./fixtures/revision-2.json

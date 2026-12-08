@@ -1,11 +1,17 @@
 use super::*;
-use crate::{record::RunRecord, store::Store, suite::AdapterKind};
+use crate::{
+    record::{OutputSource, RunRecord},
+    store::Store,
+    suite::AdapterKind,
+};
 use serde_json::json;
 use std::{fs, os::unix::fs::symlink};
 
 const CASES: &str = include_str!("../../../../schemas/engine/v1/fixtures/evidence-bundle.json");
 const NOTES: &[u8] =
     include_bytes!("../../../../schemas/engine/v1/fixtures/evidence/outputs/notes.txt");
+const CASES_V2: &str = include_str!("../../../../schemas/engine/v2/fixtures/revision-2.json");
+const NOTES_V2: &[u8] = include_bytes!("../../../../schemas/engine/v2/fixtures/outputs/notes.txt");
 
 fn bundle() -> (tempfile::TempDir, Value) {
     let dir = tempfile::tempdir().unwrap();
@@ -26,23 +32,35 @@ fn write_manifest(root: &Path, document: &Value) {
 #[test]
 fn published_fixtures_dispatch_validate_and_verify() {
     let (dir, _) = bundle();
-    let cases: Vec<Value> = serde_json::from_str(CASES).unwrap();
-    for case in cases {
-        write_manifest(dir.path(), &case["instance"]);
-        let result = verify(dir.path());
-        let expected = case["valid"].as_bool().unwrap();
-        assert_eq!(result.is_ok(), expected, "{}", case["label"]);
-        if !expected {
-            assert_eq!(
-                result.unwrap_err().status,
-                if case["label"] == "future-revision" {
-                    "unsupported_bundle_revision"
-                } else {
-                    "invalid_bundle"
-                }
-            );
+    for (cases, notes, schema, revision) in [(CASES, NOTES, &*V1, 1), (CASES_V2, NOTES_V2, &*V2, 2)]
+    {
+        fs::write(dir.path().join("outputs/notes.txt"), notes).unwrap();
+        for case in serde_json::from_str::<Vec<Value>>(cases).unwrap() {
+            let instance = &case["instance"];
+            let expected = case["valid"].as_bool().unwrap();
+            assert_eq!(schema.is_valid(instance), expected, "{}", case["label"]);
+            write_manifest(dir.path(), instance);
+            let result = verify(dir.path());
+            if expected {
+                assert_eq!(result.unwrap()["bundle_revision"], revision);
+            } else {
+                // The v1-only “future-revision” fixture declares 2 and
+                // fails the v2 shape now that this reader supports it.
+                assert_eq!(
+                    result.unwrap_err().status,
+                    "invalid_bundle",
+                    "{}",
+                    case["label"]
+                );
+            }
         }
     }
+    write_manifest(dir.path(), &json!({"bundle_revision":3}));
+    let error = verify(dir.path()).unwrap_err();
+    assert_eq!(
+        (error.code, error.status),
+        (3, "unsupported_bundle_revision")
+    );
 }
 
 #[test]
@@ -149,7 +167,7 @@ fn copied_fixture_detects_missing_tampered_and_substituted_outputs() {
 }
 
 #[test]
-fn non_engine_trials_report_the_missing_producer_identity() {
+fn missing_supported_identity_or_verified_output_refuses_export() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("data");
     let source = include_str!("../../../../schemas/benchmark/v2/fixtures/run.json");
@@ -186,7 +204,6 @@ fn non_engine_trials_report_the_missing_producer_identity() {
         )
         .unwrap_err();
         assert_eq!((error.code, error.status), (3, "unsupported"));
-        assert!(error.detail.contains("provider-neutral producer identity"));
         assert!(!destination.exists());
     }
     let error = export(
@@ -199,4 +216,86 @@ fn non_engine_trials_report_the_missing_producer_identity() {
     .unwrap_err();
     assert_eq!((error.code, error.status), (3, "unsupported"));
     assert!(!destination.exists());
+}
+
+#[test]
+fn external_exports_use_stored_versions_pins_and_pixel_data() {
+    const PNG: &[u8] = include_bytes!("../../../../tests/fixtures/klein/solid-512.png");
+    const TEXT: &[u8] = b"\0\0\0\x1btEXtComment\0fake token: fixture\x5e\x9a\xbd\x32";
+    let mut with_metadata = PNG[..33].to_vec();
+    with_metadata.extend_from_slice(TEXT);
+    with_metadata.extend_from_slice(&PNG[33..]);
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("data");
+    let source = include_str!("../../../../schemas/benchmark/v2/fixtures/run.json");
+    let suite = include_bytes!("../../../../schemas/benchmark/v1/fixtures/suite.toml");
+    let mut run: RunRecord = serde_json::from_str(source).unwrap();
+    let mut trial = run.trials.pop().unwrap();
+    let block = run.block_results.pop().unwrap();
+    let mut store = Store::writer(&root).unwrap();
+    store.create(&run, suite, None).unwrap();
+    store.begin_block(&run, &block, None).unwrap();
+    let effective = trial.effective_settings.as_mut().unwrap();
+    effective.insert("model".into(), json!("example/synthetic-model"));
+    effective.insert("model_revision".into(), json!("a".repeat(40)));
+    let cases = [
+        (AdapterKind::Mflux, "mflux", "9.1.0", &with_metadata[..]),
+        (AdapterKind::Diffusers, "diffusers", "9.2.0", PNG),
+    ];
+    for (index, (adapter, package, version, bytes)) in cases.iter().enumerate() {
+        trial.trial_id = index as u32 + 1;
+        trial.provider_build_id = format!("{package} {version}");
+        let provider = &mut trial.provenance.provider;
+        provider.adapter = *adapter;
+        provider.build_id.clone_from(&trial.provider_build_id);
+        provider.klein_pins = (*adapter == AdapterKind::Mflux).then(|| {
+            json!({
+                "mflux_cli_sha256": "1".repeat(64), "python_sha256": "a".repeat(64),
+                "entry_point_sha256": null,
+            })
+        });
+        trial.provenance.output_source = Some(OutputSource::KleinDecodedPng);
+        store
+            .commit_trial(&run, &block, &mut trial, Some(bytes), &[])
+            .unwrap();
+    }
+    drop(store);
+
+    let destination = dir.path().join("bundles");
+    let result = export(
+        &root,
+        &run.run_id,
+        Selection::AllEligible,
+        &destination,
+        &|| false,
+    )
+    .unwrap();
+    assert_eq!(result["bundles"].as_array().unwrap().len(), 2);
+    for (index, (_, package, version, _)) in cases.iter().enumerate() {
+        let bundle = destination.join(format!("trial-{}", index + 1));
+        assert_eq!(verify(&bundle).unwrap()["bundle_revision"], 2);
+        assert_eq!(fs::read(bundle.join("outputs/image.png")).unwrap(), PNG);
+        let manifest: Value =
+            serde_json::from_slice(&fs::read(bundle.join(MANIFEST)).unwrap()).unwrap();
+        assert!(manifest.get("job_id").is_none());
+        let mut digests = json!({"executable":"1".repeat(64)});
+        if *package == "mflux" {
+            digests["mflux_cli"] = json!("1".repeat(64));
+            digests["python"] = json!("a".repeat(64));
+        }
+        assert_eq!(
+            manifest["producer"],
+            json!({
+                "kind":"external", "provider":package, "version":version, "digests":digests,
+            })
+        );
+        let measurements = manifest["measurements"].as_array().unwrap();
+        assert_eq!(measurements.len(), 3);
+        assert_eq!(measurements[0]["metric"], "wall_time");
+        assert_eq!(measurements[1]["metric"], "process_rss");
+        assert_eq!(measurements[1]["observation"]["value"], 9348384);
+        assert_eq!(measurements[2]["metric"], "process_physical_footprint");
+        assert_eq!(measurements[2]["observation"]["value"], 8478720);
+    }
 }

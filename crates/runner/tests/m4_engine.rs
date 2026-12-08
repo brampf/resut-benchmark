@@ -73,7 +73,7 @@ impl Case {
             fs::create_dir_all(&pair).unwrap();
             let executable = pair.join("resut");
             fs::write(&executable, format!(
-                "#!/bin/sh\nexport FIXTURE_EXE=\"$0\" FIXTURE_ACTION=\"$1\" FIXTURE_SUB=\"$2\" FIXTURE_VALUE=\"$3\" FIXTURE_INDEX={index} FIXTURE_SCENARIO={scenario}\nexec '{current}' --ignored --exact engine_stand_in::fixture_cli --nocapture 3>&1 >/dev/null\n"
+                "#!/bin/sh\nexport FIXTURE_EXE=\"$0\" FIXTURE_ACTION=\"$1\" FIXTURE_SUB=\"$2\" FIXTURE_VALUE=\"$3\" FIXTURE_OPTION=\"$4\" FIXTURE_TTL=\"$5\" FIXTURE_INDEX={index} FIXTURE_SCENARIO={scenario}\nexec '{current}' --ignored --exact engine_stand_in::fixture_cli --nocapture 3>&1 >/dev/null\n"
             )).unwrap();
             fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
             let daemon = pair.join("resutd");
@@ -331,7 +331,7 @@ fn two_builds_finish_abba_with_cold_and_warm_metrics() {
     assert!(output.status.success(), "{summary}, {}", case.log(0));
     assert_eq!(summary["status"], "complete");
     let run = case.show(run_id(&summary));
-    let schema = include_str!("../../../schemas/benchmark/v4/run.schema.json");
+    let schema = include_str!("../../../schemas/benchmark/v5/run.schema.json");
     jsonschema::draft202012::new(&serde_json::from_str(schema).unwrap())
         .unwrap()
         .validate(&run)
@@ -345,6 +345,7 @@ fn two_builds_finish_abba_with_cold_and_warm_metrics() {
     assert_eq!(blocks, ["baseline", "candidate", "candidate", "baseline"]);
     for block in run["block_results"].as_array().unwrap() {
         assert_eq!(block["daemon_identification"], "tree");
+        assert_eq!(block["measurement_lease"]["status"], "unsupported");
     }
     assert_ne!(
         run["providers"][0]["daemon_sha256"],
@@ -508,6 +509,104 @@ fn two_builds_finish_abba_with_cold_and_warm_metrics() {
     }
 }
 
+#[test]
+fn measurement_lease_grants_cover_generation_and_are_reaped_before_stop() {
+    let case = Case::new("lease_status", "lease_grant", false);
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+    let run = case.show(run_id(&summary));
+    for (index, block) in run["block_results"].as_array().unwrap().iter().enumerate() {
+        let lease = &block["measurement_lease"];
+        assert_eq!(lease["status"], "acquired");
+        assert_eq!(lease["holder"], format!("{}-{index}-1", run_id(&summary)));
+        assert_eq!(lease["acquired_unix_ms"], 1000);
+        assert_eq!(lease["expires_unix_ms"], 3601000);
+        assert_eq!(lease["release"], "terminated_and_reaped");
+    }
+    for index in 0..=1 {
+        let log = case.log(index);
+        assert_eq!(log.matches("holder reaped").count(), 2);
+        for exchange in log.split("measurement ").skip(1) {
+            assert!(exchange.find("generate ").unwrap() < exchange.find("holder reaped").unwrap());
+        }
+    }
+}
+
+#[test]
+fn measurement_lease_refusal_loss_and_generation_error_are_recorded() {
+    for (scenario, failure, lease_status, release, generated) in [
+        ("lease_refused", "exit_failure", "refused", None, false),
+        (
+            "lease_lost",
+            "compromised",
+            "acquired",
+            Some("lost_and_reaped"),
+            true,
+        ),
+        (
+            "lease_tamper",
+            "malformed_output",
+            "acquired",
+            Some("terminated_and_reaped"),
+            true,
+        ),
+    ] {
+        let case = Case::new(scenario, "ok", false);
+        let (output, summary) = case.run();
+        assert!(!output.status.success(), "{scenario}: {summary}");
+        assert_eq!(
+            summary["failure"]["status"], failure,
+            "{scenario}: {summary}"
+        );
+        let run = case.show(run_id(&summary));
+        let block = &run["block_results"][0];
+        assert_eq!(block["excluded_from_statistics"], true);
+        let lease = &block["measurement_lease"];
+        assert_eq!(lease["status"], lease_status);
+        assert_eq!(lease["release"].as_str(), release);
+        let log = case.log(0);
+        assert_eq!(log.contains("generate "), generated);
+        assert_eq!(log.contains("holder reaped"), release.is_some());
+        assert!(case.runtime().is_none());
+    }
+}
+
+#[test]
+fn cancellation_releases_and_reaps_the_measurement_holder() {
+    let case = Case::new("lease_cancel", "ok", false);
+    let child = case
+        .cli()
+        .arg("run")
+        .arg("--suite")
+        .arg(&case.suite)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while case
+        .find_runtime(|root| root.join("generating").exists())
+        .is_none()
+    {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(5));
+    }
+    // SAFETY: this is the live CLI child spawned by this test.
+    assert_eq!(unsafe { libc::kill(child.id() as i32, libc::SIGTERM) }, 0);
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(143));
+    assert!(case.log(0).contains("holder reaped"));
+    assert!(case.runtime().is_none());
+    let (_, list) = json_output(case.cli().args(["runs", "list"]));
+    let run = case.show(list["runs"][0]["run_id"].as_str().unwrap());
+    let block = &run["block_results"][0];
+    assert_eq!(block["status"], "interrupted");
+    assert_eq!(
+        block["measurement_lease"]["release"],
+        "terminated_and_reaped"
+    );
+}
+
 fn check_evidence_export(case: &Case, run_id: &str, trials: &[Value]) {
     let suite: toml::Value = toml::from_str(&fs::read_to_string(&case.suite).unwrap()).unwrap();
     let suite_revision = suite["suite_revision"].as_integer().unwrap().to_string();
@@ -540,10 +639,10 @@ fn check_evidence_export(case: &Case, run_id: &str, trials: &[Value]) {
             assert!(!manifest.contains(forbidden), "{forbidden}");
         }
         let bundle: Value = serde_json::from_str(&manifest).unwrap();
-        assert_eq!(bundle["job_id"], trial["provider_job_id"]);
+        assert_eq!(bundle["producer"]["job_id"], trial["provider_job_id"]);
         assert_eq!(bundle["suite_revision"], suite_revision);
         assert_eq!(
-            bundle["engine"],
+            bundle["producer"]["build"],
             trial["provenance"]["provider"]["engine_build"]
         );
         assert_eq!(

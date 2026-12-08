@@ -1,5 +1,7 @@
 mod contract;
+mod lease;
 pub use contract::parse_unique_json;
+pub use lease::MeasurementLease;
 
 use crate::{
     Fault, Mode, Outcome, Phase, PhaseContext, PhaseData, Provider, Status,
@@ -45,6 +47,9 @@ pub struct EngineProvider {
     sample_interval: Duration,
     daemon_sha256: String,
     start_attempted: bool,
+    lease_in_start_status: bool,
+    holder: Option<lease::Holder>,
+    measurement_lease: Option<MeasurementLease>,
     starting: Option<Process>,
     daemon_observation: Result<(OwnedProcess, DaemonIdentification), String>,
     existing_daemons: Vec<OwnedProcess>,
@@ -84,6 +89,9 @@ impl EngineProvider {
             sample_interval,
             daemon_sha256,
             start_attempted: false,
+            lease_in_start_status: false,
+            holder: None,
+            measurement_lease: None,
             starting: None,
             daemon_observation: Err("Engine daemon was not identified".into()),
             existing_daemons: Vec::new(),
@@ -173,6 +181,7 @@ impl EngineProvider {
     pub fn unverified_owned(&self) -> Vec<OwnedProcess> {
         self.starting
             .iter()
+            .chain(self.holder.iter().map(|holder| &holder.process))
             .flat_map(Process::owned_processes)
             .collect()
     }
@@ -271,6 +280,7 @@ impl EngineProvider {
             if value["state"] != "ready" {
                 return Err(malformed("Engine start did not report ready"));
             }
+            self.lease_in_start_status = value.get("measurement_lease").is_some();
             Ok(())
         });
         self.generation = Some(GenerationMeasurements {
@@ -383,6 +393,7 @@ impl EngineProvider {
     }
 
     fn generate(&mut self, context: PhaseContext<'_>) -> Result<PhaseData, Fault> {
+        self.check_measurement_lease()?;
         let (scratch, requested, model_cold) = self
             .trial
             .take()
@@ -511,6 +522,12 @@ impl EngineProvider {
     }
 
     fn shutdown(&mut self, context: PhaseContext<'_>) -> Result<(), Fault> {
+        // A held measurement lease defers even the owning harness's stop request.
+        let release = self.release_measurement_lease();
+        self.stop_daemon(context).and(release)
+    }
+
+    fn stop_daemon(&mut self, context: PhaseContext<'_>) -> Result<(), Fault> {
         if !self.start_attempted {
             return Ok(());
         }
@@ -579,7 +596,11 @@ impl Provider for EngineProvider {
                 self.start(context)?;
                 PhaseData::Done
             }
-            Phase::Generate => self.generate(context)?,
+            Phase::Generate => {
+                let generated = self.generate(context);
+                let lease = self.check_measurement_lease();
+                lease.and(generated)?
+            }
             Phase::Stop => {
                 self.shutdown(context)?;
                 PhaseData::Done

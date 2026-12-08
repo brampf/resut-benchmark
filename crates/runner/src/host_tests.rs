@@ -567,7 +567,7 @@ scenario = {scenario:?}
     assert_eq!(summary.study_label, Some(STUDY_LABEL));
     let run = store.show(&summary.run_id).unwrap();
     let schema = serde_json::from_str(include_str!(
-        "../../../schemas/benchmark/v4/run.schema.json"
+        "../../../schemas/benchmark/v5/run.schema.json"
     ))
     .unwrap();
     jsonschema::validator_for(&schema)

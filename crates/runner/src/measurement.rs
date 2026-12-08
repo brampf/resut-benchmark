@@ -189,14 +189,15 @@ enum EngineScope {
 }
 
 impl TrialMetrics {
-    pub(crate) fn evidence(&self) -> BenchResult<Vec<Value>> {
+    pub(crate) fn evidence(&self, resident_engine: bool) -> BenchResult<Vec<Value>> {
         let mut measurements = vec![self.wall_time.evidence("wall_time")?];
-        measurements.push(self.memory.rss.evidence("daemon_rss")?);
-        measurements.push(
-            self.memory
-                .physical_footprint
-                .evidence("daemon_physical_footprint")?,
-        );
+        let (rss, footprint) = if resident_engine {
+            ("daemon_rss", "daemon_physical_footprint")
+        } else {
+            ("process_rss", "process_physical_footprint")
+        };
+        measurements.push(self.memory.rss.evidence(rss)?);
+        measurements.push(self.memory.physical_footprint.evidence(footprint)?);
         if let Some(cli) = &self.cli_memory {
             measurements.push(cli.rss.evidence("cli_rss")?);
             measurements.push(cli.physical_footprint.evidence("cli_physical_footprint")?);

@@ -336,9 +336,10 @@ and Siliconed shares its queue with Lamadu.
 
 ## Export and verify evidence
 
-Select an Engine generation trial by its numeric ID from `runs show`, or
-export all eligible Engine trials as a collection. The output directory must
-be new and its parent must exist outside the run store.
+Select an Engine, MFLUX or Diffusers generation trial by its numeric ID from
+`runs show`, or export all eligible trials as a collection. Exports use
+evidence bundle revision 2. The output directory must be new and its parent
+must exist outside the run store.
 
 ```sh
 "$bench" export "$run_id" --format evidence-bundle --trial "$trial_id" --output ./trial-bundle
@@ -348,12 +349,18 @@ be new and its parent must exist outside the run store.
 for bundle in ./run-bundles/trial-*; do "$bench" verify-bundle "$bundle"; done
 ```
 
-Verification works after copying the directory and needs neither the run store
-nor an Engine installation. Explicit MFLUX, Diffusers and mock selections
-return `unsupported` because revision 1 requires an Engine build identity.
+Verification reads revisions 1 and 2 and works on a copied directory
+independently of the run store or an Engine installation. Mock trials and
+other ineligible selections return `unsupported`.
 [Evidence bundle contract](docs/export.md)
 
 ## Measurement and host policy
+
+On Engine builds that advertise the G7a fields, the runner holds a measurement
+lease from daemon readiness through warmups and measured generations. The
+run record captures lease acquisition and release. Older builds record
+`unsupported` for the lease. Both paths check CLI and daemon digests before
+and after the block. [Engine adapter contract](docs/adapters/engine.md)
 
 `runs show` includes wall time in nanoseconds from provider spawn or request
 to verified output, using the monotonic host clock. A phase that completes
@@ -486,7 +493,7 @@ RESUT_BENCH_HOST_COUNTERS=1 cargo test --locked -p resut-bench --test m3_measure
 
 - [Requirements](docs/requirements/Resut_Benchmark_Requirements.md)
 - [Suite schema](schemas/benchmark/v1/suite.schema.json)
-- [Run schema](schemas/benchmark/v2/run.schema.json)
+- [Run schema](schemas/benchmark/v5/run.schema.json)
 - [G2 validation report](docs/validation/G2-providers.md)
 - [Repository workflow](AGENTS.md)
 

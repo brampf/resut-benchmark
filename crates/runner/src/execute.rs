@@ -601,6 +601,7 @@ fn begin_attempt(
         recovery: None,
         lifetime_memory: None,
         daemon_identification: None,
+        measurement_lease: None,
         failure: None,
         stderr: None,
     };
@@ -813,6 +814,20 @@ fn execute(
                 if failure.is_some() {
                     return Ok(failure);
                 }
+                if slot.kind == TrialKind::ProcessCold
+                    && let RunProvider::Engine(provider) = provider
+                {
+                    let holder = format!("{}-{block_index}-{}", run.run_id, attempt.attempt);
+                    let result = provider.acquire_measurement_lease(
+                        &holder,
+                        deadlines.context(Phase::Start, cancelled),
+                    );
+                    attempt.measurement_lease = provider.measurement_lease().cloned();
+                    store.save_attempt(run, attempt)?;
+                    if let Err(fault) = result {
+                        return Ok(Some(trial_failure(None, fault.status, fault.detail)));
+                    }
+                }
             }
             Ok(phases(
                 provider,
@@ -842,6 +857,10 @@ fn execute(
                 (result, klein_attestation, cleanup, Instant::now())
             });
         attempt.host_samples = host_samples;
+        if let RunProvider::Engine(provider) = &provider {
+            attempt.measurement_lease = provider.measurement_lease().cloned();
+            store.save_attempt(run, &attempt)?;
+        }
         if cleanup.is_ok() {
             store.clear_provider()?;
         } else {

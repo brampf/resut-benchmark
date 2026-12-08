@@ -3,10 +3,11 @@ use crate::{
     bench_error::{Error, Result},
     record::{OutputSource, RunRecord, TrialRecord},
     store::Store,
-    suite::{AdapterKind, LoadedSuite},
+    suite::{AdapterKind, LoadedSuite, hex},
 };
 use resut_bench_adapters::Status;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     ffi::CString,
     fs::{self, File, OpenOptions},
@@ -36,33 +37,17 @@ pub(crate) fn export(
                 .iter()
                 .find(|trial| trial.trial_id == id)
                 .ok_or_else(|| Error::new("trial_not_found", id.to_string()))?;
-            if !is_engine(trial) {
-                return Err(missing_producer(trial.provenance.provider.adapter));
-            }
             if !eligible(trial) {
                 return Err(unsupported(
-                    "Engine trial has no successful, verified generation and job ID",
+                    "trial lacks a supported producer or verified generation",
                 ));
             }
             vec![trial]
         }
         Selection::AllEligible => {
-            let candidates: Vec<_> = run
-                .trials
-                .iter()
-                .filter(|trial| is_engine(trial) && eligible(trial))
-                .collect();
+            let candidates: Vec<_> = run.trials.iter().filter(|trial| eligible(trial)).collect();
             if candidates.is_empty() {
-                if let Some(trial) = run
-                    .trials
-                    .first()
-                    .filter(|_| !run.trials.iter().any(is_engine))
-                {
-                    return Err(missing_producer(trial.provenance.provider.adapter));
-                }
-                return Err(unsupported(
-                    "run contains no eligible Engine generation trials",
-                ));
+                return Err(unsupported("run contains no eligible generation trials"));
             }
             candidates
         }
@@ -122,19 +107,21 @@ fn check_cancelled(cancelled: &impl Fn() -> bool) -> Result<()> {
     Ok(())
 }
 
-fn is_engine(trial: &TrialRecord) -> bool {
-    trial.provenance.provider.adapter == AdapterKind::ResutEngine
-}
-
 fn eligible(trial: &TrialRecord) -> bool {
-    trial.status == Status::Ok
-        && matches!(
-            trial.provenance.output_source,
-            Some(OutputSource::EngineVerifiedArtifact)
-        )
-        && trial.output.is_some()
-        && trial.provider_job_id.is_some()
-        && trial.provenance.provider.engine_build.is_some()
+    if trial.status != Status::Ok || trial.output.is_none() {
+        return false;
+    }
+    let provider = &trial.provenance.provider;
+    match (provider.adapter, &trial.provenance.output_source) {
+        (AdapterKind::ResutEngine, Some(OutputSource::EngineVerifiedArtifact)) => {
+            trial.provider_job_id.is_some() && provider.engine_build.is_some()
+        }
+        (
+            AdapterKind::Mflux | AdapterKind::Diffusers,
+            Some(OutputSource::KleinDecodedPng | OutputSource::ZImageDecodedPng),
+        ) => external_version(trial).is_some(),
+        _ => false,
+    }
 }
 
 fn unsupported(detail: impl Into<String>) -> Error {
@@ -144,12 +131,51 @@ fn unsupported(detail: impl Into<String>) -> Error {
     }
 }
 
-fn missing_producer(adapter: AdapterKind) -> Error {
-    let adapter = serde_json::to_value(adapter).expect("serializable adapter kind");
-    let adapter = adapter.as_str().expect("string adapter kind");
-    unsupported(format!(
-        "{adapter} trial requires a provider-neutral producer identity (U2)"
-    ))
+fn external_version(trial: &TrialRecord) -> Option<(&'static str, &str)> {
+    let identity = &trial.provenance.provider;
+    let provider = identity.adapter.klein()?.package();
+    let (package, version) = identity.build_id.split_once(' ')?;
+    (package == provider && !version.is_empty()).then_some((provider, version))
+}
+
+fn producer(trial: &TrialRecord) -> Result<Value> {
+    let provider = &trial.provenance.provider;
+    if provider.adapter == AdapterKind::ResutEngine {
+        let engine = provider.engine_build.as_ref().expect("eligible build");
+        if engine["binary_sha256"] != provider.executable_sha256 {
+            return Err(Error::new(
+                "integrity_failed",
+                "Engine build digest differs from the trial pin",
+            ));
+        }
+        if contains_private_text(&engine["compiler_flags"]) {
+            return Err(Error::new(
+                "private_metadata",
+                "engine.compiler_flags contains private text",
+            ));
+        }
+        return Ok(json!({
+            "kind":"engine", "provider":"resut-engine", "build":engine,
+            "job_id":trial.provider_job_id,
+        }));
+    }
+    let (package, version) = external_version(trial).expect("eligible external build");
+    let mut digests = serde_json::Map::new();
+    digests.insert("executable".into(), json!(provider.executable_sha256));
+    if let Some(pins) = &provider.klein_pins {
+        for (name, field) in [
+            ("python", "python_sha256"),
+            ("entry_point", "entry_point_sha256"),
+            ("mflux_cli", "mflux_cli_sha256"),
+            ("venv_freeze", "freeze_sha256"),
+            ("snapshot_inventory", "snapshot_inventory_sha256"),
+        ] {
+            if let Some(digest) = pins.get(field).filter(|value| !value.is_null()) {
+                digests.insert(name.into(), digest.clone());
+            }
+        }
+    }
+    Ok(json!({"kind":"external", "provider":package, "version":version, "digests":digests}))
 }
 
 fn write_bundle(
@@ -169,27 +195,22 @@ fn write_bundle(
             "trial provenance differs from its stored identity",
         ));
     }
-    let engine = provider.engine_build.as_ref().expect("eligible build");
-    if engine["binary_sha256"] != provider.executable_sha256 {
-        return Err(Error::new(
-            "integrity_failed",
-            "Engine build digest differs from the trial pin",
-        ));
-    }
-    if contains_private_text(&engine["compiler_flags"]) {
-        return Err(Error::new(
-            "private_metadata",
-            "engine.compiler_flags contains private text",
-        ));
-    }
+    let producer = producer(trial)?;
     let output = trial.output.as_ref().expect("eligible output");
     let bytes = store.read_object(output)?;
-    check_png(&bytes)?;
+    let sanitized = sanitized_png(&bytes, provider.adapter.klein().is_some())?;
+    let (bytes, sha256) = if let Some(sanitized) = &sanitized {
+        (sanitized.as_slice(), hex(&Sha256::digest(sanitized)))
+    } else {
+        (bytes.as_slice(), output.sha256.clone())
+    };
     let effective = trial
         .effective_settings
         .as_ref()
-        .ok_or_else(|| invalid("Engine generation lacks effective settings"))?;
-    let mut measurements = trial.metrics.evidence()?;
+        .ok_or_else(|| invalid("generation lacks effective settings"))?;
+    let mut measurements = trial
+        .metrics
+        .evidence(provider.adapter == AdapterKind::ResutEngine)?;
     for measurement in &mut measurements {
         let observation = &mut measurement["observation"];
         if let Some(reason) = observation.get_mut("reason")
@@ -200,15 +221,14 @@ fn write_bundle(
     }
     let environment = &run.environment;
     let document = json!({
-        "bundle_revision":1,
+        "bundle_revision":2,
         "run_id":run.run_id,
         "trial_id":trial.trial_id.to_string(),
-        "job_id":trial.provider_job_id,
         "suite":suite.digest,
         "suite_revision":suite.suite.revision().to_string(),
         "model":effective.get("model"),
         "model_revision":effective.get("model_revision"),
-        "engine":engine,
+        "producer":producer,
         "environment":{
             "os":environment.os, "os_version":environment.os_build,
             "architecture":environment.architecture, "hardware":environment.hardware_model,
@@ -218,8 +238,8 @@ fn write_bundle(
         "outputs":[{
             "path":"outputs/image.png",
             "artifact":{
-                "id":output.sha256, "media_type":"image/png",
-                "size_bytes":output.bytes, "sha256":output.sha256,
+                "id":sha256, "media_type":"image/png",
+                "size_bytes":bytes.len(), "sha256":sha256,
                 "image":{"width":effective.get("width"), "height":effective.get("height")},
             },
         }],
@@ -242,7 +262,7 @@ fn write_bundle(
     }
     let output_dir = dir.join("outputs");
     fs::create_dir(&output_dir)?;
-    write_file(&output_dir.join("image.png"), &bytes)?;
+    write_file(&output_dir.join("image.png"), bytes)?;
     write_file(&dir.join(MANIFEST), &manifest)?;
     File::open(output_dir)?.sync_all()?;
     File::open(dir)?.sync_all()?;
@@ -277,28 +297,34 @@ fn private_text(text: &str) -> bool {
         .any(|marker| lower.contains(marker))
 }
 
-// Preserve the verified PNG bytes. Refuse chunks that can carry textual or
-// application metadata, and refuse anything appended after the PNG terminator.
-fn check_png(mut bytes: &[u8]) -> Result<()> {
+// Preserve pixel chunks byte-for-byte. External providers can attach textual
+// and EXIF metadata; drop only these known chunks from the verified artifact.
+fn sanitized_png(original: &[u8], external: bool) -> Result<Option<Vec<u8>>> {
     let rejected = || {
         Error::new(
             "private_metadata",
             "PNG contains unapproved metadata or framing",
         )
     };
-    bytes = bytes
+    let mut bytes = original
         .strip_prefix(b"\x89PNG\r\n\x1a\n")
         .ok_or_else(rejected)?;
+    let mut clean: Option<Vec<u8>> = None;
     while let Some((header, rest)) = bytes.split_at_checked(8) {
         let length = u32::from_be_bytes(header[..4].try_into().unwrap()) as usize;
         let kind = &header[4..];
-        if !matches!(kind, b"IHDR" | b"PLTE" | b"tRNS" | b"IDAT" | b"IEND") {
+        let tail = rest.get(length.saturating_add(4)..).ok_or_else(rejected)?;
+        if external && matches!(kind, b"tEXt" | b"zTXt" | b"iTXt" | b"eXIf") {
+            clean.get_or_insert_with(|| original[..original.len() - bytes.len()].to_vec());
+        } else if !matches!(kind, b"IHDR" | b"PLTE" | b"tRNS" | b"IDAT" | b"IEND") {
             return Err(rejected());
+        } else if let Some(clean) = &mut clean {
+            clean.extend_from_slice(&bytes[..bytes.len() - tail.len()]);
         }
-        bytes = rest.get(length.saturating_add(4)..).ok_or_else(rejected)?;
+        bytes = tail;
         if kind == b"IEND" {
             return if length == 0 && bytes.is_empty() {
-                Ok(())
+                Ok(clean)
             } else {
                 Err(rejected())
             };
