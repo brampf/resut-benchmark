@@ -1073,6 +1073,34 @@ infeasible records the evidence and stops instead of substituting another.
   to the Engine coordinating session. No new provider installs, GPU or real
   provider runs without the user's direct confirmation.
 
+### M11 — Z-Image benchmark runs and build verdicts under the U3 policy
+
+- **Status:** in progress (started 2026-12-08)
+- **Role:** Codex implementation session (sandboxed) · **Branch:** `m/M11-z-image-verdicts`
+- **Approval:** the user approved this on 2026-12-08 ("Yes, build it") after the
+  G8a run showed Z-Image could only run as an observation study.
+- **Outcome:** Z-Image runs in benchmark mode and `compare` gives build verdicts
+  for it, under the host policy the user adopted in U3.
+- **Do:**
+  - Admit Z-Image suites outside study mode only with the pinned G2 workload
+    and a host policy at least as strict as the adopted U3 policy: 55% minimum
+    free memory, at most 512 MiB swap increase, a recovery window of at most 30
+    seconds, refusal on recovery failure, plus the retained controls
+    (normal pressure, thermal warning, activity screen, keep_awake, GPU lock).
+    Anything looser stays refused with a clear status. Study mode keeps working.
+  - `compare` accepts such Z-Image runs; study runs stay refused.
+  - Add a checked-in Z-Image Engine build-versus-build suite and a Z-Image
+    thresholds file. Derive the budgets from recorded evidence (the M7 study
+    and the G8a study run) and document the derivation, as the Klein file does.
+    Budgets are proposals for the reviewer; they do not change any frozen
+    requirement tolerance.
+- **Acceptance:** deterministic tests for admission (adopted policy accepted,
+  each looser value refused, study unchanged) and for compare on Z-Image runs.
+  Stored M7 study runs and the G8a study run still read and replay. Real runs
+  need the user's direct confirmation in the reviewer session.
+- **Stop:** no change to the U3 values or other requirements; no GPU or real
+  provider runs from the implementation session.
+
 ### Decisions (decided by the user on 2026-12-07)
 
 The decision owner accepted every recommendation below ("go with your
@@ -1159,7 +1187,7 @@ the decision.
 
 ### Next action
 
-M1–M10 are done. The G8a build-versus-build run ran on 2026-12-08 with the
+M1–M10 are done; M11 (Z-Image verdicts) is in progress with Codex. The G8a build-versus-build run ran on 2026-12-08 with the
 user's direct confirmation (real tier, ABBA, keep-awake, GPU lock, measurement
 lease held and released in all 8 blocks; Engine baseline `4bc95a1`, candidate
 `0c9cf48`). Klein 512², 4 steps: compare verdict `improved` (warm median
