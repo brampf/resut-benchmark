@@ -1,149 +1,184 @@
 # M9 Siliconed resident-provider qualification
 
-Status is pending real evidence. This U4 spike qualifies the installed
-Siliconed build on the reference M5 Pro Mac with 64 GB. It allows one local
-Z-Image Turbo render using an already installed variant and an already accepted
-license. Siliconed app-state writes are limited to its own container. The
-Benchmark writes the export and logs under ignored `artifacts/m9/`. A separate
-approval is required for an adapter. [M9 and U4](../../PLAN.md)
+**Recommendation — no-go for a managed resident-provider adapter with the
+current interface.** Siliconed generated and exported one valid Z-Image Turbo
+PNG. The app and worker stayed resident, and the documented interface provides
+neither ownership of the shared queue nor a way to stop the app and verify its
+termination. [Milestone and U4 decision](../../PLAN.md#m9--siliconed-resident-provider-qualification-conditional)
 
-## Reviewer command
+## Scope and reviewer command
 
-After direct confirmation from the decision owner in the reviewer session, run
-from the repository root in an unsandboxed terminal. Use a fresh output name
-for every attempt. The probe requires the existing shared
-`../logs/gpu.lock`, macOS system utilities including `jq` and Perl, and
-metadata access to the surveyed directories.
+Claude approved probe candidate `2417f17` without blocking findings and ran it
+unsandboxed on 2026-12-08 on the reference Mac17,16 (M5 Pro, 64 GiB, macOS
+27.2.1 build 26B131). The reviewer received direct confirmation that Lamadu
+was idle and then authorization to generate once with app-state writes in the
+reported `~/Library/Application Support/Siliconed` folder. This is the U4
+meaning of Siliconed's own container for this attempt. The survey found no
+Siliconed sandbox-container entry under `~/Library/Containers`. The user had
+already accepted the model license. The trial involved no installation, model
+download, license acceptance or settings change by the agents.
+
+From the repository root, the reviewer used the following invocation with a
+fresh evidence directory. Any repeat requires direct confirmation and a quiet
+Lamadu window.
 
 ```sh
 RESUT_BENCH_REAL=1 /bin/sh drafts/m9/probe-siliconed.sh "artifacts/m9/reference-$(date -u +%Y%m%dT%H%M%SZ)"
 ```
 
-Coordinate a quiet window with Lamadu, including during any confirmation
-prompts. Confirm that computation is local and that the current configuration
-allows the attempt within U4, including existing save destinations and any
-external library. If any of these are uncertain, stop at the scope prompt.
-Use the captured live help to confirm `status` and bare `library` are read-only
-queries and that the `models` and `add` contracts still match the probe's
-assumptions. Confirm the initial status actually shows an empty queue and no
-active render. Enter the specific canonical directories reported by the
-app-state query, one per line, then a blank line. The probe calls no settings,
-GUI automation, cancellation, installation, license acceptance or deletion
-commands. Keep all raw evidence local.
+This run chose `artifacts/m9/reference-20261208T080410Z`. The probe timestamp
+was `2026-12-08T08:04:18Z`. Raw evidence stays in the ignored directory.
+Verify the files used here from the repository root with the
+[SHA-256 manifest](M9-siliconed.SHA256SUMS).
 
-## Method
+```sh
+(cd artifacts/m9/reference-20261208T080410Z &&
+  shasum -a 256 -c ../../../docs/validation/M9-siliconed.SHA256SUMS)
+```
 
-The probe takes the cooperating lock before contact and holds it through the
-final metadata survey. Per-command files retain arguments, stdout, stderr and
-exit status. Identity differences are recorded in `identity.tsv`. The process
-screen samples three times at one-second intervals before first contact and
-again before dispatch. It refuses any visible `silicore-worker` above 10% CPU.
-The final successful queue response must match the initial reviewer-verified
-idle response as JSON immediately before submission.
+## Method and preflight
 
-The pre-contact survey covers the Siliconed container and bundle-ID-matching
-entries immediately below Application Support, Preferences and Caches.
-The reported-directory survey starts when `library` first supplies the paths.
-The probe compares both windows before dispatch and again on exit, including
-after a failed submission. Snapshots retain path, size and mtime without
-reading files or following symlinks. The diff labels container, reported and
-outside paths. Changes in reported directories outside the container count
-as U4 findings as well.
+The probe acquired the shared `../logs/gpu.lock`. It sampled processes three
+times at one-second intervals before contact and again before submission,
+using a 10% worker CPU threshold. The initial and final queue replies were
+identical. Both reported `queue: []`, `running: null`,
+`waiting_for_license: []`, `computing_on: null` (local compute) and
+`history_images: 0`. The worker peaked at 2.5% in the pre-submission screen.
+The reviewer confirmed the idle response and selected `size-seed` after
+checking the current help because the installed identity had changed.
 
-The nominal request is one Z-Image Turbo PNG at 512 × 512 with seed 42 and
-the prompt “A blue ceramic mug on a wooden table in morning light.” Steps and
-solver use the app defaults. G2 documents both positional controls. If the
-installed identity differs, the reviewer uses current help to confirm which
-of those controls are supported. Any unsupported size or seed uses the app's
-default for that field. There is one submission with no retries.
+The core survey started before first contact. The reported-directory survey
+started after bare `library` returned a reachable same-Mac library and the
+reviewer supplied its path. Both surveys compared path, size and mtime.
+Process snapshots bracketed generation and included a two-second follow-up.
 
 ## Identity
 
-Pending. Record the version, build, bundle identifier, both SHA-256 digests
-and any change from G2 0.34 (567). The probe reads only the named macOS bundle
-metadata fields through `plutil` and hashes the two executables. G2 documents
-the bundled helper path and no separate helper version command. Identify the
-helper by its digest and enclosing application version.
-[G2 validation](G2-providers.md#capability-matrix)
+Siliconed changed from G2 0.34 (567) to 0.35 (734). Both executable digests
+changed. The evidence establishes version drift. The update mechanism was
+unobserved, and the reviewer installed nothing. The bundle identifier was
+`dev.gwenn-ha.siliconed`. The helper has the enclosing app version and its
+own SHA-256 identity. [G2 validation](G2-providers.md)
+
+| Binary | M9 SHA-256 | G2 SHA-256 |
+|---|---|---|
+| Siliconed | `bd1cfdae604ca9392d6439957059a88a857e8fe4648d22ed20b0ca38df7afd08` | `cef569439facc091f572722b1c9b575ccc469f63dcb6f8a571965e71095c22a9` |
+| silicontrol | `b01d8409a64b86d7ec5bce2216c5fc9baa657d8d5c3f9e61bd2a07bb06fb61a5` | `4184646bb1bc685eef21f7c2311c5c280d7806a4ec59aaaa1ebc77828845ef1f` |
 
 ## Inventory, license state and readiness
 
-Pending. Cite `inventory.stdout` and the selected Z-Image inventory row.
-Record the active variant, installation, license string and acceptance,
-readiness, suggested formats and defaults. Missing, ambiguous or false
-provisioning gates stop the run before generation. Record the reason when
-the generation cannot proceed.
+`models` reported Z-Image Turbo as `z-image`, `ready: true`, with Apache
+2.0 and `license_accepted: true`. The active `compact` variant was installed.
+The `standard` variant was absent. The publisher model-card URL in the license
+record references revision `f332072aa78be7aecdf3ee76d5c247082da564a6`, which
+matches the Benchmark pin. The license record also lists Compact-component
+references. The probe did not verify installed weight hashes.
+[Benchmark Z-Image inventory](../../schemas/providers/z-image-turbo-g2-inventory.json)
 
-## Generation
+## Generation and host observations
 
-Pending. Record `generation.argv`, final status, the session-local job ID
-and effective settings reported in the JSON Lines events. Cite the PNG path,
-SHA-256, decoded size and available image properties. Record the immediate
-pre/post swap, pressure, and system-wide free percentage. The 55% M7 free
-memory threshold is reported before and after without gating this smoke
-probe. The pressure-level query can be unavailable and its exit status is
-retained. [Adopted Z-Image policy](M7-z-image-recovery.md#proposed-z-image-host-policy-for-u3)
+The reviewer submitted one request using the bundled helper and the following
+arguments. The probe supplied the absolute form of the output path.
+
+```sh
+/Applications/Siliconed.app/Contents/Helpers/silicontrol add --wait \
+  --out "$PWD/artifacts/m9/reference-20261208T080410Z/images" \
+  --model z-image --batch 1 \
+  'A blue ceramic mug on a wooden table in morning light.' 512x512 42
+```
+
+The `added` event identified job `t1`. Its `image` event identified `i1` and
+reported 512 × 512 pixels, seed 42, eight steps, eight evaluations,
+`seconds: 9.06` and `neural_engine: 0.474`. The final JSON verdict was
+`ok: true` with job outcome `done`, and the helper exited 0. The output
+`images/z-image-512x512-42.png` decoded at 512 × 512 as 8-bit RGB. Its
+SHA-256 was
+`a34e1d51fda6242d9e4aaf02e65432218ef4d32f8de57302e145313e98d51ee4`.
+
+| Host observation | Before | After |
+|---|---:|---:|
+| System-wide free memory | 90% | 89% |
+| Swap used | 897.25 MiB | 897.25 MiB |
+| Raw memory pressure level | 1 | 1 |
+| Meets M7's 55% free-memory threshold | Yes | Yes |
+
+The free-memory admission check passed. The post-generation sample was
+taken with the app and worker still resident. The two samples provide smoke
+probe context. They do not establish repeatable U3 recovery.
+[Adopted Z-Image policy](M7-z-image-recovery.md#proposed-z-image-host-policy-for-u3)
+
+## Capabilities and BEN-007 differences
+
+| Capability | Documented or observed result |
+|---|---|
+| Model coverage | The live inventory included Z-Image Turbo and did not list Klein. |
+| Size, seed and steps | The live inventory listed 512 × 512 and an eight-step default. The request exercised size and seed. Both events reported eight steps, and the image event reported eight evaluations. Help documents a step override. |
+| Weight precision | Help defines Compact as 8-bit weights and Standard as publisher BF16. The active Compact variant differs from the BF16 M7 runs on Engine, MFLUX and Diffusers, despite the shared publisher revision. |
+| Solver | Live help identifies Euler as the default and says the `solver` field appears for non-Euler jobs and images. That field was absent in both events and `more_solvers` was false, so Euler is inferred from the documented response. The effective schedule and its equivalence to the other providers were unverified. |
+| Compute and reproducibility | Status reported that Neural Engine was enabled and the image event reported `neural_engine: 0.474`. The probe did not establish the field's units or the contribution of individual components. Live help allows pixel variation with Neural Engine enabled. RNG equivalence and initial-noise injection were unverified. |
+| Output | Blocking generation returned JSON Lines and exported one decodable PNG. Metadata exposed job and image identifiers, prompt, size, seed, steps, evaluations, app-reported duration and Neural Engine telemetry. |
+
+Any future comparison using Compact would need to record the quantized
+variant, compute configuration, solver and evaluation count as BEN-007
+differences. An identical nominal seed does not establish numerical parity.
+[M7 settings by provider](../adapters/z-image.md)
 
 ## Lifecycle mapping
 
-Documented behavior from G2 and the public help is listed below. Add observed
-behavior and evidence after the real run.
-
-| Benchmark phase | Documented Siliconed equivalent or limit | Observation |
-|---|---|---|
-| Discover | Bundled helper, public help and macOS bundle metadata | Pending |
-| Capabilities | `models`, `help add` and `help contract` | Pending |
-| Preflight | `status` for the shared queue, `models` for active variant, installation, license acceptance and readiness | Pending |
-| Start | A live helper command may launch the app. A documented `open` command waits for readiness. The probe uses `status` for first contact. | Pending |
-| Generate | `add --wait --out DIRECTORY` submits and waits. The `added` event identifies a job by a session-local `tN` ID. | Pending |
-| Collect | An `image` event reports the exported path. The last JSON line carries the verdict. | Pending |
-| Stop | `cancel tN` targets a job. Record its live help without issuing it. G2 documents no equivalent for an ownership-safe stop of the shared app. | Pending |
-| Verify termination | Observe helper and worker PIDs using the process census. G2 documents no equivalent for verifying termination of an owned resident app. | Pending |
-
-Record Siliconed, silicore-worker and silicontrol processes before contact,
-before submission, during the request, immediately afterward and after two
-seconds. Note which PIDs remain resident, how the helper exited, and what the
-events establish about job completion and history. Record cleanup behavior
-from evidence and leave shared app state and job history intact.
+| Benchmark phase | Documented interface and observed behavior |
+|---|---|
+| Discover | The bundled helper, macOS bundle metadata and public help establish identity. The probe recorded both executable digests for this trial. |
+| Capabilities | `models`, `help add` and `help contract` expose the model list, controls and output format. |
+| Preflight | `status` exposed the shared queue. `models` supplied installation, license and readiness. `library` reported the state location. |
+| Start | First contact through `status` launched the app. No matching process was visible before contact. Before submission, Siliconed PID 94796 had parent PID 1 and worker PID 94813 was its child. G2 documents an explicit `open` command that waits for the app. This trial did not exercise it. |
+| Generate | `add --wait` submitted one job and emitted the session-local `t1` identifier. Helper PID 94994 was visible during generation. |
+| Collect | `--out` exported the PNG and the image event linked its path to job `t1` and image `i1`. The final JSON verdict confirmed completion. |
+| Stop | The captured help documents `cancel tN` for a specific job. Cancellation was not exercised. The captured help has no documented app quit command. Closing the window is documented to affect the shared queue and leave the app open. |
+| Verify termination | The helper exited 0 and was absent from both post-generation samples. The same app and worker PIDs remained visible immediately afterward and after two seconds. The reviewer left the shared app running. The captured interface provides no verified resident-app termination path. |
 
 ## Observed app-state writes
 
-Pending. Cite `state-diff-core.stdout` for the pre-contact window and
-`state-diff-reported.stdout` for the reported-directory window. Record all
-new, changed and removed paths by scope, flag every change outside the
-container, and distinguish observed deltas from any evidence of attribution.
+All four observed metadata changes were in the user-approved
+`~/Library/Application Support/Siliconed` tree. No paths were added or removed
+between the compared snapshots.
 
-## Capabilities
+| Path relative to the reported root | Change | Size before → after (bytes) |
+|---|---|---:|
+| `.` | mtime | 256 → 256 |
+| `engine/` | mtime | 128 → 128 |
+| `engine/this-mac.json` | size and mtime | 46918 → 49631 |
+| `kept-settings.json` | size and mtime | 473 → 468 |
 
-Pending real evidence. G2 documents a shared resident queue, blocking PNG
-export, Z-Image Turbo, explicit seed and steps, and a gated solver override
-with Euler by default. It describes Standard and Compact model variants.
-Record which controls and variant the actual run establishes. Compare the
-result with the G2 catalog, which did not list Klein. RNG and initial-noise
-equivalence remain unverified.
+The core survey saw unchanged bundle-ID-matching cache and preference entries
+and no sandbox-container entry. The reported tree also contained
+`accepted-licenses.json`, `silicontrol.sock` and `store/`, with no recorded
+metadata change in those entries or the surveyed descendants of `store/`.
+The two queue replies with `history_images: 0` predate generation. The image
+event establishes the session-local history ID `i1`, and the captured contract
+describes history as app-held. The probe did not issue a post-generation
+history query or establish whether history persisted to disk.
 
-## Limits
+The helper exited successfully. The probe returned 1 solely because the
+reported-location diff returned 3, its signal for changes outside
+`~/Library/Containers/<bundle-id>`. All four changes fall inside the folder
+the user approved under U4 for this run. The reported tree had no baseline
+before first contact. The snapshots cannot detect transient writes or changes
+that preserve size and mtime, and the coarse survey covered bundle-ID-matching
+top-level entries only.
 
-Queue verification uses a reviewer-validated live response because G2
-preserved the command description but no live status schema. A change to the
-response stops the probe before submission. The cooperating lock excludes
-Benchmark peers that use it. It cannot reserve Siliconed's GUI queue or stop
-uncoordinated Lamadu jobs between checks. CPU and process sampling can miss
-brief activity. There is no forced timeout, shared-app teardown, or automatic
-job cancellation. If interrupted after submission, the probe attempts to
-wait for the helper and preserve observations.
+## Limits and conditions for reconsideration
 
-Metadata snapshots can miss transient writes, changes that preserve size and
-mtime, and writes beyond surveyed paths. The coarse survey covers top-level
-matching entries only. Reported locations outside the core survey have no
-pre-contact baseline. The probe has no mechanism to prevent an unexpected
-app-originated write. Any observed out-of-container change is a U4 finding
-that fails the probe. A one-image smoke check establishes neither repeatable
-M7 recovery nor performance, numerical equivalence or resident-app ownership.
+This record covers one generation on a build that drifted from G2. The
+9.06-second value is reported by the app. It is not a Benchmark timing
+measurement. The workspace lock excludes cooperating runs, while Siliconed
+still exposes one queue shared with Lamadu. Queue checks and sampled CPU
+activity cannot reserve it. Residency was observed, but controlled cold
+startup, owned teardown and repeatable recovery remain unqualified.
 
-## Go/no-go recommendation
-
-Pending real evidence and reviewer assessment. Record the recommendation,
-the evidence directory or manifest, the state-write outcome, and any gaps in
-safe lifecycle control. Use a documented stop reason if generation was
-blocked. Only a go plus separate approval can lead to adapter work.
+Reconsider a managed adapter after Siliconed provides a documented,
+ownership-safe lifecycle with quit and verification of app and worker
+termination, and runs can reserve exclusive use. Pin the app and helper
+digests and the model variant. If BF16 weight parity is required, the user
+would need to provision Standard and its component identity would then need
+verification. The successful Compact smoke test supports CLI feasibility.
+Adapter work requires a go and separate approval from the decision owner.

@@ -25,6 +25,22 @@
   Probe checks used Benchmark-owned stand-ins and a synthetic PNG. No
   accidental exposure observed.
 
+### M9 review round 1 continuation
+
+- The reviewer supplied approval of probe `2417f17`, the user's confirmations
+  and scope interpretation, and the read-only run directory
+  `artifacts/m9/reference-20261208T080410Z`. The specific files consulted are
+  recorded by name and digest in the
+  [M9 evidence manifest](../validation/M9-siliconed.SHA256SUMS).
+- Repository inputs were the M9 draft validation, PLAN and ledger, README and
+  CHANGELOG excerpts, the G2 identity and capability excerpts, the BEN-007
+  requirement, the M7 policy and workload excerpts, the Z-Image adapter note
+  and inventory pin, and a Benchmark host-policy excerpt.
+- The implementation session rechecked the PNG hash and dimensions, the
+  queue replies, and the metadata deltas from retained evidence. It did not
+  run a live provider command, access Library state, inspect the application
+  bundle or research corpus, or change raw reviewer evidence.
+
 ## 2026-12-08 — M8 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed, CPU-only, on

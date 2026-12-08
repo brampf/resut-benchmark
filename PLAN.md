@@ -923,12 +923,22 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M9 — Siliconed resident-provider qualification (conditional)
 
-- **Status:** review (probe ready; real step pending user confirmation)
+- **Status:** review (reference run recorded; no-go for a managed resident adapter)
 - **Role:** Codex implementation session (sandboxed pure tier); Claude reviewer
   for the unsandboxed reference tier after direct user confirmation.
   **Branch:** `spike/m9-siliconed` · **Go-ahead:** 2026-12-07 within U4.
-- **Candidate:** `2417f172a144e0de6e9fd6535b8dae1a4430f709`.
-  [Reviewer command and evidence record](docs/validation/M9-siliconed.md)
+- **Probe candidate:** `2417f172a144e0de6e9fd6535b8dae1a4430f709`. Claude
+  approved it on 2026-12-08 with no blocking findings.
+- **Reference tier (Claude, 2026-12-08):** After direct user confirmation, the
+  reviewer exported and decoded one Z-Image Turbo PNG from Siliconed 0.35
+  (734), Compact 8-bit. The app and worker stayed resident. The helper exited 0.
+  The probe exited 1 because its sandbox-container classification flagged four
+  changes in the reported Application Support folder the user had approved for
+  this run. [Validation and evidence manifest](docs/validation/M9-siliconed.md)
+- **Recommendation:** no-go for a managed resident adapter with the current
+  interface. Reconsider after documented ownership-safe quit and termination
+  verification, exclusive use during runs, and pinning the app, helper and model
+  variant. User-provisioned Standard is needed if BF16 weight parity is a goal.
 - **Checks (sandboxed pure tier):** `bash -n`, `zsh -f -n`, `sh -n` on
   the probe and `perl -c` on the metadata helper. Eleven temporary stand-in
   scenarios covered PNG export/decode, the advisory 55% check, busy CPU and
@@ -939,9 +949,9 @@ infeasible records the evidence and stops instead of substituting another.
   `cargo test --locked --workspace` (77 passed).
 - **Known limits:** The initial idle response needs reviewer interpretation.
   The final JSON comparison and CPU samples cannot reserve the shared queue.
-  Reported paths outside the core census lack a pre-contact baseline. Metadata
-  comparisons cannot prove absence of writes. Live identity, generation,
-  app-state deltas, lifecycle and the go/no-go finding remain pending.
+  The reported folder lacks a pre-contact baseline. Metadata comparisons
+  cannot establish the absence of writes outside their coverage. One smoke
+  generation cannot establish repeatable U3 recovery or benchmark timing.
 - **Outcome:** a go/no-go finding on Siliconed as a resident provider, through
   its documented `silicontrol` interface only.
 - **Do (once authorized, within the authorized scope):** pin the installed
@@ -1009,6 +1019,11 @@ the decision.
   agent, and no model downloads.
   **Decided:** Siliconed is deferred until the Engine provider (M4) is accepted.
   M9 then runs only within the scope above.
+  **M9 scope interpretation (2026-12-08):** the reviewer found no Siliconed
+  sandbox-container entry. After confirming Lamadu was idle, the user
+  explicitly authorized one generation with app-state writes in the reported
+  `~/Library/Application Support/Siliconed` folder, which served as Siliconed's
+  own state container for this run. The authorization covered that generation.
 - **U5 — Engine model store for M4 onward.** A Benchmark-owned Engine store
   needs about 78 GiB for both models. The reference Mac had 58 GiB free on
   2026-12-07, and a FLUX-only store needs about 28 GiB. *Recommendation:* point
@@ -1032,8 +1047,4 @@ the decision.
 
 ### Next action
 
-M9 tooling is ready for Claude review on `spike/m9-siliconed`. After the user
-confirms the real step directly in the reviewer session and Lamadu is idle,
-run the [M9 probe](docs/validation/M9-siliconed.md#reviewer-command) once under
-U4 and complete the validation record from its evidence. U3 uses the G2 Klein
-screening values and the Z-Image policy adopted from M7 on 2026-12-08.
+M9 recommendation awaits the decision owner (adapter approval or not); M1–M9 complete otherwise.
