@@ -325,7 +325,7 @@ fn same_commit_instrumentation_pair_keeps_variant_and_features() {
 
 #[test]
 fn two_builds_finish_abba_with_cold_and_warm_metrics() {
-    let case = Case::new("export_privacy", "ok", false);
+    let case = Case::new("benign_flags", "ok", false);
     let thresholds = fixture_thresholds(&case);
     let (output, summary) = run_with_thresholds(&case, &thresholds);
     assert!(output.status.success(), "{summary}, {}", case.log(0));
@@ -509,6 +509,8 @@ fn two_builds_finish_abba_with_cold_and_warm_metrics() {
 }
 
 fn check_evidence_export(case: &Case, run_id: &str, trials: &[Value]) {
+    let suite: toml::Value = toml::from_str(&fs::read_to_string(&case.suite).unwrap()).unwrap();
+    let suite_revision = suite["suite_revision"].as_integer().unwrap().to_string();
     let collection = case.temp.path().join("evidence");
     let export = || {
         let mut command = case.cli();
@@ -534,20 +536,16 @@ fn check_evidence_export(case: &Case, run_id: &str, trials: &[Value]) {
         assert_eq!(entry["trial_id"], trial["trial_id"]);
         let dir = collection.join(entry["path"].as_str().unwrap());
         let manifest = fs::read_to_string(dir.join("bundle.json")).unwrap();
-        for forbidden in [
-            "/private/",
-            "synthetic-export-secret",
-            "prompts",
-            "stderr",
-            "model_store",
-        ] {
+        for forbidden in ["/private/", "prompts", "stderr", "model_store"] {
             assert!(!manifest.contains(forbidden), "{forbidden}");
         }
         let bundle: Value = serde_json::from_str(&manifest).unwrap();
         assert_eq!(bundle["job_id"], trial["provider_job_id"]);
-        let mut build = trial["provenance"]["provider"]["engine_build"].clone();
-        build["compiler_flags"] = serde_json::json!([]);
-        assert_eq!(bundle["engine"], build);
+        assert_eq!(bundle["suite_revision"], suite_revision);
+        assert_eq!(
+            bundle["engine"],
+            trial["provenance"]["provider"]["engine_build"]
+        );
         assert_eq!(
             bundle["outputs"][0]["artifact"]["sha256"],
             trial["output"]["sha256"]
@@ -652,6 +650,53 @@ fn check_evidence_export(case: &Case, run_id: &str, trials: &[Value]) {
     let (_, result) = json_output(&mut single_export(&inside_store));
     assert_eq!(result["status"], "invalid_destination");
     assert!(!inside_store.exists());
+}
+
+#[test]
+fn private_engine_compiler_flags_refuse_publication() {
+    let case = Case::new("ok", "private_flags", false);
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+    let id = run_id(&summary);
+    let run = case.show(id);
+    let trial = run["trials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|trial| trial["instance_id"] == "candidate" && !trial["output"].is_null())
+        .unwrap();
+    assert_eq!(
+        trial["provenance"]["provider"]["engine_build"]["compiler_flags"],
+        serde_json::json!(["--remap-path-prefix=/private/fixture=public"])
+    );
+    let trial_id = trial["trial_id"].to_string();
+    for selection in [&["--trial", trial_id.as_str()][..], &["--all-eligible"][..]] {
+        let destination = case.temp.path().join("refused-bundle");
+        let (output, response) = json_output(
+            case.cli()
+                .args(["export", id, "--format", "evidence-bundle"])
+                .args(selection)
+                .arg("--output")
+                .arg(&destination),
+        );
+        assert_eq!(output.status.code(), Some(1), "{response}");
+        assert_eq!(response["status"], "private_metadata");
+        assert!(
+            response["detail"]
+                .as_str()
+                .unwrap()
+                .contains("engine.compiler_flags")
+        );
+        assert!(!response.to_string().contains("/private/fixture"));
+        assert!(!destination.exists());
+        assert!(!fs::read_dir(case.temp.path()).unwrap().any(|entry| {
+            entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".resut-evidence-")
+        }));
+    }
 }
 
 #[test]

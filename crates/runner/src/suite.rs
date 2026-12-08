@@ -413,6 +413,10 @@ impl LoadedSuite {
 }
 
 impl Suite {
+    pub(crate) fn revision(&self) -> u32 {
+        self.suite_revision
+    }
+
     pub(crate) fn deadlines(&self) -> impl Iterator<Item = (Phase, u32)> + '_ {
         let limits = &self.deadlines_ms;
         Phase::ALL

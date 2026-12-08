@@ -33,6 +33,18 @@
   corpus, provider source or excluded Engine files were opened. No new
   research handoff or accidental exposure.
 
+### M8 review round 1 continuation
+
+- Claude committed the initial worktree as `309bb0a` and supplied the B1 and
+  N1 findings with pure-tier and stored-data results. The same implementation
+  session continued on `m/M8-export` in the primary checkout at the user's
+  direction.
+- Inputs were the reviewer handoff, the affected Benchmark exporter, suite
+  parser and existing Engine stand-in tests, and the same user-specified M4
+  and M6 records for read-only replay. No new Engine checkout files or
+  research inputs were read. No real providers, GPU work or model stores
+  were used.
+
 ## 2026-12-07 — M6 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed pure tier on

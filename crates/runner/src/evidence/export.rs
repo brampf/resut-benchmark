@@ -169,15 +169,19 @@ fn write_bundle(
             "trial provenance differs from its stored identity",
         ));
     }
-    let mut engine = provider.engine_build.clone().expect("eligible build");
+    let engine = provider.engine_build.as_ref().expect("eligible build");
     if engine["binary_sha256"] != provider.executable_sha256 {
         return Err(Error::new(
             "integrity_failed",
             "Engine build digest differs from the trial pin",
         ));
     }
-    // Compiler flags can hold arbitrary local paths and environment values.
-    engine["compiler_flags"] = json!([]);
+    if contains_private_text(&engine["compiler_flags"]) {
+        return Err(Error::new(
+            "private_metadata",
+            "engine.compiler_flags contains private text",
+        ));
+    }
     let output = trial.output.as_ref().expect("eligible output");
     let bytes = store.read_object(output)?;
     check_png(&bytes)?;
@@ -201,7 +205,7 @@ fn write_bundle(
         "trial_id":trial.trial_id.to_string(),
         "job_id":trial.provider_job_id,
         "suite":suite.digest,
-        "suite_revision":"1",
+        "suite_revision":suite.suite.revision().to_string(),
         "model":effective.get("model"),
         "model_revision":effective.get("model_revision"),
         "engine":engine,

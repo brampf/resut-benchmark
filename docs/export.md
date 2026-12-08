@@ -45,13 +45,15 @@ ID is the content digest because the Benchmark store retains the output's
 digest and size.
 
 The projection excludes prompt text, suite bytes, provider settings, process
-and host diagnostics, machine and runner digests, and local paths. The
-required `compiler_flags` array is empty because compiler flags can contain
-private arguments. The exporter redacts observation reason text containing
-path or recognizable credential syntax and refuses such text in the other
-retained metadata. It refuses PNGs with optional metadata chunks or data
-after IEND so the PNG can retain its original bytes and digest. Revision 1
-export offers no sensitive-diagnostics option.
+and host diagnostics, machine and runner digests, and local paths. Engine
+build identity fields, including `compiler_flags`, are exported as recorded.
+If a flag contains private text, export returns `private_metadata` naming
+`engine.compiler_flags` and publishes no destination. The private-text
+check conservatively treats path, assignment and recognizable credential
+syntax as private. It redacts matching observation reason text and refuses
+such text in other retained metadata. It refuses PNGs with optional metadata
+chunks or data after IEND so the PNG can retain its original bytes and
+digest. Revision 1 export offers no sensitive-diagnostics option.
 
 ## Measurements
 
