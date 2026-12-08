@@ -967,6 +967,52 @@ infeasible records the evidence and stops instead of substituting another.
 - **Stop:** no GUI automation, no license acceptance by an agent, no model
   downloads inside Siliconed, and no writes outside the authorized scope.
 
+### M10 — Engine G7a follow-up: schema refresh, revision 2 export, measurement lease
+
+- **Status:** in progress (started 2026-12-08)
+- **Role:** Codex implementation session (sandboxed) · **Branch:** `m/M10-g7a`
+- **Approval:** the user approved this follow-up ("Yes, after the merge"); the
+  Engine coordinating session reported G7a merged to Engine main as `7c7e9c5`.
+  The revision 2 MFLUX bundle is part of the Engine's G7a acceptance.
+- **Outcome:** the Benchmark accepts replies from G7a Engine builds and from
+  older builds, exports and verifies evidence bundle revision 2 for MFLUX and
+  Diffusers trials with the Engine's provider-neutral producer identity, and
+  holds the Engine measurement lease around Engine measurement blocks where the
+  build supports it (U2, U6; BEN-013, REL-015).
+- **Do:**
+  - Refresh `schemas/engine/v1/` and its fixtures from Engine `7c7e9c5`
+    `schemas/v1/`, add `schemas/v2/evidence-bundle.schema.json` and the revision 2
+    evidence fixtures, update `SHA256SUMS` and `SOURCE_COMMIT`. The new fields
+    are optional with no version bump (Engine decision); replies from older
+    builds stay valid.
+  - Export revision 2 bundles. Engine trials use `producer.kind = "engine"` with
+    the build identity and daemon `job_id`; MFLUX and Diffusers trials use
+    `producer.kind = "external"` with provider, version and only digests the run
+    record actually holds, and no `job_id`. Nothing is fabricated. Which
+    revision Engine trials export by default is the implementer's documented
+    choice. `verify-bundle` reads revisions 1 and 2 and reports any other
+    revision `unsupported`.
+  - Engine adapter: when the build's capabilities or status show the
+    measurement lease, acquire `resut measurement lock HOLDER --ttl-seconds N --json`
+    for each measured block, keep the holder process alive, release it by
+    terminating and reaping it, and record lease acquisition and release in the
+    run record. Builds without the command keep the interim digest pinning
+    (decision 13) and record that no lease was held. If the lease is not usable
+    as published, record why and leave it as a follow-up instead.
+- **Acceptance:** the vendor manifest verifies; every copied Engine fixture,
+  revision 1 and 2, gives its labelled result. A real stored MFLUX trial from the
+  M6 runs exports as revision 2, validates against the Engine v2 schema,
+  verifies, verifies after copying to another root, fails `integrity_failed`
+  after tampering, and passes the secret and absolute-path scan. M8's revision 1
+  Engine exports still verify. Lease handling is covered by deterministic tests
+  with a fake holder (acquire, refusal, early exit, release and reap). A real
+  lease run against a G7a build needs the user's direct confirmation in the
+  reviewer session, with Siliconed and Lamadu idle; otherwise it is recorded as
+  not run.
+- **Stop:** no Engine schema edits from this repository; Engine defects go back
+  to the Engine coordinating session. No new provider installs, GPU or real
+  provider runs without the user's direct confirmation.
+
 ### Decisions (decided by the user on 2026-12-07)
 
 The decision owner accepted every recommendation below ("go with your
@@ -1048,9 +1094,9 @@ the decision.
 
 ### Next action
 
-M1–M9 are done. M9 found no-go for a managed Siliconed adapter until
-Siliconed documents an ownership-safe quit and exclusive queue use; no adapter
-work starts without the decision owner's separate approval. Open follow-ups:
-the Engine-side provider-neutral bundle identity (U2) and measurement lease
-(U6), a second Engine build for a true build-versus-build verdict, and the
-non-blocking items recorded under M5 and M6.
+M1–M9 are done. M10 (Engine G7a follow-up) is in progress with Codex. M9
+found no-go for a managed Siliconed adapter until Siliconed documents an
+ownership-safe quit and exclusive queue use; no adapter work starts without
+the decision owner's separate approval. Other open follow-ups: a second Engine
+build for a true build-versus-build verdict, and the non-blocking items
+recorded under M5 and M6.
