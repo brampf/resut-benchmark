@@ -923,11 +923,25 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M9 — Siliconed resident-provider qualification (conditional)
 
-- **Status:** in progress (go-ahead from the user on 2026-12-07, "Yes, run
-  through M9", within the U4 scope; probe tooling in a sandboxed Codex session,
-  the real `silicontrol` step by the reviewer after the user's direct confirmation)
-- **Role:** Codex implementation session (unsandboxed on the reference Mac) ·
-  **Branch:** `spike/m9-siliconed`
+- **Status:** review (probe ready; real step pending user confirmation)
+- **Role:** Codex implementation session (sandboxed pure tier); Claude reviewer
+  for the unsandboxed reference tier after direct user confirmation.
+  **Branch:** `spike/m9-siliconed` · **Go-ahead:** 2026-12-07 within U4.
+- **Candidate:** `2417f172a144e0de6e9fd6535b8dae1a4430f709`.
+  [Reviewer command and evidence record](docs/validation/M9-siliconed.md)
+- **Checks (sandboxed pure tier):** `bash -n`, `zsh -f -n`, `sh -n` on
+  the probe and `perl -c` on the metadata helper. Eleven temporary stand-in
+  scenarios covered PNG export/decode, the advisory 55% check, busy CPU and
+  queue, a queue change before submission, license/install/readiness stops,
+  generation failure, and outside-container changes after contact or generation.
+  `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings` and
+  `cargo test --locked --workspace` (77 passed).
+- **Known limits:** The initial idle response needs reviewer interpretation.
+  The final JSON comparison and CPU samples cannot reserve the shared queue.
+  Reported paths outside the core census lack a pre-contact baseline. Metadata
+  comparisons cannot prove absence of writes. Live identity, generation,
+  app-state deltas, lifecycle and the go/no-go finding remain pending.
 - **Outcome:** a go/no-go finding on Siliconed as a resident provider, through
   its documented `silicontrol` interface only.
 - **Do (once authorized, within the authorized scope):** pin the installed
@@ -1018,4 +1032,8 @@ the decision.
 
 ### Next action
 
-M8 is done. M9 (Siliconed resident-provider qualification) starts under the user's 2026-12-07 go-ahead, within the U4 scope. Its real step (launching Siliconed and one Z-Image generation through `silicontrol`) runs only after the user confirms it directly in the reviewer session and no other project's Siliconed jobs are running. U3 is fully decided: Klein uses the G2 screening values; Z-Image uses the M7 policy adopted on 2026-12-08.
+M9 tooling is ready for Claude review on `spike/m9-siliconed`. After the user
+confirms the real step directly in the reviewer session and Lamadu is idle,
+run the [M9 probe](docs/validation/M9-siliconed.md#reviewer-command) once under
+U4 and complete the validation record from its evidence. U3 uses the G2 Klein
+screening values and the Z-Image policy adopted from M7 on 2026-12-08.
