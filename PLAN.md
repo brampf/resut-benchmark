@@ -923,11 +923,35 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M9 — Siliconed resident-provider qualification (conditional)
 
-- **Status:** in progress (go-ahead from the user on 2026-12-07, "Yes, run
-  through M9", within the U4 scope; probe tooling in a sandboxed Codex session,
-  the real `silicontrol` step by the reviewer after the user's direct confirmation)
-- **Role:** Codex implementation session (unsandboxed on the reference Mac) ·
-  **Branch:** `spike/m9-siliconed`
+- **Status:** done (approved by Claude on 2026-12-08; finding: no-go for a managed resident adapter with the current interface; merged to `main`)
+- **Role:** Codex implementation session (sandboxed pure tier); Claude reviewer
+  for the unsandboxed reference tier after direct user confirmation.
+  **Branch:** `spike/m9-siliconed` · **Go-ahead:** 2026-12-07 within U4.
+- **Probe candidate:** `2417f172a144e0de6e9fd6535b8dae1a4430f709`. Claude
+  approved it on 2026-12-08 with no blocking findings.
+- **Reference tier (Claude, 2026-12-08):** After direct user confirmation, the
+  reviewer exported and decoded one Z-Image Turbo PNG from Siliconed 0.35
+  (734), Compact 8-bit. The app and worker stayed resident. The helper exited 0.
+  The probe exited 1 because its sandbox-container classification flagged four
+  changes in the reported Application Support folder the user had approved for
+  this run. [Validation and evidence manifest](docs/validation/M9-siliconed.md)
+- **Recommendation:** no-go for a managed resident adapter with the current
+  interface. Reconsider after documented ownership-safe quit and termination
+  verification, exclusive use during runs, and pinning the app, helper and model
+  variant. User-provisioned Standard is needed if BF16 weight parity is a goal.
+- **Checks (sandboxed pure tier):** `bash -n`, `zsh -f -n`, `sh -n` on
+  the probe and `perl -c` on the metadata helper. Eleven temporary stand-in
+  scenarios covered PNG export/decode, the advisory 55% check, busy CPU and
+  queue, a queue change before submission, license/install/readiness stops,
+  generation failure, and outside-container changes after contact or generation.
+  `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings` and
+  `cargo test --locked --workspace` (77 passed).
+- **Known limits:** The initial idle response needs reviewer interpretation.
+  The final JSON comparison and CPU samples cannot reserve the shared queue.
+  The reported folder lacks a pre-contact baseline. Metadata comparisons
+  cannot establish the absence of writes outside their coverage. One smoke
+  generation cannot establish repeatable U3 recovery or benchmark timing.
 - **Outcome:** a go/no-go finding on Siliconed as a resident provider, through
   its documented `silicontrol` interface only.
 - **Do (once authorized, within the authorized scope):** pin the installed
@@ -995,6 +1019,11 @@ the decision.
   agent, and no model downloads.
   **Decided:** Siliconed is deferred until the Engine provider (M4) is accepted.
   M9 then runs only within the scope above.
+  **M9 scope interpretation (2026-12-08):** the reviewer found no Siliconed
+  sandbox-container entry. After confirming Lamadu was idle, the user
+  explicitly authorized one generation with app-state writes in the reported
+  `~/Library/Application Support/Siliconed` folder, which served as Siliconed's
+  own state container for this run. The authorization covered that generation.
 - **U5 — Engine model store for M4 onward.** A Benchmark-owned Engine store
   needs about 78 GiB for both models. The reference Mac had 58 GiB free on
   2026-12-07, and a FLUX-only store needs about 28 GiB. *Recommendation:* point
@@ -1018,4 +1047,9 @@ the decision.
 
 ### Next action
 
-M8 is done. M9 (Siliconed resident-provider qualification) starts under the user's 2026-12-07 go-ahead, within the U4 scope. Its real step (launching Siliconed and one Z-Image generation through `silicontrol`) runs only after the user confirms it directly in the reviewer session and no other project's Siliconed jobs are running. U3 is fully decided: Klein uses the G2 screening values; Z-Image uses the M7 policy adopted on 2026-12-08.
+M1–M9 are done. M9 found no-go for a managed Siliconed adapter until
+Siliconed documents an ownership-safe quit and exclusive queue use; no adapter
+work starts without the decision owner's separate approval. Open follow-ups:
+the Engine-side provider-neutral bundle identity (U2) and measurement lease
+(U6), a second Engine build for a true build-versus-build verdict, and the
+non-blocking items recorded under M5 and M6.

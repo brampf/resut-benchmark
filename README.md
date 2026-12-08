@@ -326,6 +326,14 @@ printf 'Compare exit %s\n' "$compare_status"
 Review each phase and metric. In particular, short startup samples can
 produce an inconclusive verdict even in an A/A control.
 
+## Siliconed qualification
+
+The M9 reviewer generated one valid Z-Image Turbo PNG with Siliconed 0.35
+(734) on the reference Mac. The recommendation is no-go for a managed resident
+adapter because the documented interface has no ownership-safe app teardown
+and Siliconed shares its queue with Lamadu.
+[Validation and reviewer command](docs/validation/M9-siliconed.md)
+
 ## Export and verify evidence
 
 Select an Engine generation trial by its numeric ID from `runs show`, or
