@@ -923,8 +923,9 @@ infeasible records the evidence and stops instead of substituting another.
 
 ### M9 — Siliconed resident-provider qualification (conditional)
 
-- **Status:** todo (deferred by U4 until M4 is accepted; then starts within the
-  U4 scope after the decision owner's go-ahead for this milestone)
+- **Status:** in progress (go-ahead from the user on 2026-12-07, "Yes, run
+  through M9", within the U4 scope; probe tooling in a sandboxed Codex session,
+  the real `silicontrol` step by the reviewer after the user's direct confirmation)
 - **Role:** Codex implementation session (unsandboxed on the reference Mac) ·
   **Branch:** `spike/m9-siliconed`
 - **Outcome:** a go/no-go finding on Siliconed as a resident provider, through
