@@ -1,5 +1,31 @@
 # Session provenance
 
+## 2026-12-08 — M7 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed pure tier on
+  `m/M7-z-image-recovery` from `11a1002`. M7 go-ahead was given 2026-12-07.
+- Inputs: supplied AGENTS.md, full PLAN.md, README, change log, this ledger,
+  the G2 validation, M4–M6 adapter contracts, existing suites, Cargo workspace,
+  Benchmark adapter, host, execution, store, reporting and stand-in code, and
+  checked-in Engine revision 1 schema and fixture copies. Workflow inputs were
+  the brampf Rust development and Cargo skills.
+- G2 handoff below consumed metadata and declared machine-readable outputs
+  under ignored `artifacts/g2/`. The only draft excerpt read was the
+  benchmark-owned G2 runner's MFLUX launch flags. No research workspace,
+  provider source, Engine checkout, model store, Hub cache or venv was opened.
+  No GPU, real provider, workspace GPU lock or system settings were used.
+  New runtime tests used injected host snapshots, owned stand-ins and
+  temporary paths. No accidental exposure observed.
+- Raw G2 handoff hashes and sanitization:
+
+  | G2 input relative to `artifacts/g2/` | SHA-256 | Retained data |
+  | --- | --- | --- |
+  | `z-image-verified-files.json` | `437adf341f541dcedce85963270beb579021f3d298afc1b307ba05bd68eb19f7` | Copied byte-for-byte to `schemas/providers/z-image-turbo-g2-inventory.json`. Contains only public repository/revision, relative filenames, byte counts and hashes. |
+  | `providers-unsandboxed/mflux-generate-z-image-turbo-help.stdout` | `50a79df15fe63c98dbec2dae374ee4116ec3b54913a7dec4d57b1f52b34c0248` | Consulted public options, no transcript copied. |
+  | `providers-unsandboxed/diffusers-api.stdout` | `aa8f3f5ffcdae72a2e94086f9ee0571a1d753591555dc609f6ce58a27bb5267d` | Consulted public pipeline signature, no transcript copied. |
+  | `smoke-z-image/mflux-smoke/image.metadata.json` | `1cd1e62cc0d8293f9b54220d327879d65d147cf62bb41ecba82257b4023a31d0` | Kept contract fields, substituted `SNAPSHOT` for the absolute path and removed timestamp and timing. Fixture SHA-256 `0f765f778f05ef20415f8e60bd3f493dcb606c5cf60cd92bce87afd4c7df4d7b`. |
+  | `smoke-z-image-diffusers/diffusers-smoke/stdout.txt` | `5f883261217f2f370cd2cd9d21831528804cc7a82f6e7d3276506ac4f750b575` | Selected result fields, dropped the extra scheduler configuration and added Benchmark result revision and provider version. Fixture SHA-256 `0c3854d6cea7f0aff5a4d7d403105e1a44fb4759c666877789826f572ab6fc70`. |
+
 ## 2026-12-07 — M6 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). Sandboxed pure tier on

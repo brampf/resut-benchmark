@@ -40,8 +40,9 @@ warmup trials carry the warmup exclusion flag.
 
 ## Records and resume
 
-The [run JSON Schema](../../schemas/benchmark/v3/run.schema.json) identifies
-`run_revision = 3`. The current runner also reads
+The [run JSON Schema](../../schemas/benchmark/v4/run.schema.json) identifies
+`run_revision = 4`. The current runner also reads
+[revision 3 records](../../schemas/benchmark/v3/run.schema.json) and
 [revision 2](../../schemas/benchmark/v2/run.schema.json). A run stores the exact suite copy by SHA-256, the
 absolute source path for local resume checks, the schedule, environment and
 provider identities. Each trial carries its own ID, suite-local instance
@@ -183,6 +184,14 @@ for scheduling and excluded from statistics. A trial's displayed
 `host_compromised` flag includes pre-block and post-teardown findings
 without rewriting its committed data. Provider and cleanup failures
 still stop the run regardless of host policy.
+
+Observation studies select `on_recovery_failure = "record"` and declare a
+`study_sample_interval_ms`. Revision 4 retains in-block samples and the
+teardown polling series with elapsed time and measured recovery outcome.
+Memory recovery failures allow the next block. Process activity, thermal
+and power checks still apply. The run carries the study label, and timing
+comparisons refuse it.
+[Study method and limitations](../validation/M7-z-image-recovery.md)
 
 The optional `cooperating_lock` file is held by the same worker
 before provider discovery through teardown and host recovery. Both

@@ -13,11 +13,14 @@ use std::{
     ffi::CStr,
     io,
     mem::{MaybeUninit, size_of},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[derive(
+    Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Level {
     Normal,
@@ -55,8 +58,12 @@ pub(crate) struct HostSnapshot {
     pub(crate) power_assertions: Option<PowerSnapshot>,
 }
 
-pub(crate) trait HostProbe {
+pub(crate) trait HostProbe: Send {
     fn snapshot(&mut self, policy: &HostPolicy, owned: &[OwnedProcess]) -> HostSnapshot;
+
+    fn memory_sample(&mut self, start: Instant) -> MemorySample {
+        MemorySample::from_snapshot(self.snapshot(&HostPolicy::default(), &[]), start)
+    }
 }
 
 pub(crate) struct PoweredHost<'a> {
@@ -78,6 +85,10 @@ impl<'a> PoweredHost<'a> {
 }
 
 impl HostProbe for PoweredHost<'_> {
+    fn memory_sample(&mut self, start: Instant) -> MemorySample {
+        self.probe.memory_sample(start)
+    }
+
     fn snapshot(&mut self, policy: &HostPolicy, owned: &[OwnedProcess]) -> HostSnapshot {
         let mut state = self.probe.snapshot(policy, owned);
         state.power_assertions = self.power.as_ref().map(RunPower::snapshot);
@@ -96,6 +107,25 @@ impl HostSnapshot {
 pub(crate) struct MacHost;
 
 impl HostProbe for MacHost {
+    fn memory_sample(&mut self, start: Instant) -> MemorySample {
+        MemorySample {
+            observed_at_unix_ms: now().expect("run requires a valid wall clock"),
+            elapsed_ms: elapsed_ms(start),
+            pressure: snapshot(
+                sysctl::<i32>(c"kern.memorystatus_vm_pressure_level")
+                    .and_then(|value| level(value, [1, 2, 4])),
+                Unit::Level,
+                Source::MemorystatusPressureSysctl,
+            ),
+            free_memory: snapshot(free_memory(), Unit::Percent, Source::MemorystatusGetLevel),
+            swap_used: snapshot(
+                sysctl::<SwapUsage>(c"vm.swapusage").map(|usage| usage.used),
+                Unit::Bytes,
+                Source::SwapUsageSysctl,
+            ),
+        }
+    }
+
     fn snapshot(&mut self, policy: &HostPolicy, owned: &[OwnedProcess]) -> HostSnapshot {
         let active_competitors = (!policy.active_competing_process_names.is_empty()).then(|| {
             process_list(
@@ -119,21 +149,12 @@ impl HostProbe for MacHost {
                 },
             )
         });
-        let observed_at_unix_ms = now().expect("run requires a valid wall clock");
+        let memory = self.memory_sample(Instant::now());
         HostSnapshot {
-            observed_at_unix_ms,
-            pressure: snapshot(
-                sysctl::<i32>(c"kern.memorystatus_vm_pressure_level")
-                    .and_then(|value| level(value, [1, 2, 4])),
-                Unit::Level,
-                Source::MemorystatusPressureSysctl,
-            ),
-            free_memory: snapshot(free_memory(), Unit::Percent, Source::MemorystatusGetLevel),
-            swap_used: snapshot(
-                sysctl::<SwapUsage>(c"vm.swapusage").map(|usage| usage.used),
-                Unit::Bytes,
-                Source::SwapUsageSysctl,
-            ),
+            observed_at_unix_ms: memory.observed_at_unix_ms,
+            pressure: memory.pressure,
+            free_memory: memory.free_memory,
+            swap_used: memory.swap_used,
             thermal: snapshot(thermal(), Unit::Level, Source::IopmThermalWarningLevel),
             competitors: process_list(
                 competing_processes(&policy.competing_process_names, owned),
@@ -306,7 +327,7 @@ pub(crate) fn check(
     let mut violations = Vec::new();
     update_violations(&mut violations, &initial, baseline, policy);
     let mut final_snapshot = None;
-    while !violations.is_empty() && !cancelled() {
+    while violates_admission(&violations, policy) && !cancelled() {
         let remaining = deadline.saturating_duration_since(Instant::now());
         let Some(pause) = remaining.checked_sub(activity_window(policy)) else {
             break;
@@ -329,6 +350,190 @@ pub(crate) fn check(
         elapsed_ms: start.elapsed().as_millis() as u64,
         violations,
     }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MemorySample {
+    pub observed_at_unix_ms: u64,
+    pub elapsed_ms: u64,
+    pub pressure: Metric<Level>,
+    pub free_memory: Metric<u32>,
+    pub swap_used: Metric<u64>,
+}
+
+impl MemorySample {
+    pub(crate) fn from_snapshot(state: HostSnapshot, start: Instant) -> Self {
+        Self {
+            observed_at_unix_ms: state.observed_at_unix_ms,
+            elapsed_ms: elapsed_ms(start),
+            pressure: state.pressure,
+            free_memory: state.free_memory,
+            swap_used: state.swap_used,
+        }
+    }
+
+    pub(crate) fn recovered(
+        &self,
+        baseline: Option<u64>,
+        swap_limit: u64,
+        free_floor: u8,
+    ) -> Option<bool> {
+        Some(
+            self.swap_used.value()?.saturating_sub(baseline?) <= swap_limit
+                && *self.free_memory.value()? >= u32::from(free_floor),
+        )
+    }
+}
+
+fn elapsed_ms(start: Instant) -> u64 {
+    start.elapsed().as_millis() as u64
+}
+
+pub(crate) fn sample_block<T>(
+    probe: &mut dyn HostProbe,
+    interval_ms: Option<u32>,
+    operation: impl FnOnce() -> T,
+) -> (T, Vec<MemorySample>) {
+    let Some(interval_ms) = interval_ms else {
+        return (operation(), Vec::new());
+    };
+    let interval = Duration::from_millis(interval_ms.into());
+    let start = Instant::now();
+    let mut samples = vec![probe.memory_sample(start)];
+    let result = thread::scope(|scope| {
+        let (stop, keep_sampling) = mpsc::channel::<()>();
+        let samples = &mut samples;
+        let sampler = scope.spawn(move || {
+            while let Err(mpsc::RecvTimeoutError::Timeout) = keep_sampling.recv_timeout(interval) {
+                samples.push(probe.memory_sample(start));
+            }
+            samples.push(probe.memory_sample(start));
+        });
+        let result = operation();
+        drop(stop);
+        sampler.join().expect("host sampler panicked");
+        result
+    });
+    (result, samples)
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RecoveryOutcome {
+    Recovered,
+    WindowExpired,
+    Unavailable,
+    Interrupted,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Recovery {
+    pub samples: Vec<MemorySample>,
+    pub outcome: RecoveryOutcome,
+    pub time_to_recovery_ms: Option<u64>,
+    pub elapsed_ms: u64,
+}
+
+pub(crate) fn study_recovery(
+    probe: &mut dyn HostProbe,
+    policy: &HostPolicy,
+    owned: &[OwnedProcess],
+    baseline: &HostSnapshot,
+    cancelled: &dyn Fn() -> bool,
+    start: Instant,
+) -> (HostCheck, Recovery) {
+    let window = u64::from(policy.recovery_timeout_ms);
+    let deadline = start + Duration::from_millis(window);
+    let interval = Duration::from_millis(
+        policy
+            .study_sample_interval_ms
+            .expect("study interval")
+            .into(),
+    );
+    let mut samples = vec![probe.memory_sample(start)];
+    let initial = probe.snapshot(policy, owned);
+    let mut violations = Vec::new();
+    update_violations(&mut violations, &initial, baseline, policy);
+    samples.push(MemorySample::from_snapshot(initial.clone(), start));
+    let mut final_snapshot = None;
+    let memory_recovered = |sample: &MemorySample| {
+        sample.recovered(
+            baseline.swap_used.value().copied(),
+            policy.maximum_swap_increase_bytes,
+            policy.minimum_free_memory_percent,
+        )
+    };
+    let mut recovered_at = samples
+        .iter()
+        .find(|sample| sample.elapsed_ms <= window && memory_recovered(sample) == Some(true))
+        .map(|sample| sample.elapsed_ms);
+    let mut next = start + interval;
+    while (recovered_at.is_none() || !violations.is_empty()) && !cancelled() {
+        let now = Instant::now();
+        let target = next.min(deadline);
+        // Keep cancellation responsive during a long polling interval.
+        if target > now {
+            thread::sleep((target - now).min(Duration::from_millis(100)));
+            continue;
+        }
+        next = now + interval;
+        if now + activity_window(policy) < deadline {
+            let current = probe.snapshot(policy, owned);
+            update_violations(&mut violations, &current, baseline, policy);
+            samples.push(MemorySample::from_snapshot(current.clone(), start));
+            final_snapshot = Some(current);
+        } else {
+            samples.push(probe.memory_sample(start));
+        }
+        let last = samples.last().expect("polled");
+        if last.elapsed_ms <= window && memory_recovered(last) == Some(true) {
+            recovered_at.get_or_insert(last.elapsed_ms);
+        }
+        if now >= deadline {
+            break;
+        }
+    }
+    let elapsed_ms = elapsed_ms(start);
+    let outcome = if recovered_at.is_some() {
+        RecoveryOutcome::Recovered
+    } else if cancelled() {
+        RecoveryOutcome::Interrupted
+    } else if samples.last().and_then(memory_recovered).is_none() {
+        RecoveryOutcome::Unavailable
+    } else {
+        RecoveryOutcome::WindowExpired
+    };
+    (
+        HostCheck {
+            initial,
+            final_snapshot,
+            elapsed_ms,
+            violations,
+        },
+        Recovery {
+            samples,
+            outcome,
+            time_to_recovery_ms: recovered_at,
+            elapsed_ms,
+        },
+    )
+}
+
+pub(crate) fn violates_admission(violations: &[Violation], policy: &HostPolicy) -> bool {
+    if !policy.study() {
+        return !violations.is_empty();
+    }
+    violations.iter().any(|violation| {
+        matches!(
+            violation,
+            Violation::ThermalWarning
+                | Violation::CompetingProcesses
+                | Violation::ActiveCompetingProcesses
+                | Violation::PowerAssertions
+        )
+    })
 }
 
 fn update_violations(

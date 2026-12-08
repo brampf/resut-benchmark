@@ -146,6 +146,17 @@ fn identity(provider: &ProviderIdentity) -> Identity {
 
 pub(crate) fn report(store: &Store, id: &str, html: bool, mut out: impl Write) -> Result<()> {
     let run = Run::load(store, id)?;
+    if run.record.host_policy.study() {
+        if html {
+            return Err(crate::bench_error::Error::invalid(format!(
+                "{}. Use study or report --format json.",
+                crate::suite::STUDY_LABEL
+            )));
+        }
+        serde_json::to_writer_pretty(&mut out, &crate::study::analyze(store, &[id.into()], None)?)?;
+        writeln!(out)?;
+        return Ok(());
+    }
     let evidence = Evidence::collect(&run, true)?;
     let schedule = run.suite.suite.schedule();
     let mut cases = evidence.cases;
@@ -263,7 +274,11 @@ fn trial_view(
         .filter(|_| {
             matches!(
                 trial.provenance.output_source,
-                Some(OutputSource::EngineVerifiedArtifact | OutputSource::KleinDecodedPng)
+                Some(
+                    OutputSource::EngineVerifiedArtifact
+                        | OutputSource::KleinDecodedPng
+                        | OutputSource::ZImageDecodedPng
+                )
             )
         })
         .map(|output| resut_bench_reporting::Image {

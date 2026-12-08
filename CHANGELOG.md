@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add offline pinned Z-Image Turbo study workloads for Engine, MFLUX and
+  Diffusers, including cold daemon epochs and alternating model epochs.
+- Record in-block host observations and post-teardown recovery polling in run
+  revision 4. Study runs preserve failed recovery, support host-policy replay,
+  and are ineligible for timing comparisons. Older run records remain readable.
 - Add the macOS Rust workspace and `resut-bench engines discover --json` and
   `resut-bench probe --provider mock`.
 - Exercise per-invocation and resident provider lifecycles with an external

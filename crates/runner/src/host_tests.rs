@@ -339,10 +339,10 @@ fn unavailable_host_and_memory_observations_keep_their_reason() {
 }
 
 struct FakeAssertions {
-    held: std::cell::RefCell<BTreeSet<u32>>,
-    released: std::cell::RefCell<Vec<u32>>,
+    held: std::sync::Mutex<BTreeSet<u32>>,
+    released: std::sync::Mutex<Vec<u32>>,
     system: Vec<Option<bool>>,
-    calls: std::cell::Cell<usize>,
+    calls: std::sync::atomic::AtomicUsize,
     deny_idle: bool,
 }
 
@@ -358,8 +358,8 @@ impl FakeAssertions {
     }
 
     fn assert_released(&self, expected: &[u32]) {
-        assert!(self.held.borrow().is_empty());
-        assert_eq!(&*self.released.borrow(), expected);
+        assert!(self.held.lock().unwrap().is_empty());
+        assert_eq!(&*self.released.lock().unwrap(), expected);
     }
 }
 
@@ -372,24 +372,25 @@ impl AssertionApi for FakeAssertions {
             }
             AssertionKind::IdleSystem => 2,
         };
-        assert!(self.held.borrow_mut().insert(id));
+        assert!(self.held.lock().unwrap().insert(id));
         Ok(id)
     }
 
     fn release(&self, id: u32) {
-        assert!(self.held.borrow_mut().remove(&id));
-        self.released.borrow_mut().push(id);
+        assert!(self.held.lock().unwrap().remove(&id));
+        self.released.lock().unwrap().push(id);
     }
 
     fn system_display(&self) -> io::Result<bool> {
-        assert!(self.held.borrow().contains(&1));
-        let index = self.calls.get();
-        self.calls.set(index + 1);
+        assert!(self.held.lock().unwrap().contains(&1));
+        let index = self
+            .calls
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.system[index].ok_or_else(|| io::Error::other("system display status unreadable"))
     }
 
     fn active(&self, id: u32) -> io::Result<bool> {
-        Ok(self.held.borrow().contains(&id))
+        Ok(self.held.lock().unwrap().contains(&id))
     }
 }
 
@@ -419,7 +420,10 @@ fn keep_awake_assertions_are_held_through_every_boundary_and_released_after_succ
             );
         }
     }
-    assert_eq!(assertions.calls.get(), 5);
+    assert_eq!(
+        assertions.calls.load(std::sync::atomic::Ordering::Relaxed),
+        5
+    );
     assertions.assert_released(&[1, 2]);
 }
 
@@ -468,4 +472,253 @@ fn losing_the_display_assertion_refuses_block_admission() {
         [Violation::PowerAssertions]
     );
     assertions.assert_released(&[1, 2]);
+}
+
+struct StudyHost {
+    boundaries: usize,
+    last_sample_ms: u128,
+}
+
+const SWAP_PEAK: u64 = 512 * 1024 * 1024 + 1;
+
+impl HostProbe for StudyHost {
+    fn snapshot(
+        &mut self,
+        _policy: &crate::suite::HostPolicy,
+        owned: &[OwnedProcess],
+    ) -> HostSnapshot {
+        assert!(owned.is_empty());
+        self.boundaries += 1;
+        state((self.boundaries == 3).then_some(Violation::SwapGrowth))
+    }
+
+    fn memory_sample(&mut self, start: std::time::Instant) -> host::MemorySample {
+        let elapsed_ms = start.elapsed().as_millis();
+        let over_limit = self.boundaries == 3
+            || self.boundaries == 2 && (elapsed_ms >= 100 || self.last_sample_ms >= 100);
+        self.last_sample_ms = elapsed_ms;
+        let mut sample = state(over_limit.then_some(Violation::SwapGrowth));
+        if over_limit {
+            sample.pressure = state(Some(Violation::MemoryPressure)).pressure;
+            sample.free_memory = state(Some(Violation::FreeMemory)).free_memory;
+        }
+        host::MemorySample::from_snapshot(sample, start)
+    }
+}
+
+#[test]
+fn study_preserves_failed_recovery_continues_and_reports_only_host_evidence() {
+    let binary = std::env::current_exe().unwrap();
+    let target = binary.parent().unwrap().parent().unwrap();
+    let mock = target.join("mock-provider");
+    let temp = tempfile::tempdir_in(target).unwrap();
+    let path = temp.path().join("suite.toml");
+    let scenario = temp.path().join("scenario.json");
+    fs::write(&scenario, r#"{"speed_factor":0.004}"#).unwrap();
+    fs::write(
+        &path,
+        format!(
+            r#"
+suite_revision = 1
+comparison_category = "regression"
+rounds = 3
+warmups = 0
+repetitions = 1
+cooperating_lock = "fixture.lock"
+[workload]
+model = "test"
+model_revision = "v1"
+prompts = ["host controls"]
+seeds = [42]
+width = 16
+height = 16
+steps = 1
+scheduler = "mock"
+precision = "mock"
+[host_policy]
+on_recovery_failure = "record"
+recovery_timeout_ms = 25
+study_sample_interval_ms = 250
+[[providers]]
+id = "test"
+adapter = "mock"
+executable = {mock:?}
+[providers.settings]
+scenario = {scenario:?}
+"#
+        ),
+    )
+    .unwrap();
+    let mut store = Store::writer(&temp.path().join("data")).unwrap();
+    let summary = start_run(
+        &mut store,
+        LoadedSuite::read(&path, None).unwrap(),
+        &path,
+        None,
+        &mut StudyHost {
+            boundaries: 0,
+            last_sample_ms: 0,
+        },
+        &MacAssertions,
+        &|| false,
+    )
+    .unwrap();
+    assert_eq!(summary.status, RunStatus::Complete);
+    assert_eq!(summary.study_label, Some(STUDY_LABEL));
+    let run = store.show(&summary.run_id).unwrap();
+    let schema = serde_json::from_str(include_str!(
+        "../../../schemas/benchmark/v4/run.schema.json"
+    ))
+    .unwrap();
+    jsonschema::validator_for(&schema)
+        .unwrap()
+        .validate(&json!(run))
+        .unwrap();
+    assert_eq!(run.study_label.as_deref(), Some(STUDY_LABEL));
+    assert_eq!(run.finished_blocks, 3);
+    assert_eq!(run.trials.len(), 3);
+    assert!(
+        run.block_results
+            .iter()
+            .all(|block| block.excluded_from_statistics)
+    );
+    let first = &run.block_results[0];
+    assert!(first.host_samples.len() >= 3);
+    assert_eq!(*first.host_samples[0].swap_used.value().unwrap(), 100);
+    assert_eq!(
+        *first.host_samples[1].swap_used.value().unwrap(),
+        SWAP_PEAK + 100
+    );
+    assert!(first.host_samples[1].elapsed_ms >= 250);
+    assert!(
+        first
+            .host_samples
+            .windows(2)
+            .all(|pair| pair[0].elapsed_ms <= pair[1].elapsed_ms)
+    );
+    assert!(
+        first
+            .host_samples
+            .iter()
+            .all(|sample| sample.observed_at_unix_ms > 0)
+    );
+    let recovery = first.recovery.as_ref().unwrap();
+    assert_eq!(recovery.outcome, host::RecoveryOutcome::WindowExpired);
+    assert_eq!(recovery.time_to_recovery_ms, None);
+    assert!(recovery.elapsed_ms >= 25);
+    assert!(recovery.samples.len() >= 3);
+    assert_eq!(first.host_after[0].violations, [Violation::SwapGrowth]);
+
+    let replay_policy = temp.path().join("policy.toml");
+    fs::write(&replay_policy, format!(
+        "maximum_swap_increase_bytes = {SWAP_PEAK}\nminimum_free_memory_percent = 14\nrecovery_timeout_ms = 25\n"
+    )).unwrap();
+    let policy = crate::study::RecoveryPolicy::read(&replay_policy).unwrap();
+    let analysis =
+        crate::study::analyze(&store, std::slice::from_ref(&run.run_id), Some(policy)).unwrap();
+    let table = &analysis["tables"][0];
+    assert_eq!(analysis["label"], STUDY_LABEL);
+    assert_eq!(table["repeatability"]["pattern"], "mixed");
+    assert_eq!(
+        table["replay_repeatability"]["pattern"],
+        "repeated_recovery"
+    );
+    let first = &table["blocks"][0];
+    assert_eq!(first["peak_swap_growth_bytes"], SWAP_PEAK);
+    assert_eq!(
+        first["post_teardown_swap_delta_from_baseline_bytes"],
+        SWAP_PEAK
+    );
+    assert_eq!(first["minimum_free_memory_percent"], 14);
+    assert_eq!(first["maximum_pressure"], "warning");
+    assert_eq!(first["recovered"], false);
+    assert_eq!(first["replay"]["recovered"], true);
+    assert_eq!(table["blocks"][1]["preceding_instance"], "test");
+    assert!(table["blocks"][1]["time_to_recovery_ms"].as_u64().unwrap() < 25);
+
+    let mut report = Vec::new();
+    crate::reporting::report(&store, &run.run_id, false, &mut report).unwrap();
+    let report: Value = serde_json::from_slice(&report).unwrap();
+    assert!(report.get("summaries").is_none());
+    assert_eq!(report["label"], STUDY_LABEL);
+    let error = crate::reporting::compare(
+        &store,
+        crate::reporting::Selection::Within {
+            run: run.run_id,
+            baseline: "a".into(),
+            candidate: "b".into(),
+        },
+        &temp.path().join("absent.toml"),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(error.status, "invalid_comparison");
+    assert_eq!(error.detail, STUDY_LABEL);
+}
+
+#[test]
+fn study_recovery_times_use_swap_and_free_memory_and_keep_the_polling_series() {
+    struct Polls {
+        state: HostSnapshot,
+        polling: VecDeque<HostSnapshot>,
+    }
+    impl HostProbe for Polls {
+        fn snapshot(
+            &mut self,
+            _policy: &crate::suite::HostPolicy,
+            _owned: &[OwnedProcess],
+        ) -> HostSnapshot {
+            self.state = self
+                .polling
+                .pop_front()
+                .unwrap_or_else(|| self.state.clone());
+            self.state.clone()
+        }
+        fn memory_sample(&mut self, start: std::time::Instant) -> host::MemorySample {
+            host::MemorySample::from_snapshot(self.state.clone(), start)
+        }
+    }
+
+    let normal = state(None);
+    let over = state(Some(Violation::SwapGrowth));
+    let low = state(Some(Violation::FreeMemory));
+    let policy = crate::suite::HostPolicy {
+        on_recovery_failure: RecoveryFailure::Record,
+        study_sample_interval_ms: Some(250),
+        recovery_timeout_ms: 900,
+        ..Default::default()
+    };
+    let mut immediate = Polls {
+        state: normal.clone(),
+        polling: VecDeque::new(),
+    };
+    let (_, recovery) = host::study_recovery(
+        &mut immediate,
+        &policy,
+        &[],
+        &normal,
+        &|| false,
+        std::time::Instant::now(),
+    );
+    assert_eq!(recovery.outcome, host::RecoveryOutcome::Recovered);
+    assert_eq!(recovery.time_to_recovery_ms, Some(0));
+
+    let mut slow = Polls {
+        state: over,
+        polling: [low, normal.clone()].into(),
+    };
+    let (screen, recovery) = host::study_recovery(
+        &mut slow,
+        &policy,
+        &[],
+        &normal,
+        &|| false,
+        std::time::Instant::now(),
+    );
+    assert_eq!(recovery.outcome, host::RecoveryOutcome::Recovered);
+    assert!(recovery.time_to_recovery_ms.unwrap() >= 250);
+    assert_eq!(recovery.samples.len(), 3);
+    assert_eq!(recovery.samples[1].free_memory.value(), Some(&14));
+    assert_eq!(recovery.samples[2].free_memory.value(), Some(&15));
+    assert!(screen.violations.is_empty());
 }

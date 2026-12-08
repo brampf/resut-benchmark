@@ -1,0 +1,77 @@
+suite_revision = 1
+comparison_category = "practical_performance"
+rounds = 4
+warmups = 0
+repetitions = 1
+cooperating_lock = "../../../logs/gpu.lock"
+
+[workload]
+model = "Tongyi-MAI/Z-Image-Turbo"
+model_revision = "f332072aa78be7aecdf3ee76d5c247082da564a6"
+prompts = ["A blue ceramic mug on a wooden table in morning light."]
+seeds = [42]
+width = 512
+height = 512
+steps = 9
+scheduler = "provider_default"
+precision = "bf16"
+profile = "reference"
+guidance = 0.0
+
+[alternate_workload]
+model = "black-forest-labs/FLUX.2-klein-4B"
+model_revision = "e7b7dc27f91deacad38e78976d1f2b499d76a294"
+prompts = ["A blue ceramic mug on a wooden table in morning light."]
+seeds = [42]
+width = 512
+height = 512
+steps = 4
+scheduler = "flux2_euler"
+precision = "bf16"
+profile = "reference"
+guidance = 1.0
+
+[host_policy]
+keep_awake = true
+minimum_free_memory_percent = 15
+maximum_swap_increase_bytes = 536870912
+require_no_thermal_warning = true
+recovery_timeout_ms = 180000
+study_sample_interval_ms = 1000
+on_recovery_failure = "record"
+competing_process_names = ["resutd"]
+active_competing_process_names = [
+    "WallpaperAerialsExtension", "ScreenSaverEngine", "legacyScreenSaver",
+    "Siliconed", "silicore-worker",
+]
+# 10% of one logical CPU allows idle helpers and catches sustained work.
+active_competitor_min_cpu_percent = 10
+active_competitor_window_ms = 250
+
+[deadlines_ms]
+discover = 10000
+capabilities = 10000
+preflight = 300000
+verify_termination = 10000
+start = 30000
+generate = 300000
+stop = 30000
+
+[[providers]]
+id = "diffusers-z-image"
+adapter = "diffusers"
+executable = "../../build/venvs/diffusers/bin/python"
+
+[providers.settings]
+entry_point = "../../adapters/python/z_image.py"
+snapshot = "../../build/z-image-snapshot/f332072aa78be7aecdf3ee76d5c247082da564a6"
+
+[[providers]]
+id = "diffusers-klein"
+adapter = "diffusers"
+executable = "../../build/venvs/diffusers/bin/python"
+
+[providers.settings]
+entry_point = "../../adapters/python/klein.py"
+snapshot = "../../build/klein-snapshot/e7b7dc27f91deacad38e78976d1f2b499d76a294"
+study_workload = "alternate"
