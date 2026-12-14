@@ -420,7 +420,7 @@ impl EngineProvider {
         );
         let exchange_finished = self.cli_finished_at.take().unwrap_or_else(Instant::now);
         let result = match result {
-            Ok((exit, value)) => self.collect_result(exit, value, context),
+            Ok((exit, value)) => self.collect_result(exit, value, &requested, context),
             Err(error) => Err(error),
         };
         let end = if result.is_ok() || self.job_id.is_some() {
@@ -443,6 +443,7 @@ impl EngineProvider {
         &mut self,
         exit: ExitStatus,
         value: Value,
+        requested: &Settings,
         context: PhaseContext<'_>,
     ) -> Result<PhaseData, Fault> {
         if !exit.success() && value.get("result_revision").is_none() {
@@ -514,7 +515,7 @@ impl EngineProvider {
             })
             .cloned()
             .collect();
-        let effective = effective_settings(reported);
+        let effective = effective_settings(reported, requested["precision"] == "u8");
         Ok(PhaseData::TrialSettings {
             bytes: count,
             effective,
@@ -779,7 +780,7 @@ fn generation_request(settings: &Settings) -> Result<Value, Fault> {
     Ok(value)
 }
 
-fn effective_settings(report: &Value) -> Settings {
+fn effective_settings(report: &Value, requested_u8: bool) -> Settings {
     let mut effective = Settings::new();
     for field in ["model", "profile", "scheduler"] {
         effective.insert(field.into(), report[field].clone());
@@ -798,17 +799,34 @@ fn effective_settings(report: &Value) -> Settings {
     let guidance = report["guidance"].as_f64();
     effective.insert("guidance".into(), json!(guidance));
     let precision = &report["precision"];
-    let weights = match array(precision) {
-        [first, rest @ ..]
-            if rest
-                .iter()
-                .all(|entry| entry["weights"] == first["weights"]) =>
+    let weights = if requested_u8 {
+        let mut denoisers = array(precision)
+            .iter()
+            .filter(|entry| entry["component"] == "denoiser");
+        if denoisers
+            .next()
+            .is_some_and(|entry| entry["weights"] == "u8")
+            && denoisers.next().is_none()
+            && report["optimizations"]["affine_q8"] == true
         {
-            &first["weights"]
+            json!("u8")
+        } else {
+            Value::Null
         }
-        _ => precision,
+    } else {
+        match array(precision) {
+            [first, rest @ ..]
+                if rest
+                    .iter()
+                    .all(|entry| entry["weights"] == first["weights"]) =>
+            {
+                &first["weights"]
+            }
+            _ => precision,
+        }
+        .clone()
     };
-    effective.insert("precision".into(), weights.clone());
+    effective.insert("precision".into(), weights);
     effective.insert("reported".into(), report.clone());
     effective
 }

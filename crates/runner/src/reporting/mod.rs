@@ -1,4 +1,5 @@
 mod compare;
+mod footprint;
 mod g2;
 mod samples;
 
@@ -7,7 +8,9 @@ pub(crate) use compare::{Selection, compare};
 use self::samples::Evidence;
 use crate::{
     bench_error::Result,
-    record::{Artifact, BlockStatus, OutputSource, ProviderIdentity, RunRecord, RunStatus},
+    record::{
+        Artifact, BlockResult, BlockStatus, OutputSource, ProviderIdentity, RunRecord, RunStatus,
+    },
     store::Store,
     suite::LoadedSuite,
 };
@@ -15,6 +18,8 @@ use resut_bench_adapters::Status;
 use resut_bench_reporting::{CaseReport, Distribution, Identity, Report, Trial, write_html};
 use serde_json::{Value, json};
 use std::io::{self, Write};
+
+const PRECISION_TRADE_OFF: &str = "Cross-precision trade-off · descriptive results only";
 
 struct Run {
     record: RunRecord,
@@ -37,14 +42,7 @@ impl Run {
             return false;
         }
         let usable_blocks: std::collections::BTreeSet<_> = self
-            .record
-            .block_results
-            .iter()
-            .filter(|block| {
-                block.status == BlockStatus::Complete
-                    && !block.excluded_from_statistics
-                    && !block.host_compromised(&self.record.host_policy)
-            })
+            .eligible_blocks()
             .map(|block| block.block_index)
             .collect();
         let blocks_per_cycle = width * width;
@@ -71,6 +69,14 @@ impl Run {
                 .all(|count| *count == usable_blocks.len() / blocks_per_cycle)
     }
 
+    fn eligible_blocks(&self) -> impl Iterator<Item = &BlockResult> {
+        self.record.block_results.iter().filter(|block| {
+            block.status == BlockStatus::Complete
+                && !block.excluded_from_statistics
+                && !block.host_compromised(&self.record.host_policy)
+        })
+    }
+
     fn labels(&self) -> Vec<String> {
         let category =
             serde_json::to_value(self.record.comparison_category).expect("category string");
@@ -85,6 +91,27 @@ impl Run {
                 "Mixed categories · immutable suite declares {}",
                 suite_category.as_str().unwrap()
             ));
+        }
+        let suite = &self.suite.suite;
+        if suite
+            .providers
+            .iter()
+            .any(|instance| instance.precision(&suite.workload) == "u8")
+        {
+            if suite
+                .providers
+                .iter()
+                .any(|instance| instance.precision(&suite.workload) != "u8")
+            {
+                labels.push(PRECISION_TRADE_OFF.into());
+            }
+            labels.extend(suite.providers.iter().map(|instance| {
+                format!(
+                    "Requested precision · {}: {}",
+                    instance.id,
+                    instance.precision(&suite.workload)
+                )
+            }));
         }
         if self
             .record

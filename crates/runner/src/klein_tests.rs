@@ -10,6 +10,9 @@ const PNG: &[u8] = include_bytes!("../../../tests/fixtures/klein/solid-512.png")
 const MFLUX: &str = include_str!("../../../tests/fixtures/klein/mflux.metadata.json");
 const DIFFUSERS: &[u8] = include_bytes!("../../../tests/fixtures/klein/diffusers.result.json");
 
+#[path = "quantized_tests.rs"]
+mod quantized_tests;
+
 struct QuietHost;
 
 impl HostProbe for QuietHost {
@@ -95,26 +98,10 @@ fn fixture_suite(root: &Path, three: bool) -> (PathBuf, LoadedSuite) {
 }
 
 fn fixture_suite_for(root: &Path, three: bool, model: ExternalModel) -> (PathBuf, LoadedSuite) {
-    use resut_bench_adapters::{Z_IMAGE_MODEL, Z_IMAGE_REVISION};
-    let (source, publisher, revision, base, cli, mflux, diffusers) = match model {
-        ExternalModel::Klein => (
-            if three { PRACTICAL } else { EXTERNAL },
-            KLEIN_MODEL,
-            KLEIN_REVISION,
-            "flux2-klein-4b",
-            "mflux-generate-flux2",
-            MFLUX,
-            DIFFUSERS,
-        ),
-        ExternalModel::ZImage => (
-            include_str!("../../../suites/m7/01-z-image-provider-order.toml"),
-            Z_IMAGE_MODEL,
-            Z_IMAGE_REVISION,
-            "z-image-turbo",
-            "mflux-generate-z-image-turbo",
-            include_str!("../../../tests/fixtures/z-image/mflux.metadata.json"),
-            include_bytes!("../../../tests/fixtures/z-image/diffusers.result.json").as_slice(),
-        ),
+    let source = match model {
+        ExternalModel::Klein if three => PRACTICAL,
+        ExternalModel::Klein => EXTERNAL,
+        ExternalModel::ZImage => include_str!("../../../suites/m7/01-z-image-provider-order.toml"),
     };
     let source = if model == ExternalModel::ZImage {
         // Keep only the external stand-ins for this adapter fixture.
@@ -139,9 +126,41 @@ fn fixture_suite_for(root: &Path, three: bool, model: ExternalModel) -> (PathBuf
         .replace("../build/engines/baseline", "engine")
         .replace("../../resut-engine/build/g6a-model-store", "fixture-store")
         .replace("repetitions = 5", "repetitions = 1");
+    let (suite_path, mut loaded) = load_fixture_suite(root, source);
+    stage_external_fixtures(root, &mut loaded, model);
+    if three {
+        stage_engine_fixture(&loaded.suite.providers[0], 0, "engine_precision");
+    }
+    (suite_path, loaded)
+}
+
+fn load_fixture_suite(root: &Path, source: String) -> (PathBuf, LoadedSuite) {
     let suite_path = root.join("suite.toml");
     fs::write(&suite_path, source).unwrap();
-    let mut loaded = LoadedSuite::read(&suite_path, None).unwrap();
+    let loaded = LoadedSuite::read(&suite_path, None).unwrap();
+    (suite_path, loaded)
+}
+
+fn stage_external_fixtures(root: &Path, loaded: &mut LoadedSuite, model: ExternalModel) {
+    use resut_bench_adapters::{Z_IMAGE_MODEL, Z_IMAGE_REVISION};
+    let (publisher, revision, base, cli, mflux, diffusers) = match model {
+        ExternalModel::Klein => (
+            KLEIN_MODEL,
+            KLEIN_REVISION,
+            "flux2-klein-4b",
+            "mflux-generate-flux2",
+            MFLUX,
+            DIFFUSERS,
+        ),
+        ExternalModel::ZImage => (
+            Z_IMAGE_MODEL,
+            Z_IMAGE_REVISION,
+            "z-image-turbo",
+            "mflux-generate-z-image-turbo",
+            include_str!("../../../tests/fixtures/z-image/mflux.metadata.json"),
+            include_bytes!("../../../tests/fixtures/z-image/diffusers.result.json").as_slice(),
+        ),
+    };
     let snapshot = root.join("snapshot").join(revision);
     fs::create_dir_all(&snapshot).unwrap();
     fs::write(snapshot.join("model_index.json"), b"test\n").unwrap();
@@ -162,6 +181,7 @@ fn fixture_suite_for(root: &Path, three: bool, model: ExternalModel) -> (PathBuf
         ]
     });
     let inventory = Box::leak(inventory.to_string().into_boxed_str());
+    let quantize = loaded.suite.workload.precision == "u8";
     for instance in &mut loaded.suite.providers {
         let Some(kind) = instance.adapter.klein() else {
             continue;
@@ -218,6 +238,7 @@ do
     --steps) test "$2" = {steps} ;;
     --seed) test "$2" = 42 ;;
     --guidance) test "$2" = {guidance} ;;
+    --quantize) test '{quantize}' = true && test "$2" = 8 ;;
     --prompt) test "$2" = 'A blue ceramic mug on a wooden table in morning light.' ;;
     *) exit 5 ;;
   esac
@@ -229,6 +250,9 @@ test -n "$out"
 for flag in --prompt --seed --steps --height --width --output; do
   case " $required " in *" $flag "*) ;; *) exit 5 ;; esac
 done
+if test '{quantize}' = true; then
+  case " $required " in *" --quantize "*) ;; *) exit 5 ;; esac
+fi
 printf '%s\n' "$out" >> '{root}/generated'
 /bin/cp '{root}/image.png' "$out"
 echo 'diagnostic text only' >&2
@@ -251,10 +275,6 @@ fi
         pins.freeze = hash(freeze.as_bytes());
         instance.settings.test_pins = Some(pins);
     }
-    if three {
-        stage_engine_fixture(&loaded.suite.providers[0], 0, "engine_precision");
-    }
-    (suite_path, loaded)
 }
 
 fn start(root: &Path, three: bool) -> (Store, Result<RunSummary>) {
@@ -785,7 +805,7 @@ fn z_image_compare_fixture() {
     let comparison = compare(&store, within(&benchmark), &thresholds).unwrap();
     assert_eq!(
         comparison.verdict,
-        resut_bench_reporting::Verdict::WithinBudget
+        Some(resut_bench_reporting::Verdict::WithinBudget)
     );
     let document = json!(comparison);
     assert_eq!(

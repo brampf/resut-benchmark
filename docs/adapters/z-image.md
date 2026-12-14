@@ -1,4 +1,11 @@
-# Z-Image Turbo study adapters
+# Z-Image Turbo adapters
+
+The M12 benchmark suites add Engine and MFLUX 8-bit modes with the pinned
+Z-Image Turbo workload and U3 host policy. The runner continues to request
+nine steps from Engine and eight from MFLUX. MFLUX's 8-bit mode quantizes a
+broader set of components than Engine's denoiser-only mode.
+The [comparison documentation](../reports.md#8-bit-and-cross-precision-comparisons)
+links both suites.
 
 The M7 suites pin publisher revision
 `f332072aa78be7aecdf3ee76d5c247082da564a6`, 512 × 512, seed 42 and the G2

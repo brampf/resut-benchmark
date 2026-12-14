@@ -15,6 +15,7 @@ pub(super) fn comparisons(
         || workload["width"] != 512
         || workload["height"] != 512
         || workload["steps"] != 4
+        || workload["precision"] == "u8"
     {
         return Vec::new();
     }

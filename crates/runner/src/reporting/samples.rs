@@ -49,7 +49,7 @@ impl Samples {
         }
     }
 
-    fn add(&mut self, metric: Option<Value>, eligible: bool) {
+    pub(super) fn add(&mut self, metric: Option<Value>, eligible: bool) {
         if !eligible {
             self.excluded += 1;
             return;

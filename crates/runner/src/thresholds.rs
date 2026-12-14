@@ -62,14 +62,21 @@ impl ThresholdFile {
                 *phase == Phase::UnverifiedWarm
                     || metrics.is_empty()
                     || metrics.iter().any(|(metric, budget)| {
-                        matches!(
-                            metric,
-                            Metric::EstimatedPeakBytes
-                                | Metric::MlxActiveBytes
-                                | Metric::MlxCachedBytes
-                                | Metric::MlxModelLoadPeakBytes
-                        ) || !budget.is_finite()
-                            || !(0.0..1.0).contains(budget)
+                        let allowed = match phase {
+                            Phase::PracticalGeneration | Phase::PracticalModelCold => {
+                                *metric == Metric::WallTime
+                            }
+                            Phase::PracticalBlock => *metric == Metric::PeakPhysicalFootprint,
+                            _ => !matches!(
+                                metric,
+                                Metric::PeakPhysicalFootprint
+                                    | Metric::EstimatedPeakBytes
+                                    | Metric::MlxActiveBytes
+                                    | Metric::MlxCachedBytes
+                                    | Metric::MlxModelLoadPeakBytes
+                            ),
+                        };
+                        !allowed || !budget.is_finite() || !(0.0..1.0).contains(budget)
                     })
             })
         {

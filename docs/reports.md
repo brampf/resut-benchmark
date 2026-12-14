@@ -100,6 +100,64 @@ improved, then within budget. Inspect individual metrics for mixed changes.
 Rejected comparisons return a structured error with exit 1. CLI syntax
 errors return 2.
 
+## 8-bit and cross-precision comparisons
+
+Suite revision 1 uses `u8` for the providers' 8-bit weight modes. For a
+suite-wide 8-bit workload set `workload.precision = "u8"` and, for Engine,
+`workload.profile = "optimized"`. For an Engine BF16 versus 8-bit pair, use
+a BF16 reference workload and set `precision = "u8"` in the 8-bit instance's
+`[providers.settings]`. That instance requests the optimized profile and
+requires an explicit 8-bit `model_store`. Supply the BF16 and 8-bit Engine
+stores separately. The trade-off examples use one Engine binary pair for
+both precisions. Prepare the stores through the Engine's documented
+conversion process before the benchmark. MFLUX uses its pinned local snapshot
+and `--quantize 8`. The Z-Image suites retain the U3 controls and the existing
+per-provider step counts (Engine 9, MFLUX 8).
+
+| Workload | Engine BF16 versus Engine 8-bit | Engine versus MFLUX, both 8-bit |
+| --- | --- | --- |
+| Klein | [Suite](../suites/engine-klein-precision-trade-off.toml) · [Metric selection](../suites/thresholds/engine-klein.toml) | [Suite](../suites/engine-mflux-klein-u8.toml) · [Thresholds](../suites/thresholds/engine-mflux-klein-u8-pairings.toml) |
+| Z-Image Turbo | [Suite](../suites/engine-z-image-precision-trade-off.toml) · [Metric selection](../suites/thresholds/engine-z-image.toml) | [Suite](../suites/engine-mflux-z-image-u8.toml) · [Thresholds](../suites/thresholds/engine-mflux-z-image-u8-pairings.toml) |
+
+Keep paths relative to the suite copy or supply equivalent local paths.
+Pass the listed file to both `run --thresholds` and `compare --thresholds`.
+The examples select `--baseline-instance baseline --candidate-instance
+candidate`. For an Engine 8-bit build pair, use a suite-wide `u8` workload
+with two Engine instances and precommit phase-specific budgets.
+
+When the selected precisions differ, `compare` labels the result
+`Cross-precision trade-off · descriptive results only` and returns exit 0
+on success. It shows each side's requested precision, estimates and
+bootstrap intervals with the usual eligibility and compatibility checks.
+The threshold commitment fixes the metric selection, and the output omits
+budgets and verdicts. A report for a mixed-precision run carries the same
+label in JSON and HTML.
+
+Both same-precision wall-time pairings record the origin phase and coverage
+on each side. Their thresholds are keyed by pairing.
+
+| Threshold pairing | Engine wall time | MFLUX wall time |
+| --- | --- | --- |
+| `practical_generation` | Generate CLI startup, generation with resident weights, artifact inspection and PNG verification. Daemon startup, model load and quantization fall outside the interval. | Process startup, model load, on-load quantization from the pinned snapshot, generation, process exit and PNG verification. |
+| `practical_model_cold` | Generate CLI startup, first load of preconverted 8-bit weights, generation, artifact inspection and PNG verification. Daemon startup and weight conversion fall outside the interval. | The same full invocations used in `practical_generation`. |
+
+`practical_block.peak_physical_footprint` compares one value per eligible
+block. Engine uses the daemon's process lifetime maximum read just before
+stop. MFLUX uses the largest process lifetime maximum among all invocations
+in the block, including warmups. Each side reports its measurement source
+and method. When Engine lifetime maxima are insufficient, the comparison
+can show the largest daemon sampled peak from each block's generation
+windows alongside MFLUX's lifetime maxima. The method difference is
+explicit and the memory verdict is inconclusive. The raw run report keeps
+the individual memory scopes and methods.
+
+The original warm-only threshold files remain available for runs committed
+against them. The files linked above precommit all three budgets for new
+runs. To judge Engine relative to MFLUX in the paired examples, select
+`--baseline-instance candidate --candidate-instance baseline`. Comparison
+labels record that MFLUX quantizes more components than Engine's eligible
+denoiser weights. These workloads measure practical performance.
+
 ## M4 read-only replay
 
 The existing run `2cb3022b1d7679ff69d50650ab2b6bc1` rendered from

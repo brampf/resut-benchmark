@@ -18,6 +18,9 @@ pub enum Phase {
     Cold,
     PerInvocation,
     UnverifiedWarm,
+    PracticalGeneration,
+    PracticalModelCold,
+    PracticalBlock,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -30,6 +33,7 @@ pub enum Metric {
     DaemonPhysicalFootprint,
     ProcessRss,
     ProcessPhysicalFootprint,
+    PeakPhysicalFootprint,
     MlxPeakBytes,
     MlxModelLoadPeakBytes,
     MlxActiveBytes,

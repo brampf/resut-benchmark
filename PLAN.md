@@ -212,8 +212,9 @@ infeasible records the evidence and stops instead of substituting another.
     only a name. A Cargo rebuild overwrites `build/target/release` in place, so
     each build to be compared must be in its own directory (for example a copied
     pair under `build/engines/<commit>/`). Preflight refuses two instances with
-    the same `resutd` digest unless the suite declares an explicit A/A control,
-    which is useful for measuring noise. A `dirty` build is accepted but labelled
+    the same `resutd` digest unless the suite declares an explicit A/A control
+    or pairs one BF16 instance with one 8-bit instance using separate stores (M12).
+    A `dirty` build is accepted but labelled
     not reproducible in every report and comparison. If an instance's
     capabilities do not accept the suite's model revision, profile or settings,
     that instance is `unsupported` for the workload and is never coerced.
@@ -1229,8 +1230,53 @@ the decision.
 
 ### M12 — Quantized workloads: Engine 8-bit and MFLUX 8-bit
 
-- **Status:** todo (added 2026-12-14 at the user's decision "Run BF16, merge,
-  add M12" during the Engine G8b review) · **Role:** Codex implementation session
+- **Status:** review · **Role:** Codex implementation session (sandboxed,
+  pure tier) · **Branch:** `m/M12-quantized-workloads`
+- **Approval:** decision owner, 2026-12-14 ("Start M12").
+- **Candidate:** `05169ebdac2c16f9187cedb8827bbf79c206da55`.
+- **Review round 1:** the reviewer reproduced all pure checks on `8e99177`
+  (review record `6859a5c`). The real Klein Engine/MFLUX smoke run completed
+  and confirmed Engine `u8` with `affine_q8` and MFLUX `quantize = 8`.
+  Engine warm requests took 3.16–3.45 s and measured MFLUX invocations took
+  4.71–5.12 s. Observed footprint was 6.29 GiB for the Engine daemon
+  sampled peak and 13.01 GiB for the MFLUX process lifetime maximum.
+  The smoke run had no threshold commitment. The same-build BF16/u8 pair
+  was refused by the identical-daemon check. The reviewer asked for that
+  pair to be admitted, a model-cold wall-time pairing, and a labelled
+  footprint verdict with measurement methods visible.
+- **Checks (sandboxed pure tier):** `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings` and
+  `cargo test --locked --workspace` passed (89 tests).
+  `cargo tree --locked --workspace --edges normal,build,dev` showed no Engine
+  crate. All four example suites validated. Stand-ins completed same-build
+  BF16/u8 pairs and retained the A/A requirement for identical digests at
+  the same precision. Tests covered effective quantization, both wall-time
+  pairings, a lifetime-max footprint verdict in both comparison directions,
+  and the descriptive sampled-peak fallback.
+- **Checks (sandboxed read-only stored-data tier):** the G8a Klein record,
+  its JSON and HTML reports, and its comparison matched `f82625d` byte for
+  byte. The comparison still returned `improved` with exit 8. The G8a
+  Z-Image record and U3 policy replay matched, as did both M6 records and
+  their JSON and HTML reports. The reviewer's saved Klein smoke run was
+  readable and contained measured Engine daemon lifetime maxima in both
+  Engine blocks. All 130 files across the replayed stores kept their
+  original paths and SHA-256 values.
+- **Decisions:** suite precision `u8` selects Engine optimized or MFLUX
+  8-bit weights. One Engine build may serve a BF16 instance and a u8
+  instance with separate stores in the same suite. Cross-precision
+  comparisons return descriptive estimates and intervals without verdicts.
+  The new threshold files precommit separate 10% materiality budgets for
+  Engine warm and model-cold wall time against full MFLUX invocations,
+  plus 10% for process lifetime peak physical footprint grouped by block.
+  A fallback to Engine sampled peak keeps the methods visible and yields
+  an inconclusive memory verdict. The original warm-only threshold bytes
+  remain available for earlier commitments. See
+  [reports and suites](docs/reports.md#8-bit-and-cross-precision-comparisons)
+  and [implementation provenance](docs/provenance/sessions.md#2026-12-14--m12-implementation).
+- **Known limits:** the implementation session used stand-ins and
+  read-only replay. Real verification of the revised pairings requires
+  fresh runs with the expanded threshold files precommitted. Z-Image
+  requires direct decision-owner confirmation.
 - **Why:** Engine G8b ships an explicit 8-bit mode (`profile = "optimized"`,
   `precision = "u8"`, separate 8-bit model store). The Benchmark admits only
   BF16 Klein and Z-Image workloads, so the Engine's 8-bit-versus-BF16 and
@@ -1250,9 +1296,9 @@ the decision.
 
 ### Next action
 
-M12 (quantized workloads, for Engine G8b) is next. M1–M11 are done. Z-Image build verdicts are available under U3 with the
-fixed thresholds recorded in M11; any real Z-Image benchmark run requires the
-decision owner's direct confirmation in the reviewer session.
+Claude reviews the M12 candidate on the milestone branch and runs the real
+Klein and Z-Image 8-bit comparisons. Any real Z-Image benchmark run requires
+the decision owner's direct confirmation in the reviewer session.
 
 The G8a build-versus-build run ran on 2026-12-08 with the
 user's direct confirmation (real tier, ABBA, keep-awake, GPU lock, measurement
