@@ -1227,9 +1227,30 @@ the decision.
   the Engine adapter holds it per measured block on G7a builds and keeps digest
   pinning for all builds.
 
+### M12 — Quantized workloads: Engine 8-bit and MFLUX 8-bit
+
+- **Status:** todo (added 2026-12-14 at the user's decision "Run BF16, merge,
+  add M12" during the Engine G8b review) · **Role:** Codex implementation session
+- **Why:** Engine G8b ships an explicit 8-bit mode (`profile = "optimized"`,
+  `precision = "u8"`, separate 8-bit model store). The Benchmark admits only
+  BF16 Klein and Z-Image workloads, so the Engine's 8-bit-versus-BF16 and
+  versus-MFLUX 8-bit verdicts cannot run. They are a condition for closing
+  Engine G8.
+- **Do:** admit a pinned 8-bit workload for the Engine adapter (profile,
+  precision and store selection per the Engine README) and for MFLUX's
+  documented 8-bit quantization, with effective-settings evidence that
+  records the quantization each provider actually used; refuse unverified
+  or mismatched quantization. Keep BF16 behavior and existing verdicts
+  unchanged. Define how a cross-precision comparison is labeled (a trade-off
+  report, not a same-workload regression verdict) and how thresholds are
+  committed before measuring.
+- **Acceptance:** pure-tier tests for admission, refusal and labeling; the
+  reviewer runs the real Klein and Z-Image 8-bit comparisons (Z-Image only
+  with the decision owner's direct confirmation).
+
 ### Next action
 
-M1–M11 are done. Z-Image build verdicts are available under U3 with the
+M12 (quantized workloads, for Engine G8b) is next. M1–M11 are done. Z-Image build verdicts are available under U3 with the
 fixed thresholds recorded in M11; any real Z-Image benchmark run requires the
 decision owner's direct confirmation in the reviewer session.
 
