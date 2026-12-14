@@ -1,0 +1,30 @@
+thresholds_revision = 1
+
+# Engine G8b BF16 no-regression budgets, set by the Engine coordinating
+# session with the user's go-ahead (2026-12-14) before any G8b block was
+# measured. Gating (G8b candidate against the G8b baseline, both serving the
+# BF16 store, Klein and Z-Image): warm wall-time median at most +3% and
+# daemon peak physical footprint at most +2%. The remaining budgets are not
+# part of the G8b gate; they reuse the Klein build budgets
+# (suites/thresholds/engine-klein.toml) as material-change markers. The
+# 8-bit and MFLUX comparisons need quantized workloads and are not covered.
+[budgets.process_cold]
+wall_time = 0.50
+cli_rss = 0.10
+cli_physical_footprint = 0.10
+
+[budgets.model_cold]
+wall_time = 0.05
+cli_rss = 0.05
+cli_physical_footprint = 0.10
+daemon_rss = 0.05
+daemon_physical_footprint = 0.02
+mlx_peak_bytes = 0.05
+
+[budgets.warm]
+wall_time = 0.03
+cli_rss = 0.05
+cli_physical_footprint = 0.05
+daemon_rss = 0.05
+daemon_physical_footprint = 0.02
+mlx_peak_bytes = 0.05
