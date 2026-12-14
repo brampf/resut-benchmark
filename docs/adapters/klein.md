@@ -41,6 +41,12 @@ fallback. The runner does not provision environments or models.
 
 ## MFLUX 0.24.0
 
+For a pinned `u8` workload the adapter also passes `--quantize 8`. It
+requires numeric `quantize = 8` and BF16 compute precision in the metadata.
+The reported fields are preserved in the trial, and missing or different
+settings fail the trial. M12 consulted the published CLI documentation on
+2026-12-14. [MFLUX quantization documentation](https://github.com/mflux-community/mflux/blob/main/src/mflux/models/common/README.md#quantization) · [MFLUX 0.24.0](https://pypi.org/project/mflux/0.24.0/)
+
 The pinned venv interpreter executes the provider's published
 `mflux-generate-flux2` launcher with the local `--model` path,
 `--base-model flux2-klein-4b`, prompt, dimensions, steps, seed, `--metadata` and

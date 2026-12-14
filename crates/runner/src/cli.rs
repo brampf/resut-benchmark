@@ -436,7 +436,9 @@ fn execute_request(
             let store = Store::reader(&data_root()?)?
                 .ok_or_else(|| Error::new("run_not_found", "run store is empty"))?;
             let comparison = reporting::compare(&store, selection, &thresholds)?;
-            let code = comparison.verdict.exit_code();
+            let code = comparison
+                .verdict
+                .map_or(0, resut_bench_reporting::Verdict::exit_code);
             write_json(comparison)?;
             return Ok(code);
         }

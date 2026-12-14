@@ -1,15 +1,15 @@
 use super::{
-    Run, identity, same,
+    PRECISION_TRADE_OFF, Run, identity, same,
     samples::{Evidence, Key, Samples},
 };
 use crate::{
     bench_error::{Error, Result},
     record::{ProviderIdentity, RunRecord},
     store::Store,
-    suite::{Category, STUDY_LABEL},
+    suite::{AdapterKind, Category, STUDY_LABEL},
     thresholds::{ThresholdCommitment, ThresholdFile},
 };
-use resut_bench_reporting::{Bootstrap, Case, Estimate, Identity, Verdict};
+use resut_bench_reporting::{Bootstrap, Case, Estimate, Identity, Phase, Verdict};
 use serde::Serialize;
 use serde_json::Value;
 use std::{collections::BTreeSet, path::Path};
@@ -42,7 +42,10 @@ pub(crate) struct Comparison {
     commitment: ThresholdCommitment,
     candidate_first_measured_at_unix_ms: u64,
     bootstrap: Bootstrap,
-    pub verdict: Verdict,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comparison_label: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<Verdict>,
     metrics: Vec<MetricVerdict>,
 }
 
@@ -59,17 +62,33 @@ struct Side {
 }
 
 impl Side {
-    fn new(run: &Run, provider: &ProviderIdentity) -> Self {
-        Self {
+    fn new(run: &Run, provider: &ProviderIdentity) -> Result<Self> {
+        let suite = &run.suite.suite;
+        let instance = suite
+            .providers
+            .iter()
+            .find(|instance| instance.id == provider.instance_id)
+            .ok_or_else(|| {
+                Error::new(
+                    "integrity_failed",
+                    "selected provider is missing from immutable suite",
+                )
+            })?;
+        let mut workload = serde_json::to_value(&suite.workload)?;
+        if instance.settings.precision.is_some() {
+            workload["profile"] = serde_json::json!("optimized");
+            workload["precision"] = serde_json::json!(instance.precision(&suite.workload));
+        }
+        Ok(Self {
             run_id: run.record.run_id.clone(),
             identity: identity(provider),
             suite_sha256: run.record.suite.sha256.clone(),
             category: run.record.comparison_category,
             environment: serde_json::json!(run.record.environment),
-            workload: serde_json::json!(run.suite.suite.workload),
+            workload,
             host_policy: serde_json::json!(run.record.host_policy),
             comparability: run.labels(),
-        }
+        })
     }
 }
 
@@ -78,7 +97,12 @@ struct MetricVerdict {
     case: Case,
     phase: resut_bench_reporting::Phase,
     metric: resut_bench_reporting::Metric,
-    relative_budget: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    relative_budget: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    baseline_phase: Option<Phase>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    candidate_phase: Option<Phase>,
     baseline_measurement: Option<Value>,
     candidate_measurement: Option<Value>,
     #[serde(flatten)]
@@ -171,13 +195,36 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
     let bootstrap = Bootstrap::default();
     let mut metrics = Vec::new();
     let missing = Samples::default();
+    let baseline_side = Side::new(&baseline_run, baseline)?;
+    let candidate_side = Side::new(candidate_run, candidate)?;
+    let trade_off = baseline_side.workload["precision"] != candidate_side.workload["precision"];
     for (phase, budgets) in thresholds.budgets {
+        let (baseline_phase, candidate_phase) = if phase == Phase::PracticalGeneration {
+            if trade_off
+                || baseline_side.workload["precision"] != "u8"
+                || !matches!(baseline_side.category, Category::PracticalPerformance)
+                || !matches!(candidate_side.category, Category::PracticalPerformance)
+            {
+                return Err(invalid_practical_pair());
+            }
+            match (baseline.adapter, candidate.adapter) {
+                (AdapterKind::ResutEngine, AdapterKind::Mflux) => {
+                    (Phase::Warm, Phase::PerInvocation)
+                }
+                (AdapterKind::Mflux, AdapterKind::ResutEngine) => {
+                    (Phase::PerInvocation, Phase::Warm)
+                }
+                _ => return Err(invalid_practical_pair()),
+            }
+        } else {
+            (phase, phase)
+        };
         let baseline_cases = baseline_evidence
             .planned_cases
-            .get(&(baseline.instance_id.clone(), phase));
+            .get(&(baseline.instance_id.clone(), baseline_phase));
         let candidate_cases = candidate_evidence
             .planned_cases
-            .get(&(candidate.instance_id.clone(), phase));
+            .get(&(candidate.instance_id.clone(), candidate_phase));
         let mut cases: BTreeSet<_> = baseline_cases
             .into_iter()
             .chain(candidate_cases)
@@ -194,7 +241,7 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
             for (&metric, &budget) in &budgets {
                 let key = Key {
                     case: case.clone(),
-                    phase,
+                    phase: baseline_phase,
                     metric,
                 };
                 let a = baseline_evidence
@@ -203,7 +250,13 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
                     .unwrap_or(&missing);
                 let b = candidate_evidence
                     .groups
-                    .get(&(candidate.instance_id.clone(), key))
+                    .get(&(
+                        candidate.instance_id.clone(),
+                        Key {
+                            phase: candidate_phase,
+                            ..key
+                        },
+                    ))
                     .unwrap_or(&missing);
                 let incompatible = if a.mixed_definitions
                     || b.mixed_definitions
@@ -213,17 +266,20 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
                 } else {
                     None
                 };
+                let relative_budget = (!trade_off).then_some(budget);
                 let estimate = bootstrap.estimate(
                     comparable_values(a),
                     comparable_values(b),
-                    budget,
+                    relative_budget,
                     incompatible,
                 );
                 metrics.push(MetricVerdict {
                     case: case.clone(),
                     phase,
                     metric,
-                    relative_budget: budget,
+                    relative_budget,
+                    baseline_phase: (phase != baseline_phase).then_some(baseline_phase),
+                    candidate_phase: (phase != candidate_phase).then_some(candidate_phase),
                     baseline_measurement: a.measurement.clone(),
                     candidate_measurement: b.measurement.clone(),
                     estimate,
@@ -231,8 +287,11 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
             }
         }
     }
-    let verdict = metrics.iter().fold(Verdict::WithinBudget, |verdict, row| {
-        verdict.combine(row.estimate.verdict)
+    let verdict = (!trade_off).then(|| {
+        metrics
+            .iter()
+            .filter_map(|row| row.estimate.verdict)
+            .fold(Verdict::WithinBudget, Verdict::combine)
     });
     Ok(Comparison {
         comparison_revision: 1,
@@ -241,8 +300,8 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
         } else {
             "within_run"
         },
-        baseline: Side::new(&baseline_run, baseline),
-        candidate: Side::new(candidate_run, candidate),
+        baseline: baseline_side,
+        candidate: candidate_side,
         comparability_override: !compatibility_issues.is_empty(),
         compatibility_issues,
         same_commit_instrumentation_pair: instrumentation,
@@ -250,9 +309,17 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
         commitment,
         candidate_first_measured_at_unix_ms: first,
         bootstrap,
+        comparison_label: trade_off.then_some(PRECISION_TRADE_OFF),
         verdict,
         metrics,
     })
+}
+
+fn invalid_practical_pair() -> Error {
+    Error::new(
+        "invalid_thresholds",
+        "practical_generation requires an Engine and MFLUX practical-performance pair at u8",
+    )
 }
 
 fn comparable_values(samples: &Samples) -> &[u64] {

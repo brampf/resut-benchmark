@@ -248,6 +248,13 @@ pub struct Instance {
 }
 
 impl Instance {
+    pub(crate) fn precision<'a>(&'a self, workload: &'a Workload) -> &'a str {
+        self.settings
+            .precision
+            .as_deref()
+            .unwrap_or(&workload.precision)
+    }
+
     pub(crate) fn klein_paths(&self) -> KleinPaths {
         KleinPaths {
             python: self
@@ -279,6 +286,13 @@ impl Instance {
         slot: &TrialSlot,
     ) -> BTreeMap<String, serde_json::Value> {
         let mut request = workload.request(slot);
+        if self.settings.precision.is_some() {
+            request.insert(
+                "precision".into(),
+                serde_json::json!(self.precision(workload)),
+            );
+            request.insert("profile".into(), serde_json::json!("optimized"));
+        }
         if let Some(kind) = self.adapter.klein() {
             request.insert("scheduler".into(), serde_json::json!(kind.scheduler()));
             request.insert("profile".into(), serde_json::Value::Null);
@@ -328,6 +342,8 @@ pub struct InstanceSettings {
     pub(crate) study_workload: StudyWorkload,
     pub daemon: Option<PathBuf>,
     pub model_store: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub precision: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub python: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -650,6 +666,7 @@ impl Suite {
             ));
         }
         let mut ids = BTreeSet::new();
+        let mut engine_stores = BTreeMap::new();
         for provider in &self.providers {
             let selection = provider.settings.study_workload;
             if selection != StudyWorkload::Primary
@@ -662,6 +679,32 @@ impl Suite {
                 ));
             }
             let workload = self.workload(selection == StudyWorkload::Alternate);
+            let precision = provider.precision(workload);
+            if provider.settings.precision.is_some()
+                && (precision != "u8"
+                    || provider.adapter != AdapterKind::ResutEngine
+                    || workload.precision != "bf16"
+                    || workload.profile.as_deref() != Some("reference"))
+            {
+                return Err(Error::invalid(
+                    "instance precision must be u8 on an Engine instance of a BF16 reference suite",
+                ));
+            }
+            if precision == "u8" {
+                workload.validate_u8(study)?;
+                if !matches!(
+                    provider.adapter,
+                    AdapterKind::ResutEngine | AdapterKind::Mflux
+                ) {
+                    return Err(Error::invalid("u8 requires Engine or MFLUX"));
+                }
+                if provider.adapter == AdapterKind::ResutEngine
+                    && provider.settings.precision.is_none()
+                    && workload.profile.as_deref() != Some("optimized")
+                {
+                    return Err(Error::invalid("Engine u8 requires profile optimized"));
+                }
+            }
             let id = provider.id.as_bytes();
             if id.is_empty()
                 || id.len() > 64
@@ -714,6 +757,15 @@ impl Suite {
                         "Engine requires a resut/resutd sibling pair, model_store, profile, guidance and cooperating_lock",
                     ));
                 }
+                if let Some(store) = &provider.settings.model_store
+                    && engine_stores.insert(store, precision).is_some_and(|other| {
+                        other != precision && (other == "u8" || precision == "u8")
+                    })
+                {
+                    return Err(Error::invalid(
+                        "Engine u8 and BF16 require separate model stores",
+                    ));
+                }
             } else if provider.settings.daemon.is_some() || provider.settings.model_store.is_some()
             {
                 return Err(Error::invalid("daemon and model_store are Engine settings"));
@@ -750,7 +802,7 @@ impl Suite {
                 if workload.model != Z_IMAGE_MODEL
                     && (workload.model != KLEIN_MODEL
                         || workload.model_revision != KLEIN_REVISION
-                        || workload.precision != "bf16"
+                        || !matches!(precision, "bf16" | "u8")
                         || workload.guidance != Some(1.0)
                         || !matches!(
                             workload.scheduler.as_str(),
@@ -922,7 +974,7 @@ impl Workload {
         }
         if self.model != Z_IMAGE_MODEL
             || self.model_revision != Z_IMAGE_REVISION
-            || self.precision != "bf16"
+            || !(self.precision == "bf16" || !study && self.precision == "u8")
             || self.guidance != Some(0.0)
             || self.scheduler != "provider_default"
             || self.steps != 9
@@ -931,7 +983,12 @@ impl Workload {
             || self.seeds != [42]
             || self.prompts.len() != 1
             || (!study
-                && (self.profile.as_deref() != Some("reference")
+                && (self.profile.as_deref()
+                    != Some(if self.precision == "u8" {
+                        "optimized"
+                    } else {
+                        "reference"
+                    })
                     || self.prompts[0].0
                         != "A blue ceramic mug on a wooden table in morning light."))
         {
@@ -939,6 +996,28 @@ impl Workload {
             return Err(Error::invalid(format!(
                 "Z-Image {mode} requires the pinned G2 workload"
             )));
+        }
+        Ok(())
+    }
+
+    fn validate_u8(&self, study: bool) -> Result<()> {
+        if study
+            || (self.model != Z_IMAGE_MODEL
+                && (self.model != KLEIN_MODEL
+                    || self.model_revision != KLEIN_REVISION
+                    || self.width != 512
+                    || self.height != 512
+                    || self.steps != 4
+                    || self.guidance != Some(1.0)
+                    || !matches!(self.scheduler.as_str(), "flux2_euler" | "provider_default")
+                    || self.seeds != [42]
+                    || self.prompts.len() != 1
+                    || self.prompts[0].0
+                        != "A blue ceramic mug on a wooden table in morning light."))
+        {
+            return Err(Error::invalid(
+                "u8 requires a pinned Klein or Z-Image benchmark workload",
+            ));
         }
         Ok(())
     }

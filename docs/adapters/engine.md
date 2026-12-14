@@ -23,6 +23,9 @@ The [session record](../provenance/sessions.md#2026-12-07--m4-implementation)
 lists the exact permitted inputs.
 The 2026-12-08 G7a refresh uses the Engine README, schema README and ADRs 0007
 and 0008. [M10 session inputs](../provenance/sessions.md#2026-12-08--m10-implementation)
+The 2026-12-14 M12 changes use the Engine README's 8-bit conversion and
+generation section and three published revision 1 schemas.
+[M12 session inputs](../provenance/sessions.md#2026-12-14--m12-implementation)
 
 ## Workload admission and teardown
 
@@ -58,12 +61,19 @@ and 0008. [M10 session inputs](../provenance/sessions.md#2026-12-08--m10-impleme
   before the first generate and resident before each warm generate.
   `generate --request FILE --json` blocks until a terminal result. The
   model-cold trial includes first model load. The runner records the job
-  ID and the full reported effective settings. Effective precision uses
+  ID and the full reported effective settings. For BF16, effective precision uses
   the shared `weights` value when every reported component agrees. Mixed
   or empty lists are retained as the effective value and produce a mismatch
   against a requested precision label. Dimensions and steps compare as
   mathematical integers. Prompt is retained as immutable requested input
   because the result does not echo it.
+- The pinned 8-bit workloads select a separate store through
+  `RESUT_MODEL_STORE_ROOT`. They require `optimized` and `u8` in the model's
+  capabilities and explicitly request both values. A successful result
+  must report `optimized`, one denoiser entry with `weights = "u8"`, and
+  `optimizations.affine_q8 = true`. The evidence retains the component
+  precision list and optimization flags. Missing or conflicting settings
+  fail the trial.
 - Successful trials match the result descriptor against
   `artifact inspect ID --json`. The runner reads the managed PNG below
   the private object's directory, verifies its byte count, SHA-256 and

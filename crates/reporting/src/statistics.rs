@@ -111,7 +111,8 @@ pub struct Estimate {
     pub relative_delta: Option<f64>,
     pub denominator: Option<f64>,
     pub ratio_interval: Option<[f64; 2]>,
-    pub verdict: Verdict,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<Verdict>,
     pub reason: Option<&'static str>,
 }
 
@@ -120,7 +121,7 @@ impl Bootstrap {
         &self,
         baseline: &[u64],
         candidate: &[u64],
-        budget: f64,
+        budget: Option<f64>,
         incompatibility: Option<&'static str>,
     ) -> Estimate {
         let baseline_median = Distribution::of(baseline).median;
@@ -138,7 +139,7 @@ impl Bootstrap {
             relative_delta,
             denominator,
             ratio_interval: None,
-            verdict: Verdict::Inconclusive,
+            verdict: budget.map(|_| Verdict::Inconclusive),
             reason: incompatibility,
         };
         if estimate.reason.is_some() {
@@ -166,16 +167,18 @@ impl Bootstrap {
         let low = percentile(&ratios, tail);
         let high = percentile(&ratios, 1.0 - tail);
         estimate.ratio_interval = Some([low, high]);
-        estimate.verdict = if low > 1.0 + budget {
-            Verdict::Regressed
-        } else if high < 1.0 - budget {
-            Verdict::Improved
-        } else if low >= 1.0 - budget && high <= 1.0 + budget {
-            Verdict::WithinBudget
-        } else {
-            estimate.reason = Some("bootstrap interval crosses a budget bound");
-            Verdict::Inconclusive
-        };
+        if let Some(budget) = budget {
+            estimate.verdict = Some(if low > 1.0 + budget {
+                Verdict::Regressed
+            } else if high < 1.0 - budget {
+                Verdict::Improved
+            } else if low >= 1.0 - budget && high <= 1.0 + budget {
+                Verdict::WithinBudget
+            } else {
+                estimate.reason = Some("bootstrap interval crosses a budget bound");
+                Verdict::Inconclusive
+            });
+        }
         estimate
     }
 }

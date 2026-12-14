@@ -113,6 +113,23 @@ fn result(request: Value, daemon: &Path, scenario: &str) -> Value {
         settings[field] = request["parameters"][field].clone();
     }
     let component = |name: &str, weights: &str| json!({"component": name, "weights": weights, "arithmetic": "bf16", "accumulator": "f32"});
+    if request["parameters"]["precision"] == "u8" {
+        let denoiser = if scenario == "q8_wrong_weights" {
+            "bf16"
+        } else {
+            "u8"
+        };
+        let mut precision = vec![component("text_encoder", "bf16"), component("vae", "bf16")];
+        if scenario != "q8_missing_denoiser" {
+            precision.push(component("denoiser", denoiser));
+        }
+        settings["precision"] = json!(precision);
+        settings["optimizations"] = if scenario == "q8_missing_optimization" {
+            json!({})
+        } else {
+            json!({"affine_q8": true})
+        };
+    }
     match scenario {
         "engine_precision" => {
             settings["precision"] = json!(
@@ -228,10 +245,9 @@ fn fixture_cli() {
             0o700
         );
     }
-    assert_eq!(
-        required_path("RESUT_MODEL_STORE_ROOT"),
-        root.join("fixture-store")
-    );
+    let store = required_path("RESUT_MODEL_STORE_ROOT");
+    let u8_store = store == root.join("fixture-store-u8");
+    assert!(u8_store || store == root.join("fixture-store"));
     let daemon = exe.with_file_name("resutd");
     let scenario = env::var("FIXTURE_SCENARIO").unwrap();
     let action = env::var("FIXTURE_ACTION").unwrap();
@@ -274,13 +290,17 @@ fn fixture_cli() {
             if scenario == "unsupported" {
                 model["precision"] = json!(["f16"]);
             }
+            if u8_store {
+                model["profiles"] = json!(["optimized"]);
+                model["precision"] = json!(["u8"]);
+            }
             if scenario == "new_revision" {
                 capabilities["interfaces"]["cli"] = json!([2]);
             }
             if scenario == "new_discovery" {
                 capabilities["discovery_revision"] = json!(2);
             }
-            if scenario == "study_switch" {
+            if scenario == "study_switch" || scenario.starts_with("q8") {
                 let mut z_image = capabilities["models"][0].clone();
                 z_image["model"] = json!(Z_MODEL);
                 z_image["revision"] = json!(Z_REVISION);
@@ -372,7 +392,7 @@ fn fixture_cli() {
                 })
             };
             let resident = fs::read_to_string(runtime.join("resident")).unwrap_or_default();
-            let models = if scenario == "study_switch" {
+            let models = if scenario == "study_switch" || scenario.starts_with("q8") {
                 // Both models can become resident; Z-Image evicts Klein when loaded.
                 vec![
                     model(MODEL, REVISION, resident.contains("klein")),
@@ -412,7 +432,11 @@ fn fixture_cli() {
             let request: Value = serde_json::from_slice(&fs::read(&operand).unwrap()).unwrap();
             assert_eq!(request["seed"], "000000000000002a");
             assert_eq!(request["request_revision"], 1);
-            if scenario == "study_switch" {
+            if u8_store {
+                assert_eq!(request["profile"], "optimized");
+                assert_eq!(request["parameters"]["precision"], "u8");
+            }
+            if scenario == "study_switch" || scenario.starts_with("q8") {
                 let resident = runtime.join("resident");
                 if request["model"] == Z_MODEL {
                     assert_eq!(request["revision"], Z_REVISION);

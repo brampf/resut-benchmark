@@ -269,6 +269,12 @@
           ],
           "default": null
         },
+        "precision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "python": {
           "type": [
             "string",

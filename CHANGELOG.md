@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit pinned Klein and Z-Image 8-bit workloads for Engine and MFLUX.
+  Verify provider-reported quantization, label cross-precision trade-offs
+  and add predeclared practical wall-time budgets for 8-bit provider pairs.
 - Admit the pinned Z-Image Turbo workload to benchmark mode under U3.
   Add an ABBA Engine build suite and proposed phase-specific verdict budgets.
 - Export revision 2 evidence bundles for Engine, MFLUX and Diffusers.

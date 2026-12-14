@@ -68,7 +68,8 @@ impl ThresholdFile {
                                 | Metric::MlxActiveBytes
                                 | Metric::MlxCachedBytes
                                 | Metric::MlxModelLoadPeakBytes
-                        ) || !budget.is_finite()
+                        ) || (*phase == Phase::PracticalGeneration && *metric != Metric::WallTime)
+                            || !budget.is_finite()
                             || !(0.0..1.0).contains(budget)
                     })
             })

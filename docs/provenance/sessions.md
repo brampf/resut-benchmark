@@ -1,5 +1,32 @@
 # Session provenance
 
+## 2026-12-14 — M12 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). The decision owner
+  approved M12 on 2026-12-14 ("Start M12"). Work used the primary checkout,
+  branch `m/M12-quantized-workloads` from `f82625d`, sandboxed and CPU-only.
+- Inputs: `AGENTS.md`, `PLAN.md`, benchmark requirements, README, changelog,
+  adapter and report contracts, existing pinned suites and thresholds, and
+  Benchmark code, fixtures and stored evidence. Workflow guidance came from
+  `brampf-develop-project`, `brampf-develop-rust` and `brampf-toolchain-cargo`.
+- Engine public interface inputs at
+  `75953cb3457dc34d1b7b02c6c81bf8a97a45828e` were the README's 8-bit
+  conversion and generation section and `capabilities.schema.json`,
+  `generation-request.schema.json` and `generation-result.schema.json` under
+  `schemas/v1/`. The three schemas were byte-identical to the vendored
+  Benchmark copies. [Manifest](../../schemas/engine/v1/SHA256SUMS)
+- MFLUX inputs were the versioned public package description, public CLI
+  quantization documentation and Benchmark's G2 metadata fixtures. The two
+  installed generation commands were queried with `--help`. Both stopped
+  during Metal initialization in the sandbox before emitting help. No
+  generation, installs or model downloads ran.
+  [MFLUX 0.24.0](https://pypi.org/project/mflux/0.24.0/) · [CLI quantization](https://github.com/mflux-community/mflux/blob/main/src/mflux/models/common/README.md#quantization)
+- Tests used Benchmark stand-ins and scripted host observations. Read-only
+  replay used saved G8a Klein and Z-Image and M6 external and practical
+  records. No research handoff or handoff hashes. No research corpus,
+  provider implementation source, model store or real Engine binary was
+  opened. No accidental source exposure observed.
+
 ## 2026-12-08 — M11 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). M11 approved by the

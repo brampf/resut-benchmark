@@ -18,6 +18,7 @@ pub enum Phase {
     Cold,
     PerInvocation,
     UnverifiedWarm,
+    PracticalGeneration,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]

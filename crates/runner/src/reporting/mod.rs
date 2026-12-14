@@ -16,6 +16,8 @@ use resut_bench_reporting::{CaseReport, Distribution, Identity, Report, Trial, w
 use serde_json::{Value, json};
 use std::io::{self, Write};
 
+const PRECISION_TRADE_OFF: &str = "Cross-precision trade-off · descriptive results only";
+
 struct Run {
     record: RunRecord,
     suite: LoadedSuite,
@@ -85,6 +87,27 @@ impl Run {
                 "Mixed categories · immutable suite declares {}",
                 suite_category.as_str().unwrap()
             ));
+        }
+        let suite = &self.suite.suite;
+        if suite
+            .providers
+            .iter()
+            .any(|instance| instance.precision(&suite.workload) == "u8")
+        {
+            if suite
+                .providers
+                .iter()
+                .any(|instance| instance.precision(&suite.workload) != "u8")
+            {
+                labels.push(PRECISION_TRADE_OFF.into());
+            }
+            labels.extend(suite.providers.iter().map(|instance| {
+                format!(
+                    "Requested precision · {}: {}",
+                    instance.id,
+                    instance.precision(&suite.workload)
+                )
+            }));
         }
         if self
             .record

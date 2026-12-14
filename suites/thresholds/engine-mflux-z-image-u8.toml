@@ -1,0 +1,8 @@
+thresholds_revision = 1
+
+# Z-Image Engine BF16 warm timing uses a 5% budget from the M7 and G8a
+# within-build spreads (engine-z-image.toml). Use twice that budget, 10%,
+# as a provisional materiality threshold for the different lifecycles.
+# No quantized repeatability measurements informed this threshold.
+[budgets.practical_generation]
+wall_time = 0.10
