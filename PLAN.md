@@ -1230,7 +1230,7 @@ the decision.
 
 ### M12 — Quantized workloads: Engine 8-bit and MFLUX 8-bit
 
-- **Status:** review · **Role:** Codex implementation session (sandboxed,
+- **Status:** done (approved by Claude on 2026-12-14 in round 2; merged to `main`) · **Role:** Codex implementation session (sandboxed,
   pure tier) · **Branch:** `m/M12-quantized-workloads`
 - **Approval:** decision owner, 2026-12-14 ("Start M12").
 - **Candidate:** `05169ebdac2c16f9187cedb8827bbf79c206da55`.
@@ -1277,6 +1277,31 @@ the decision.
   read-only replay. Real verification of the revised pairings requires
   fresh runs with the expanded threshold files precommitted. Z-Image
   requires direct decision-owner confirmation.
+- **Review round 2 (2026-12-14): approved.** The three findings are fixed:
+  same-build BF16/u8 pairs with separate stores run without `aa_control`;
+  Engine/MFLUX comparisons carry separate `practical_generation` (Engine warm)
+  and `practical_model_cold` pairings that state what each interval covers;
+  `practical_block.peak_physical_footprint` compares process lifetime maxima
+  on both sides. Pure checks reproduced on `9806bfc` (fmt, Clippy, 89 tests,
+  four example suites valid, no Engine crate).
+- **Real runs (reviewer, reference Mac, 2026-12-14, Z-Image confirmed by the
+  decision owner; Engine `main` `75953cb`, release build; ABBA, GPU lock,
+  keep-awake; the first attempt was host-refused by an active
+  WallpaperAerialsExtension and rerun unchanged once it was idle).** The
+  decision owner chose report-only for the MFLUX comparisons ("Report only,
+  no gate"), so none of these numbers gates Engine G8.
+
+  | Comparison | Warm time | Model-cold time | Peak memory |
+  | --- | --- | --- | --- |
+  | Engine Klein BF16 → 8-bit (trade-off) | 3.03 → 3.18 s (+5.2%) | 14.66 → 13.83 s | daemon 9.75 → 6.21 GiB; MLX peak −21% |
+  | Engine Z-Image BF16 → 8-bit (trade-off) | 7.72 → 7.94 s (+2.8%, interval 0.90–1.14) | 26.92 → 26.13 s | daemon 22.16 → 16.42 GiB; MLX peak −25% |
+  | Klein: MFLUX 8-bit → Engine 8-bit | MFLUX invocation 5.05 s vs Engine warm 3.43 s (improved) | vs Engine model-cold 14.30 s (regressed, +183%) | 13.01 → 6.38 GiB lifetime max (improved) |
+  | Z-Image: MFLUX 8-bit → Engine 8-bit | MFLUX invocation 12.71 s vs Engine warm 7.79 s (improved) | vs Engine model-cold 24.89 s (regressed, +96%) | 29.89 → 16.46 GiB lifetime max (improved) |
+
+  Evidence is in ignored `build/m12-real/`. A complete MFLUX invocation,
+  including its process start, model load and on-load 8-bit quantization,
+  is faster than the Engine's first generation after a model load; this is
+  recorded for the Engine as a cold-start follow-up.
 - **Why:** Engine G8b ships an explicit 8-bit mode (`profile = "optimized"`,
   `precision = "u8"`, separate 8-bit model store). The Benchmark admits only
   BF16 Klein and Z-Image workloads, so the Engine's 8-bit-versus-BF16 and
@@ -1296,9 +1321,9 @@ the decision.
 
 ### Next action
 
-Claude reviews the M12 candidate on the milestone branch and runs the real
-Klein and Z-Image 8-bit comparisons. Any real Z-Image benchmark run requires
-the decision owner's direct confirmation in the reviewer session.
+M1–M12 are done. The Engine's 8-bit comparisons ran in the M12 review
+(report-only). Any real Z-Image benchmark run requires the decision owner's
+direct confirmation in the reviewer session.
 
 The G8a build-versus-build run ran on 2026-12-08 with the
 user's direct confirmation (real tier, ABBA, keep-awake, GPU lock, measurement
