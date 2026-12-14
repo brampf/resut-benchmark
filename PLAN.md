@@ -1229,8 +1229,40 @@ the decision.
 
 ### M12 — Quantized workloads: Engine 8-bit and MFLUX 8-bit
 
-- **Status:** todo (added 2026-12-14 at the user's decision "Run BF16, merge,
-  add M12" during the Engine G8b review) · **Role:** Codex implementation session
+- **Status:** review · **Role:** Codex implementation session (sandboxed,
+  pure tier) · **Branch:** `m/M12-quantized-workloads`
+- **Approval:** decision owner, 2026-12-14 ("Start M12").
+- **Candidate:** `8e9917755bae4209be37c93fa1147658a442ae75`.
+- **Checks (sandboxed pure tier):** `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings` and
+  `cargo test --locked --workspace` passed (89 tests).
+  `cargo tree --locked --workspace --edges normal,build,dev` showed no Engine
+  crate. The four example suites validated. Stand-ins verified the pinned
+  requests and ABBA schedules, the Engine store and capabilities, MFLUX's
+  quantization argument, reported and missing quantization, cross-precision
+  labels in both reports and comparisons, and same-precision verdicts.
+- **Checks (sandboxed read-only stored-data tier):** the G8a Klein record,
+  its JSON and HTML reports, and its comparison matched `f82625d` byte for
+  byte. The comparison still returned `improved` with exit 8. The G8a
+  Z-Image record and U3 policy replay matched, as did both M6 records and
+  their JSON and HTML reports. All 106 files across the input stores kept
+  their original paths and SHA-256 values.
+- **Decisions:** suite precision `u8` selects Engine optimized or MFLUX
+  8-bit weights. An Engine instance may select `u8` with a separate store
+  in a BF16 reference suite. Cross-precision comparisons return descriptive
+  estimates and intervals with no verdict and exit 0 on success. A pre-run
+  threshold commitment still fixes the metrics. The same-precision
+  Engine/MFLUX wall-time budget is 10% for both models, comparing Engine
+  warm requests to full MFLUX invocations. The two budgets are provisional
+  materiality thresholds derived in their files. See
+  [reports and suites](docs/reports.md#8-bit-and-cross-precision-comparisons)
+  and [implementation provenance](docs/provenance/sessions.md#2026-12-14--m12-implementation).
+- **Known limits:** behavior was verified with stand-ins and stored-data
+  replay. No real generation, GPU measurement or model-store access ran.
+  The installed MFLUX help commands stopped during Metal initialization in
+  the sandbox. Model quality and repeatability of 8-bit timings were not
+  measured. Real Klein and Z-Image comparisons remain for the reviewer.
+  Z-Image requires direct decision-owner confirmation.
 - **Why:** Engine G8b ships an explicit 8-bit mode (`profile = "optimized"`,
   `precision = "u8"`, separate 8-bit model store). The Benchmark admits only
   BF16 Klein and Z-Image workloads, so the Engine's 8-bit-versus-BF16 and
@@ -1250,9 +1282,9 @@ the decision.
 
 ### Next action
 
-M12 (quantized workloads, for Engine G8b) is next. M1–M11 are done. Z-Image build verdicts are available under U3 with the
-fixed thresholds recorded in M11; any real Z-Image benchmark run requires the
-decision owner's direct confirmation in the reviewer session.
+Claude reviews the M12 candidate on the milestone branch and runs the real
+Klein and Z-Image 8-bit comparisons. Any real Z-Image benchmark run requires
+the decision owner's direct confirmation in the reviewer session.
 
 The G8a build-versus-build run ran on 2026-12-08 with the
 user's direct confirmation (real tier, ABBA, keep-awake, GPU lock, measurement
