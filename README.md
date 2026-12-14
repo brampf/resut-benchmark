@@ -78,9 +78,9 @@ on Resut Engine and MFLUX. Engine uses the optimized profile and an explicit
 8-bit store. MFLUX uses its 8-bit quantization option with the pinned local
 snapshot. Trials must report the requested mode to contribute to results.
 The [suite examples and threshold files](docs/reports.md#8-bit-and-cross-precision-comparisons)
-cover Engine BF16 versus 8-bit trade-offs and Engine versus MFLUX 8-bit
-practical wall-time verdicts. Real Z-Image runs require direct confirmation
-from the decision owner and run under U3.
+cover same-build Engine BF16 versus 8-bit trade-offs and Engine versus
+MFLUX 8-bit wall-time and peak-footprint verdicts. Real Z-Image runs require
+direct confirmation from the decision owner and run under U3.
 
 ## Pair two Resut Engine builds
 

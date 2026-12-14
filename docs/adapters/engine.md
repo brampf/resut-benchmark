@@ -51,7 +51,8 @@ generation section and three published revision 1 schemas.
   reported commit, dirty state, variant, version, profile and features, and
   both measured SHA-256 digests. Dirty builds carry a
   `dirty, not reproducible` label. Identical daemon digests require
-  `aa_control = true`. Both binary digests are rechecked before and after each
+  `aa_control = true` except for one BF16/u8 pair using separate store paths.
+  Both binary digests are rechecked before and after each
   block. A mismatch invalidates the run and changed pins refuse resume.
 - Each probe and each measured block gets a unique private scratch
   directory outside the Benchmark store, with its own
@@ -73,7 +74,8 @@ generation section and three published revision 1 schemas.
   must report `optimized`, one denoiser entry with `weights = "u8"`, and
   `optimizations.affine_q8 = true`. The evidence retains the component
   precision list and optimization flags. Missing or conflicting settings
-  fail the trial.
+  fail the trial. Quantization covers eligible denoiser weights. MFLUX's
+  8-bit mode quantizes a broader set of components.
 - Successful trials match the result descriptor against
   `artifact inspect ID --json`. The runner reads the managed PNG below
   the private object's directory, verifies its byte count, SHA-256 and

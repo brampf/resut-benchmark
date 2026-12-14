@@ -46,18 +46,18 @@ stop = 30000
 [[providers]]
 id = "baseline"
 adapter = "resut-engine"
-executable = "../build/engines/baseline/resut"
+executable = "../build/engines/current/resut"
 
 [providers.settings]
-daemon = "../build/engines/baseline/resutd"
+daemon = "../build/engines/current/resutd"
 model_store = "../build/model-stores/engine-bf16"
 
 [[providers]]
 id = "candidate"
 adapter = "resut-engine"
-executable = "../build/engines/candidate/resut"
+executable = "../build/engines/current/resut"
 
 [providers.settings]
 precision = "u8"
-daemon = "../build/engines/candidate/resutd"
+daemon = "../build/engines/current/resutd"
 model_store = "../build/model-stores/engine-u8"

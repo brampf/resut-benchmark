@@ -129,13 +129,13 @@ fn quantized_pairs_fixture() {
             ExternalModel::Klein,
             KLEIN_U8,
             KLEIN_TRADE_OFF,
-            include_str!("../../../suites/thresholds/engine-mflux-klein-u8.toml"),
+            include_str!("../../../suites/thresholds/engine-mflux-klein-u8-pairings.toml"),
         ),
         (
             ExternalModel::ZImage,
             Z_IMAGE_U8,
             Z_IMAGE_TRADE_OFF,
-            include_str!("../../../suites/thresholds/engine-mflux-z-image-u8.toml"),
+            include_str!("../../../suites/thresholds/engine-mflux-z-image-u8-pairings.toml"),
         ),
     ] {
         fs::write(&thresholds, budget).unwrap();
@@ -163,25 +163,126 @@ fn quantized_pairs_fixture() {
                 );
             }
         }
+        set_footprint_fixture(&root, &store, &record, Some(100));
         let comparison = json!(compare(&store, within(&paired.run_id), &thresholds).unwrap());
-        let metric = &comparison["metrics"][0];
-        assert!(!comparison["verdict"].is_null());
-        assert_eq!(metric["phase"], "practical_generation");
-        assert_eq!(metric["baseline_phase"], "warm");
-        assert_eq!(metric["candidate_phase"], "per_invocation");
-        assert_eq!(metric["baseline_n"], 2);
-        assert_eq!(metric["candidate_n"], 2);
-        assert!(!metric["ratio_interval"].is_null());
+        let row = |phase: &str| {
+            comparison["metrics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["phase"] == phase)
+                .unwrap()
+        };
+        for (pairing, engine_phase, coverage) in [
+            ("practical_generation", "warm", "resident weights"),
+            (
+                "practical_model_cold",
+                "model_cold",
+                "first load of preconverted",
+            ),
+        ] {
+            let metric = row(pairing);
+            assert_eq!(metric["baseline_phase"], engine_phase);
+            assert_eq!(metric["candidate_phase"], "per_invocation");
+            assert_eq!(metric["baseline_n"], 2);
+            assert_eq!(metric["candidate_n"], 2);
+            assert!(!metric["ratio_interval"].is_null());
+            assert!(
+                metric["baseline_coverage"]
+                    .as_str()
+                    .unwrap()
+                    .contains(coverage)
+            );
+            assert!(
+                metric["candidate_coverage"]
+                    .as_str()
+                    .unwrap()
+                    .contains("quantization")
+            );
+        }
+        assert!(
+            comparison["candidate"]["comparability"]
+                .to_string()
+                .contains("broader component coverage")
+        );
+        let footprint = row("practical_block");
+        assert_eq!(footprint["metric"], "peak_physical_footprint");
+        assert_eq!(footprint["baseline_median"], 100.0);
+        assert_eq!(footprint["candidate_median"], 150.0);
+        assert_eq!(footprint["ratio_interval"], json!([1.5, 1.5]));
+        assert_eq!(footprint["verdict"], "regressed");
+        for side in ["baseline_measurement", "candidate_measurement"] {
+            assert_eq!(
+                footprint[side]["source"],
+                "proc_pid_rusage_lifetime_max_phys_footprint"
+            );
+            assert_eq!(footprint[side]["method"]["kind"], "high_water");
+        }
+        let reverse = json!(
+            compare(
+                &store,
+                Selection::Within {
+                    run: paired.run_id.clone(),
+                    baseline: "candidate".into(),
+                    candidate: "baseline".into(),
+                },
+                &thresholds
+            )
+            .unwrap()
+        );
+        let reverse_footprint = reverse["metrics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["phase"] == "practical_block")
+            .unwrap();
+        assert_eq!(reverse_footprint["verdict"], "improved");
+
+        set_footprint_fixture(&root, &store, &record, None);
+        let fallback = json!(compare(&store, within(&paired.run_id), &thresholds).unwrap());
+        let footprint = fallback["metrics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["phase"] == "practical_block")
+            .unwrap();
+        assert_eq!(
+            footprint["baseline_measurement"]["method"]["kind"],
+            "sampled_peak"
+        );
+        assert_eq!(
+            footprint["baseline_measurement"]["source"],
+            "proc_pid_rusage_phys_footprint"
+        );
+        assert_eq!(
+            footprint["candidate_measurement"]["method"]["kind"],
+            "high_water"
+        );
+        assert_eq!(footprint["ratio_interval"], json!([2.5, 2.5]));
+        assert_eq!(footprint["verdict"], "inconclusive");
+        assert!(
+            footprint["comparison_note"]
+                .as_str()
+                .unwrap()
+                .contains("Engine daemon sampled peaks and MFLUX process lifetime maxima")
+        );
         drop(store);
 
         fs::write(&thresholds, ALLOCATOR_BUDGET).unwrap();
         let (path, loaded) = load_fixture_suite(&root, local_suite(trade_off));
-        for (index, instance) in loaded.suite.providers.iter().enumerate() {
-            stage_engine_fixture(instance, index, "q8_good");
-        }
+        assert_eq!(
+            loaded.suite.providers[0].executable,
+            loaded.suite.providers[1].executable
+        );
+        assert!(!loaded.suite.aa_control);
+        stage_engine_fixture(&loaded.suite.providers[0], 0, "q8_good");
         let (store, mixed) = run(&root, &path, loaded, Some(&thresholds));
         assert_eq!(mixed.status, RunStatus::Complete, "{:?}", mixed.failure);
         let mixed_record = store.show(&mixed.run_id).unwrap();
+        assert_eq!(
+            mixed_record.providers[0].daemon_sha256,
+            mixed_record.providers[1].daemon_sha256
+        );
         let baseline = mixed_record
             .trials
             .iter()
@@ -227,15 +328,21 @@ fn quantized_pairs_fixture() {
         }
         drop(reader);
 
-        let same_u8 = local_suite(trade_off)
-            .replace("precision = \"u8\"\n", "")
+        let engine_builds = match model {
+            ExternalModel::Klein => include_str!("../../../suites/engine-klein-builds.toml"),
+            ExternalModel::ZImage => include_str!("../../../suites/engine-z-image-builds.toml"),
+        };
+        let same_u8 = local_suite(engine_builds)
             .replace("precision = \"bf16\"", "precision = \"u8\"")
             .replace("profile = \"reference\"", "profile = \"optimized\"")
             .replace(
-                "model_store = \"fixture-store\"",
-                "model_store = \"fixture-store-u8\"",
+                "../../resut-engine/build/g6a-model-store",
+                "fixture-store-u8",
             );
         let (path, loaded) = load_fixture_suite(&root, same_u8);
+        for (index, instance) in loaded.suite.providers.iter().enumerate() {
+            stage_engine_fixture(instance, index, "q8_good");
+        }
         let (store, same) = run(&root, &path, loaded, Some(&thresholds));
         assert_eq!(same.status, RunStatus::Complete, "{:?}", same.failure);
         let comparison = compare(&store, within(&same.run_id), &thresholds).unwrap();
@@ -257,6 +364,56 @@ fn quantized_pairs_fixture() {
         .unwrap();
         assert!(across.verdict.is_none());
         assert_eq!(json!(across)["comparability_override"], true);
+    }
+}
+
+// Set synthetic process counters on the completed stand-in record to exercise
+// the comparison independently of which counters the sandbox can read.
+fn set_footprint_fixture(
+    root: &Path,
+    store: &Store,
+    run: &RunRecord,
+    engine_lifetime: Option<u64>,
+) {
+    for mut block in run
+        .block_results
+        .iter()
+        .filter(|block| run.schedule[block.block_index].instance_id == "baseline")
+        .cloned()
+    {
+        block.lifetime_memory = engine_lifetime.map(|bytes| {
+            ProcessMemory::high_water(MemoryCounters {
+                rss_bytes: Err("unused fixture metric".into()),
+                footprint_bytes: Ok(bytes),
+            })
+        });
+        store.save_attempt(run, &block).unwrap();
+    }
+    let db = rusqlite::Connection::open(root.join("data/store/index.sqlite3")).unwrap();
+    for trial in &run.trials {
+        let warmup = trial.kind == TrialKind::Warmup;
+        let (source, method, value) = if trial.instance_id == "baseline" {
+            (
+                "proc_pid_rusage_phys_footprint",
+                json!({"kind": "sampled_peak", "sample_count": 3, "target_interval_ms": 10}),
+                if warmup { 60 } else { 50 },
+            )
+        } else {
+            (
+                "proc_pid_rusage_lifetime_max_phys_footprint",
+                json!({"kind": "high_water"}),
+                if warmup { 150 } else { 130 },
+            )
+        };
+        let metric = json!({
+            "source": source, "method": method, "unit": "bytes", "scope": "process",
+            "observation": {"status": "measured", "value": value}
+        });
+        db.execute(
+            "UPDATE trials SET record = json_set(record, '$.metrics.memory.physical_footprint', json(?1))
+             WHERE run_id = ?2 AND trial_id = ?3",
+            rusqlite::params![metric.to_string(), run.run_id, trial.trial_id],
+        ).unwrap();
     }
 }
 

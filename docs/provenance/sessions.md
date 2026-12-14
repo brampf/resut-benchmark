@@ -27,6 +27,21 @@
   provider implementation source, model store or real Engine binary was
   opened. No accidental source exposure observed.
 
+### M12 review follow-up
+
+- The same implementation session used the reviewer's findings for
+  `8e99177` and the saved Klein smoke run as read-only evidence. The
+  reviewer confirmed MFLUX's `--quantize 8` help output and observed both
+  providers' effective settings on a real run. The same-build trade-off
+  had stopped at the identical-daemon check. Both Engine blocks in the
+  saved run recorded measured lifetime physical footprint. The smoke run
+  had no pre-measurement threshold commitment.
+- Added pure-tier coverage for the same-build BF16/u8 pair, both wall-time
+  pairings and block footprint comparisons. The stand-ins use synthetic
+  stored counters to exercise lifetime-max verdicts and the sampled-peak
+  fallback independently of sandbox counter availability. The
+  implementation session ran no real provider or GPU workload.
+
 ## 2026-12-08 — M11 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). M11 approved by the

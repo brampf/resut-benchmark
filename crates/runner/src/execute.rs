@@ -297,16 +297,32 @@ fn identities(
             }
         })
         .collect::<Result<Vec<_>>>()?;
-    let mut daemons = BTreeSet::new();
-    if !suite.aa_control
-        && configured_pins
-            .iter()
-            .filter_map(|pins| pins.as_ref()?.daemon.as_ref())
-            .any(|digest| !daemons.insert(digest))
-    {
-        return Err(Error::invalid(
-            "identical Engine resutd digests require aa_control = true",
-        ));
+    if !suite.aa_control {
+        let mut daemons = BTreeMap::new();
+        for (instance, pins) in suite.providers.iter().zip(&configured_pins) {
+            let Some(digest) = pins.as_ref().and_then(|pins| pins.daemon.as_ref()) else {
+                continue;
+            };
+            let precision = instance.precision(&suite.workload);
+            let store = &instance.settings.model_store;
+            match daemons.entry(digest) {
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    entry.insert(Some((precision, store)));
+                }
+                std::collections::btree_map::Entry::Occupied(mut entry) => {
+                    // A shared daemon digest can represent one BF16/u8 pair. A
+                    // third instance must duplicate one of those precisions.
+                    if !entry.get_mut().take().is_some_and(|(other, other_store)| {
+                        matches!((precision, other), ("bf16", "u8") | ("u8", "bf16"))
+                            && store != other_store
+                    }) {
+                        return Err(Error::invalid(
+                            "identical Engine resutd digests require aa_control = true",
+                        ));
+                    }
+                }
+            }
+        }
     }
     suite
         .providers

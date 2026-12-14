@@ -1,4 +1,5 @@
 mod compare;
+mod footprint;
 mod g2;
 mod samples;
 
@@ -7,7 +8,9 @@ pub(crate) use compare::{Selection, compare};
 use self::samples::Evidence;
 use crate::{
     bench_error::Result,
-    record::{Artifact, BlockStatus, OutputSource, ProviderIdentity, RunRecord, RunStatus},
+    record::{
+        Artifact, BlockResult, BlockStatus, OutputSource, ProviderIdentity, RunRecord, RunStatus,
+    },
     store::Store,
     suite::LoadedSuite,
 };
@@ -39,14 +42,7 @@ impl Run {
             return false;
         }
         let usable_blocks: std::collections::BTreeSet<_> = self
-            .record
-            .block_results
-            .iter()
-            .filter(|block| {
-                block.status == BlockStatus::Complete
-                    && !block.excluded_from_statistics
-                    && !block.host_compromised(&self.record.host_policy)
-            })
+            .eligible_blocks()
             .map(|block| block.block_index)
             .collect();
         let blocks_per_cycle = width * width;
@@ -71,6 +67,14 @@ impl Run {
                 .values()
                 .flatten()
                 .all(|count| *count == usable_blocks.len() / blocks_per_cycle)
+    }
+
+    fn eligible_blocks(&self) -> impl Iterator<Item = &BlockResult> {
+        self.record.block_results.iter().filter(|block| {
+            block.status == BlockStatus::Complete
+                && !block.excluded_from_statistics
+                && !block.host_compromised(&self.record.host_policy)
+        })
     }
 
     fn labels(&self) -> Vec<String> {

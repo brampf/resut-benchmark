@@ -212,8 +212,9 @@ infeasible records the evidence and stops instead of substituting another.
     only a name. A Cargo rebuild overwrites `build/target/release` in place, so
     each build to be compared must be in its own directory (for example a copied
     pair under `build/engines/<commit>/`). Preflight refuses two instances with
-    the same `resutd` digest unless the suite declares an explicit A/A control,
-    which is useful for measuring noise. A `dirty` build is accepted but labelled
+    the same `resutd` digest unless the suite declares an explicit A/A control
+    or pairs one BF16 instance with one 8-bit instance using separate stores (M12).
+    A `dirty` build is accepted but labelled
     not reproducible in every report and comparison. If an instance's
     capabilities do not accept the suite's model revision, profile or settings,
     that instance is `unsupported` for the workload and is never coerced.
