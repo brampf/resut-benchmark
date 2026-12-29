@@ -10,9 +10,6 @@ const PNG: &[u8] = include_bytes!("../../../tests/fixtures/klein/solid-512.png")
 const MFLUX: &str = include_str!("../../../tests/fixtures/klein/mflux.metadata.json");
 const DIFFUSERS: &[u8] = include_bytes!("../../../tests/fixtures/klein/diffusers.result.json");
 
-#[path = "quantized_tests.rs"]
-mod quantized_tests;
-
 struct QuietHost;
 
 impl HostProbe for QuietHost {
@@ -184,7 +181,6 @@ fn stage_external_fixtures(root: &Path, loaded: &mut LoadedSuite, model: Externa
         ]
     });
     let inventory = Box::leak(inventory.to_string().into_boxed_str());
-    let quantize = loaded.suite.workload.precision == "u8";
     for instance in &mut loaded.suite.providers {
         let Some(kind) = instance.adapter.klein() else {
             continue;
@@ -241,7 +237,6 @@ do
     --steps) test "$2" = {steps} ;;
     --seed) test "$2" = 42 ;;
     --guidance) test "$2" = {guidance} ;;
-    --quantize) test '{quantize}' = true && test "$2" = 8 ;;
     --prompt) test "$2" = 'A blue ceramic mug on a wooden table in morning light.' ;;
     *) exit 5 ;;
   esac
@@ -253,9 +248,6 @@ test -n "$out"
 for flag in --prompt --seed --steps --height --width --output; do
   case " $required " in *" $flag "*) ;; *) exit 5 ;; esac
 done
-if test '{quantize}' = true; then
-  case " $required " in *" --quantize "*) ;; *) exit 5 ;; esac
-fi
 printf '%s\n' "$out" >> '{root}/generated'
 /bin/cp '{root}/image.png' "$out"
 echo 'diagnostic text only' >&2

@@ -316,9 +316,6 @@ impl KleinProvider {
                     .arg("--model")
                     .arg(&self.paths.snapshot)
                     .args(["--base-model", self.model.base_model(), "--metadata"]);
-                if self.requested["precision"] == "u8" {
-                    command.args(["--quantize", "8"]);
-                }
             }
             KleinKind::Diffusers => {
                 command
@@ -381,14 +378,8 @@ impl KleinProvider {
                 "MFLUX metadata reports a different version or snapshot",
             ));
         }
-        let precision = match (
-            self.requested["precision"].as_str(),
-            result.precision.as_str(),
-        ) {
-            (Some("u8"), "mlx.core.bfloat16") if result.quantize.as_u64() == Some(8) => Some("u8"),
-            (_, "mlx.core.bfloat16") if result.quantize.is_null() => Some("bf16"),
-            _ => None,
-        };
+        let precision = (result.precision == "mlx.core.bfloat16" && result.quantize.is_null())
+            .then_some("bf16");
         Ok(settings(json!({
             "model": result.model, "model_revision": self.model.pin().1, "profile": null,
             "prompt": result.prompt, "seed": result.seed, "width": result.width, "height": result.height,

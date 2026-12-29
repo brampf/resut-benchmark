@@ -286,13 +286,6 @@ impl Instance {
         slot: &TrialSlot,
     ) -> BTreeMap<String, serde_json::Value> {
         let mut request = workload.request(slot);
-        if self.settings.precision.is_some() {
-            request.insert(
-                "precision".into(),
-                serde_json::json!(self.precision(workload)),
-            );
-            request.insert("profile".into(), serde_json::json!("optimized"));
-        }
         if let Some(kind) = self.adapter.klein() {
             request.insert("scheduler".into(), serde_json::json!(kind.scheduler()));
             request.insert("profile".into(), serde_json::Value::Null);
@@ -498,12 +491,21 @@ impl LoadedSuite {
                 error.into()
             }
         })?;
-        let mut loaded = Self::parse(bytes, expected)?;
+        let mut loaded = Self::decode(bytes, expected)?;
+        loaded.suite.require_full_models()?;
+        loaded.suite.validate()?;
         loaded.resolve_paths(path)?;
         Ok(loaded)
     }
 
+    // Stored evidence uses the original revision 1 admission rules.
     pub fn parse(bytes: Vec<u8>, expected: Option<&str>) -> Result<Self> {
+        let loaded = Self::decode(bytes, expected)?;
+        loaded.suite.validate()?;
+        Ok(loaded)
+    }
+
+    fn decode(bytes: Vec<u8>, expected: Option<&str>) -> Result<Self> {
         let digest = hash(&bytes);
         if expected.is_some_and(|expected| expected != digest) {
             return Err(Error::new(
@@ -531,7 +533,6 @@ impl LoadedSuite {
         }
         let suite: Suite =
             toml::from_str(source).map_err(|error| Error::invalid(error.to_string()))?;
-        suite.validate()?;
         Ok(Self {
             suite,
             digest,
@@ -615,7 +616,31 @@ impl Suite {
             .collect()
     }
 
-    pub(crate) fn validate(&self) -> Result<()> {
+    pub(crate) fn require_full_models(&self) -> Result<()> {
+        let mock_only = self
+            .providers
+            .iter()
+            .all(|provider| provider.adapter == AdapterKind::Mock);
+        for workload in std::iter::once(&self.workload).chain(&self.alternate_workload) {
+            if workload.precision != "bf16" && !(mock_only && workload.precision == "mock") {
+                return Err(Error::invalid(format!(
+                    "new trials require precision = \"bf16\"; found {:?}",
+                    workload.precision
+                )));
+            }
+        }
+        for provider in &self.providers {
+            if let Some(precision) = &provider.settings.precision {
+                return Err(Error::invalid(format!(
+                    "new trials require precision = \"bf16\" in the workload; instance {:?} sets precision = {precision:?}",
+                    provider.id
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate(&self) -> Result<()> {
         let study = self.host_policy.study();
         for workload in std::iter::once(&self.workload).chain(&self.alternate_workload) {
             workload.validate(study)?;

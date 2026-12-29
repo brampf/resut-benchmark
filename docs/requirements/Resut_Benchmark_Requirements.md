@@ -3,8 +3,8 @@
 
 | Field | Value |
 |---|---|
-| Document revision | 1.0 |
-| Date | 2026-12-05 |
+| Document revision | 1.1 |
+| Date | 2026-12-29 |
 | Status | Product requirements baseline derived from consolidated baseline v1.2 |
 | Product name | Resut Benchmark; claim: “Dreams made visible.” |
 | Target platform | Native macOS on Apple Silicon; macOS 27 as initial development target |
@@ -118,7 +118,11 @@ A seed alone is insufficient for cross-engine numerical equivalence (REF-12). Us
 5. Save output image and effective parameters; stop the managed provider and child processes; check exit and recovery to predeclared tolerances. Allocator/file-cache retention and system changes are not necessarily leaks. Refuse next run or mark it compromised if recovery cannot be established.
 6. Report raw observations, median, spread (e.g. min/max and IQR where meaningful), counts/exclusions and failures. Include p95 only with justified sample count and method. Report relative deltas with denominator and uncertainty; do not claim significance without sufficient data. Do not silently exclude outliers.
 
-Initial suites: smoke; matched model comparison; resolution scaling within supported limits; cold/warm; repeated-generation and cancellation; precision/quantization; instrumentation overhead; optimization ablation; stress; quality prompts. Include practical natural history/educational illustration prompts relevant to Lamadu as one optional suite, not a condition for generic model correctness. Version fixture text, reference images, provenance and allowed distribution. Do not send images to cloud evaluators automatically; offline/manual review is default, optional external evaluation requires explicit consent and records rubric/model version. Quality evaluation includes prompt adherence, composition, visual artifacts, counting/relationships and relevant domain correctness. No claim that perceptual similarity alone proves semantic accuracy.
+Initial suites: smoke; matched model comparison; resolution scaling within supported limits; cold/warm; repeated-generation and cancellation; instrumentation overhead; optimization ablation; stress; quality prompts. Include practical natural history/educational illustration prompts relevant to Lamadu as one optional suite, not a condition for generic model correctness. Version fixture text, reference images, provenance and allowed distribution. Do not send images to cloud evaluators automatically; offline/manual review is default, optional external evaluation requires explicit consent and records rubric/model version. Quality evaluation includes prompt adherence, composition, visual artifacts, counting/relationships and relevant domain correctness. No claim that perceptual similarity alone proves semantic accuracy.
+
+New model workloads MUST use full BF16 weights. Existing precision and
+quantization runs remain readable, replayable, reportable and comparable.
+The decision owner approved this change on 2026-12-29.
 
 Example CLI spelling (freeze in Benchmark contract design):
 
@@ -258,7 +262,7 @@ These are deliberately deferred technical design choices, not unresolved product
 | OD-01 | Identity and remaining release decisions | Resut and `brampf` are confirmed; `brampf/resut-benchmark` stays private until the user decides otherwise. Bundle identifier prefix `de.brampf.resut`; Benchmark local data namespace `de.brampf.resut.benchmark`. Signing identity, final icon and legal name review remain open. |
 | OD-02 | Supported macOS minimum and Apple Silicon coverage | G2/G9 physical validation; pin compatible dependencies. macOS 27 is the derived initial development target. |
 | OD-03 | Provider model revisions, shapes, resolution limits, defaults and numerical tolerances | Pin artifacts and declared tolerances for suites and fixtures; test real capabilities at G2 and validate at G4. Do not assume universal settings across providers. |
-| OD-04 | Provider precision and quantization comparison matrix | Pin model and artifact identities and record supported and effective settings; no automatic fallback in controlled comparison. Use real capability evidence and declared eligibility requirements. |
+| OD-04 | Full-model capability and precision | Resolved for new runs on 2026-12-29. Admit BF16 only. Pin model and artifact identities, check capability evidence and record effective settings without automatic fallback. Preserve historical precision and quantization comparisons. |
 | OD-05 | Siliconed and other external provider automation and metric availability | G2 actual installed interfaces; alternative eligible adapter if blocked. |
 | OD-06 | Suite/run field names, exit codes, artifact policy and timeout defaults | Freeze and test runner contracts at G4, consuming documented public provider contracts. |
 | OD-07 | Memory, thermal/recovery thresholds and leak tolerance | Establish on real providers at G2 and reference Mac qualification; predeclare tolerances before trials. |
@@ -298,3 +302,4 @@ Derived defaults include macOS 27, the one-warmup/five-measured-trial starting p
 | Revision | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-05 | 1.0 — split from consolidated baseline v1.2 (2026-12-05); Engine made independent; evidence-bundle schema ownership moved to Engine |
+| 1.1 | 2026-12-29 | M14 decision owner approval. Require full BF16 models for new trials, retire the precision and quantization suite, and resolve OD-04 while preserving historical comparisons. |

@@ -2,16 +2,16 @@
 
 ## Unreleased
 
+- Restrict new trials to BF16. Remove the Engine and MFLUX u8 execution
+  paths and the active precision trade-off suites. Stored u8 runs retain
+  their offline replay, report and comparison behavior, with the original
+  comparison thresholds available as historical inputs.
 - Support Engine 0.1.x through 0.4.x and refresh the revision 1 schemas.
   Checked-in BF16 Engine suites use pinned Hugging Face snapshots on Engine
-  0.3 or later. Explicit stores remain available, including for 8-bit.
+  0.3 or later. Explicit BF16 stores remain available.
   New evidence and reports identify each Engine instance's model source.
   Cache-backed runs reuse admission verification receipts in each private
   block root.
-- Admit pinned Klein and Z-Image 8-bit workloads for Engine and MFLUX.
-  Verify provider-reported quantization, label cross-precision trade-offs
-  and add predeclared warm, model-cold and peak-footprint budgets for 8-bit
-  provider pairs. An Engine build can serve both precisions in one paired run.
 - Admit the pinned Z-Image Turbo workload to benchmark mode under U3.
   Add an ABBA Engine build suite and proposed phase-specific verdict budgets.
 - Export revision 2 evidence bundles for Engine, MFLUX and Diffusers.

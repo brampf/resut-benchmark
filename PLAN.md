@@ -213,9 +213,7 @@ infeasible records the evidence and stops instead of substituting another.
     only a name. A Cargo rebuild overwrites `build/target/release` in place, so
     each build to be compared must be in its own directory (for example a copied
     pair under `build/engines/<commit>/`). Preflight refuses two instances with
-    the same `resutd` digest unless the suite declares an explicit A/A control
-    or pairs one BF16 instance using the cache or a separate store with one
-    8-bit instance using an explicit store (M12–M13).
+    the same `resutd` digest unless the suite declares an explicit A/A control.
     A `dirty` build is accepted but labelled
     not reproducible in every report and comparison. If an instance's
     capabilities do not accept the suite's model revision, profile or settings,
@@ -1213,7 +1211,6 @@ the decision.
   Benchmark no longer needs `g6a-model-store`.
   Comparing Engine builds older than 0.3 requires a converted store
   recreated by the user and supplied as `settings.model_store`.
-  Engine 8-bit continues to require a separately configured converted store.
 - **U6 — Engine measurement lock (REL-015 / Engine REL-014).** The Engine's
   published maintenance lock grants an idle lease that stops new work, so it
   cannot protect a generating run. The Engine has no managed activation yet.
@@ -1376,11 +1373,47 @@ the decision.
   three Klein runs produced the same PNG. These runs check function and carry
   no performance verdict. The 8-bit suites were not rerun.
 
+### M14 — Full models only
+
+- **Status:** done, 2026-12-29.
+- **Candidate:** `5655ed30006f5e2884f10851088be5dae4ce7a0c`.
+- **Approval and role.** On 2026-12-29 the decision owner approved
+  full-model-only workloads across Studio, Engine and Benchmark.
+  Codex implemented M14 in the sandbox on `m/M14-full-models-only`. Claude
+  reviewed the candidate, repeated formatting, Clippy and the workspace
+  tests (95 passed) and accepted it.
+- **Outcome.** New and resumed model trials require BF16. The adapter
+  retains the Engine v0.4.0 revision 1 contract and explicit BF16 store
+  support. Four u8 suite examples were retired. Stored runs use their
+  immutable suite copies for offline replay. The committed u8 comparison
+  thresholds are [historical inputs](docs/reports.md#8-bit-and-cross-precision-comparisons).
+- **Checks (sandboxed pure tier, Rust 1.99.1).** `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings` and
+  `cargo test --locked --workspace` passed (95 passed, 15 ignored).
+  `cargo tree --locked --workspace --edges normal,build,dev` showed no
+  Engine crate. All nine active suites validated. CLI tests covered u8
+  refusal for Engine, MFLUX and a provider-level override before run-store
+  creation. BF16 explicit stores and the A/A requirement passed stand-in
+  tests.
+- **Review follow-up.** A synthetic stored-run regression covers the
+  BF16/u8 label and absence of verdicts in compare, JSON and HTML, the
+  Engine/MFLUX u8 timing and footprint verdicts against the historical
+  threshold commitment, and refusal to resume u8 before provider access.
+- **Checks (read-only evidence tier).** The validation records and 22
+  retained run stores checked had no references to the retired checked-in
+  suite paths. The two expanded MFLUX threshold files match stored
+  commitments. The earlier warm-only files remain available for historical
+  comparisons. Ten runs from M12 and G8c produced identical records, JSON
+  and HTML reports, comparisons and exit statuses against `3f4adb3`.
+  All 93 files in the replayed stores kept their hashes.
+- **Known limits.** Verification was sandboxed. No real providers, Engine
+  binaries, GPU, actual model stores or Hugging Face cache were used.
+
 ### Next action
 
-M1–M13 are done. The Engine's 8-bit comparisons ran in the M12 review
-(report-only). Any real Z-Image benchmark run requires the decision owner's
-direct confirmation in the reviewer session.
+M1–M14 are done. The Engine's 8-bit comparisons ran
+in the M12 review (report-only). Any real Z-Image benchmark run requires
+the decision owner's direct confirmation in the reviewer session.
 
 The G8a build-versus-build run ran on 2026-12-08 with the
 user's direct confirmation (real tier, ABBA, keep-awake, GPU lock, measurement
@@ -1393,3 +1426,13 @@ replay. Evidence is in ignored `build/g8a/`. M9 found no-go for a managed Silico
 until Siliconed documents an ownership-safe quit and exclusive queue use; no
 adapter work starts without the decision owner's separate approval. Other open
 follow-ups: the non-blocking items recorded under M5, M6 and M10.
+
+## Retained local inputs (ignored by Git)
+
+- Current BF16 Engine suites use pinned Hugging Face snapshots with Engine
+  0.3 or later. Older builds use an explicitly configured BF16 store.
+  MFLUX and Diffusers use their pinned snapshots and locked environments.
+- Read-only replay uses the retained Benchmark run stores and their
+  immutable suite copies. Engine 8-bit and 4-bit model stores are no longer
+  required by Benchmark suites, tests or tools. Existing stores are left
+  in place for the decision owner.
