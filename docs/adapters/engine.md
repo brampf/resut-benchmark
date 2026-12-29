@@ -32,6 +32,9 @@ cache selection, precedence and per-precision inventory.
 
 ## Workload admission and teardown
 
+New trials use BF16. The runner refuses suites requesting u8 before
+provider discovery. [Historical reports](../reports.md#8-bit-and-cross-precision-comparisons)
+
 - Each suite instance specifies an executable named `resut` and its sibling
   `settings.daemon` named `resutd`. The suite also
   specifies the workload profile and guidance and the cooperating lock
@@ -44,8 +47,8 @@ cache selection, precedence and per-precision inventory.
   both offline environment flags and issues no download commands.
 - With `settings.model_store`, the Engine uses the selected conversion for
   generation and the Benchmark supplies an empty private Hub directory to
-  prevent a cache fallback. The setting is required for 8-bit and for Engine
-  builds older than 0.3. The command set uses discovery, startup, generation,
+  prevent a cache fallback. The setting is required for Engine builds older
+  than 0.3. The command set uses discovery, startup, generation,
   queries and shutdown.
 - Before the measured schedule, `--version --json` reads each configured
   CLI's build identity. The runner starts a short-lived probe daemon in
@@ -77,8 +80,7 @@ cache selection, precedence and per-precision inventory.
   reported commit, dirty state, variant, version, profile and features, and
   both measured SHA-256 digests. Dirty builds carry a
   `dirty, not reproducible` label. Identical daemon digests require
-  `aa_control = true` except for one BF16/u8 pair. The BF16 instance may
-  use the cache or an explicit store distinct from the 8-bit store.
+  `aa_control = true`.
   Both binary digests are rechecked before and after each
   block. A mismatch invalidates the run and changed pins refuse resume.
 - Each probe and each measured block gets a unique private scratch
@@ -100,14 +102,6 @@ cache selection, precedence and per-precision inventory.
   against a requested precision label. Dimensions and steps compare as
   mathematical integers. Prompt is retained as immutable requested input
   because the result does not echo it.
-- The pinned 8-bit workloads select a separate store through
-  `RESUT_MODEL_STORE_ROOT`. They require `optimized` and `u8` in the model's
-  capabilities and explicitly request both values. A successful result
-  must report `optimized`, one denoiser entry with `weights = "u8"`, and
-  `optimizations.affine_q8 = true`. The evidence retains the component
-  precision list and optimization flags. Missing or conflicting settings
-  fail the trial. Quantization covers eligible denoiser weights. MFLUX's
-  8-bit mode quantizes a broader set of components.
 - Successful trials match the result descriptor against
   `artifact inspect ID --json`. The runner reads the managed PNG below
   the private object's directory, verifies its byte count, SHA-256 and

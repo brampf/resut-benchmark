@@ -71,16 +71,12 @@ records use revision 4, and the runner also reads revisions 2 and 3. The SQLite
 store remains at revision 3.
 [Compatibility, storage limits and exit codes](docs/adr/0001-benchmark-contracts-v1.md)
 
-## Compare 8-bit workloads
+## Workload precision
 
-The pinned Klein and Z-Image Turbo benchmarks support `precision = "u8"`
-on Resut Engine and MFLUX. Engine uses the optimized profile and an explicit
-8-bit store. MFLUX uses its 8-bit quantization option with the pinned local
-snapshot. Trials must report the requested mode to contribute to results.
-The [suite examples and threshold files](docs/reports.md#8-bit-and-cross-precision-comparisons)
-cover same-build Engine BF16 versus 8-bit trade-offs and Engine versus
-MFLUX 8-bit wall-time and peak-footprint verdicts. Real Z-Image runs require
-direct confirmation from the decision owner and run under U3.
+New benchmark trials use full BF16 models. Validation, new runs and resumed
+measurements refuse u8 suites, including provider-level precision overrides.
+Saved 8-bit runs can still be read, reported and compared offline.
+[Historical 8-bit results](docs/reports.md#8-bit-and-cross-precision-comparisons)
 
 ## Pair two Resut Engine builds
 
@@ -106,8 +102,8 @@ Hugging Face snapshot with Engine 0.3.x or 0.4.x. The cache is selected by
 `HF_HUB_CACHE`, then `HF_HOME/hub`, then `~/.cache/huggingface/hub`.
 Populate it explicitly before the run. For Engine builds older than 0.3,
 prepare a converted store yourself and set `settings.model_store` in the
-suite. Engine 8-bit always requires an explicit store. Set `cooperating_lock`
-to the shared GPU lock if preparing a different layout.
+suite. Set `cooperating_lock` to the shared GPU lock if preparing a
+different layout.
 The first cache probe verifies the snapshots before the measured schedule
 and seeds later probes and blocks with verification receipts.
 [Engine adapter](docs/adapters/engine.md)

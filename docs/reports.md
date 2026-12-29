@@ -102,34 +102,27 @@ errors return 2.
 
 ## 8-bit and cross-precision comparisons
 
-Suite revision 1 uses `u8` for the providers' 8-bit weight modes. For a
-suite-wide 8-bit workload set `workload.precision = "u8"` and, for Engine,
-`workload.profile = "optimized"`. For an Engine BF16 versus 8-bit pair, use
-a BF16 reference workload and set `precision = "u8"` in the 8-bit instance's
-`[providers.settings]`. That instance requests the optimized profile and
-requires an explicit 8-bit `model_store`. The BF16 side can use the Hugging
-Face cache on Engine 0.3 or later or use a separate converted store. The
-trade-off examples use one Engine binary pair for both precisions. Populate
-the pinned snapshot and prepare the 8-bit store before the benchmark.
-MFLUX uses its pinned local snapshot
-and `--quantize 8`. The Z-Image suites retain the U3 controls and the existing
-per-provider step counts (Engine 9, MFLUX 8).
+These comparisons describe stored runs from before the 2026-12-29 BF16-only
+decision. The runner reads the verified immutable suite from the run store
+for offline replay. Run and validate commands now require BF16 for model
+workloads. Resuming a stored u8 run for new measurement is refused.
 
 New run records include `engine_model_source` for admitted Engine instances
 and in their trial provenance. Reports and comparisons show either
 `hugging_face_cache` or `engine_store`. Older records omit the field and
 retain their original replay and comparison output.
 
+Use `compare --run RUN_ID --baseline-instance baseline --candidate-instance
+candidate --thresholds FILE` for the historical paired runs. Supply threshold
+bytes matching the saved commitment. The table lists the original inputs.
+The four u8-specific files are retained at their original paths as historical
+inputs because replay must match the committed bytes. The two BF16 files
+also serve the active Engine build suites.
+
 | Workload | Engine BF16 versus Engine 8-bit | Engine versus MFLUX, both 8-bit |
 | --- | --- | --- |
-| Klein | [Suite](../suites/engine-klein-precision-trade-off.toml) · [Metric selection](../suites/thresholds/engine-klein.toml) | [Suite](../suites/engine-mflux-klein-u8.toml) · [Thresholds](../suites/thresholds/engine-mflux-klein-u8-pairings.toml) |
-| Z-Image Turbo | [Suite](../suites/engine-z-image-precision-trade-off.toml) · [Metric selection](../suites/thresholds/engine-z-image.toml) | [Suite](../suites/engine-mflux-z-image-u8.toml) · [Thresholds](../suites/thresholds/engine-mflux-z-image-u8-pairings.toml) |
-
-Keep paths relative to the suite copy or supply equivalent local paths.
-Pass the listed file to both `run --thresholds` and `compare --thresholds`.
-The examples select `--baseline-instance baseline --candidate-instance
-candidate`. For an Engine 8-bit build pair, use a suite-wide `u8` workload
-with two Engine instances and precommit phase-specific budgets.
+| Klein | [Metric selection](../suites/thresholds/engine-klein.toml) | [Paired thresholds](../suites/thresholds/engine-mflux-klein-u8-pairings.toml) · [Warm-only thresholds](../suites/thresholds/engine-mflux-klein-u8.toml) |
+| Z-Image Turbo | [Metric selection](../suites/thresholds/engine-z-image.toml) | [Paired thresholds](../suites/thresholds/engine-mflux-z-image-u8-pairings.toml) · [Warm-only thresholds](../suites/thresholds/engine-mflux-z-image-u8.toml) |
 
 When the selected precisions differ, `compare` labels the result
 `Cross-precision trade-off · descriptive results only` and returns exit 0
@@ -157,9 +150,8 @@ windows alongside MFLUX's lifetime maxima. The method difference is
 explicit and the memory verdict is inconclusive. The raw run report keeps
 the individual memory scopes and methods.
 
-The original warm-only threshold files remain available for runs committed
-against them. The files linked above precommit all three budgets for new
-runs. To judge Engine relative to MFLUX in the paired examples, select
+The paired threshold files cover all three metrics. To judge Engine
+relative to MFLUX in the paired runs, select
 `--baseline-instance candidate --candidate-instance baseline`. Comparison
 labels record that MFLUX quantizes more components than Engine's eligible
 denoiser weights. These workloads measure practical performance.

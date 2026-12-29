@@ -1,5 +1,21 @@
 # Session provenance
 
+## 2026-12-29 — M14 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). The decision owner
+  approved BF16-only model trials on 2026-12-29. The sandboxed session used
+  `m/M14-full-models-only` from `3f4adb3`.
+- Inputs were Benchmark project instructions, plan, requirements, adapter
+  and reporting documentation, Benchmark code, checked-in suites,
+  thresholds and fixtures, validation records, and retained run evidence.
+  Workflow guidance came from `brampf-develop-project`,
+  `brampf-develop-rust` and `brampf-toolchain-cargo`.
+- The Engine contract inputs were Benchmark's existing v0.4.0 pin and
+  vendored contract data. No new handoff or handoff hashes. No research
+  corpus, Engine checkout, provider source, model store or Hugging Face
+  cache was consulted. No GPU or real provider ran. No research exposure
+  observed.
+
 ## 2026-12-29 — M13 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). The decision owner
