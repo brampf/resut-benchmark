@@ -425,10 +425,16 @@ impl EngineProvider {
                         && row["profile"] == requested["profile"]
                 })
                 .ok_or_else(|| {
+                    let remedy = match self.model_source {
+                        EngineModelSource::EngineStore => {
+                            "; provide the pinned BF16 conversion in the store selected by settings.model_store"
+                        }
+                        EngineModelSource::HuggingFaceCache => "",
+                    };
                     Fault::new(
                         Status::Unsupported,
                         format!(
-                            "Engine precision unavailable in model list (model state {})",
+                            "Engine precision unavailable in model list (model state {}){remedy}",
                             model["state"]
                         ),
                     )
@@ -807,9 +813,9 @@ fn engine_minor(build: &Value) -> u8 {
 }
 
 fn engine_series(build: &Value) -> Result<(), Fault> {
-    if !(1..=4).contains(&engine_minor(build)) {
+    if !(1..=5).contains(&engine_minor(build)) {
         return Err(incompatible(
-            "Engine SemVer must be in the 0.1.x through 0.4.x series",
+            "Engine SemVer must be in the 0.1.x through 0.5.x series",
         ));
     }
     Ok(())

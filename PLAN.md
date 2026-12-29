@@ -1409,11 +1409,54 @@ the decision.
 - **Known limits.** Verification was sandboxed. No real providers, Engine
   binaries, GPU, actual model stores or Hugging Face cache were used.
 
+### M15 — Engine 0.5
+
+- **Status:** done. Accepted by Claude and merged into `main` with the
+  decision owner's approval on 2026-12-29.
+- **Approval and role.** The decision owner requested M15 on 2026-12-29.
+  Codex implemented in the sandbox on `m/M15-engine-0.5`. Claude reviews
+  and runs the live check.
+- **Candidate:** `70495e5b83b3e4e8e047164b403ffcae040b05b4`.
+- **Outcome.** Engine 0.1.x through 0.5.x are accepted. Stand-ins verified
+  that 0.0.9, 0.6.0, 0.50.0 and 1.5.0 are refused before daemon startup.
+  Engine 0.5.0 stand-ins completed BF16 generation from the Hugging Face
+  cache and explicit stores, including a store with ready BF16 alongside
+  retired u8. A store with only retired u8 was excluded before measured
+  startup and its preflight message asks for a pinned BF16 conversion.
+  All 21 revision 1 schemas match Engine v0.5.0 byte for byte. The retired
+  inventory fixture and source pin were refreshed.
+  [Adapter contract](docs/adapters/engine.md) ·
+  [Session provenance](docs/provenance/sessions.md#2026-12-29--m15-implementation)
+- **Checks (sandboxed pure tier, Rust 1.99.1).** `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings`, and
+  `cargo test --locked --workspace` passed (96 passed, 0 failed, 15 ignored).
+  `cargo tree --locked --workspace --edges normal,build,dev` showed no
+  Engine crate. All nine active suites and both mock suite fixtures
+  validated. Both vendor checksum manifests verified. The revision 1
+  conformance test checked 109 cases across 21 JSON fixture files.
+- **Review (Claude, 2026-12-29).** No blocking finding. Formatting, Clippy,
+  the workspace tests (96 passed, 15 ignored), the checksum manifest and
+  validation of all nine suites were repeated and passed.
+- **Live check (Claude, reference Mac, real tier).** Klein 512 × 512, four
+  steps, BF16 from the Hugging Face cache, two rounds without warmup and one
+  measured generation per block. One run paired Engine 0.4.0 with a clean
+  build of tag `v0.5.0`, and one used 0.5.0 on both sides. All eight blocks
+  completed with acquired measurement leases, no setting mismatches and
+  memory observations present. All 16 generations produced the same PNG.
+  Each run took 84 s. Blocks in the 0.5.0-only run started about 9 s apart,
+  so the cache was verified once before the schedule and its receipts were
+  reused. The receipt files themselves were not inspected.
+- **Known limits.** The live runs check function and carry no performance
+  verdict. They counted an unrelated idle Engine daemon as a competitor by
+  CPU activity instead of by presence. Not run live: an explicit store,
+  retired versions, Z-Image, and suites with the default host policy.
+
 ### Next action
 
-M1–M14 are done. The Engine's 8-bit comparisons ran
-in the M12 review (report-only). Any real Z-Image benchmark run requires
-the decision owner's direct confirmation in the reviewer session.
+The decision owner decides on a possible Qwen-Image-2.1-Turbo
+workload. M1–M15 are done. Engine 8-bit comparisons
+use the stored M12 results. Any real Z-Image benchmark run requires the
+decision owner's direct confirmation in the reviewer session.
 
 The G8a build-versus-build run ran on 2026-12-08 with the
 user's direct confirmation (real tier, ABBA, keep-awake, GPU lock, measurement

@@ -1,5 +1,28 @@
 # Session provenance
 
+## 2026-12-29 — M15 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). The decision owner
+  approved M15 on 2026-12-29. Work used the primary checkout on
+  `m/M15-engine-0.5` from `b0df315`, in the sandbox.
+- Benchmark inputs were the project instructions, plan, requirements,
+  changelog, adapter and reporting documentation, checked-in suites and
+  tool sources, Engine adapter and stand-in, runner and reporting source,
+  and vendored schemas and fixtures. Workflow guidance came from
+  `brampf-develop-project`, `brampf-develop-rust` and
+  `brampf-toolchain-cargo`.
+- Engine inputs were public interfaces at `v0.5.0`
+  (`785855e4557a4b6fcb318671d64bdc9f2f7bb754`), accessed with
+  `git show v0.5.0:<path>`: README, changelog, ADR 0035, release notes,
+  schema README, and published revision 1 schemas and JSON fixtures.
+  The vendored IPC request fixture still omits the upstream artifact export
+  example with a synthetic absolute destination, as in M13. The existing
+  evidence payload stays in place. [Vendor hashes](../../schemas/engine/v1/SHA256SUMS)
+- Tests used Benchmark-owned stand-ins and fixtures. No research handoff
+  or handoff hashes. No research corpus, Engine implementation source,
+  real model store or Hugging Face cache was accessed. No Engine binary
+  or real provider ran. No accidental exposure observed.
+
 ## 2026-12-29 — M14 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). The decision owner

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Support Engine 0.5.x and refresh the revision 1 fixtures from v0.5.0.
+  BF16 runs can use the Hugging Face cache or an explicit store, including
+  a store that also lists retired private versions.
 - Restrict new trials to BF16. Remove the Engine and MFLUX u8 execution
   paths and the active precision trade-off suites. Stored u8 runs retain
   their offline replay, report and comparison behavior, with the original

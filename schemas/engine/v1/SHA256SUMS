@@ -1,4 +1,4 @@
-16bf7c0dc8fc9bacc720fc1637202363a1de66e79cf350b8fabcfa8b6a23dc8b  ./SOURCE_COMMIT
+b3adf2975d381b067bb826105190f22f0a26fefe721305f4796d8b15164e6854  ./SOURCE_COMMIT
 5fed468a7aa76060963eee6cc5336df7dea5a330edbeaddcedcb3cb6f05c800a  ./build-identity.schema.json
 176c023ec5be87fec5bf4a9a8adefe209d91aa334096c9550a5abb8128bbd96d  ./capabilities.schema.json
 d4ac0d51a18c8a5a849e5066a8263e291c0da2d397346bcc7e9e4f62cbcac467  ./client-hello.schema.json
@@ -15,7 +15,7 @@ eb7e2ea0a754bc647c7048506ab57881b3cf00de6bc3fb7c8240bab6e97fb6d1  ./fixtures/evi
 b285872d9a8d107a3ca07710b172591c124e85711fdc798be8f7288a3db87319  ./fixtures/generation-request.json
 6ec33056eef56b128f0d3b5f4c84d16bd5f76fed27825dd2388107dad45d6702  ./fixtures/generation-result.json
 9c523f0e44f5f8190a9f855553341dba24ecc71615331ac8ec4b68a87fc08f3e  ./fixtures/ipc-request.json
-6ad7c285d267337938d2eae39303ef5eb36ab36e061402ece431eb290e7c2575  ./fixtures/ipc-response.json
+2931e3aa8317317bfff4181050218ea88ce93dc71c7d1e0e966c081bd253b378  ./fixtures/ipc-response.json
 811420375e42e2d0028fd29c337f1339080f61054382147358f85f4689fd9e0a  ./fixtures/job-event.json
 972a1d0d2b009c530f2a48017d76eb78ea47331943fc9c99e8b000231b0d87a2  ./fixtures/job-snapshot.json
 567ff3bdccc0211d7623cba431765574d13971ef6c78518673ff90ebc56d73e1  ./fixtures/job-submission.json
