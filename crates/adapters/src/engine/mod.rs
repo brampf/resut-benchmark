@@ -297,17 +297,16 @@ impl EngineProvider {
 
     fn check_version(&self, build: &Value) -> Result<(), Fault> {
         let series = engine_series(build);
-        if self.workloads.iter().any(|workload| {
-            workload["model"]
-                .as_str()
-                .is_some_and(reads_weights_per_job)
-        }) {
-            if series < (0, 5) {
-                return Err(incompatible(
-                    "Qwen-Image-2.1-Turbo requires Engine 0.5 or later",
-                ));
-            }
-        } else if !((0, 1)..=(0, 5)).contains(&series) {
+        if series < (0, 5)
+            && self.workloads.iter().any(|workload| {
+                workload["model"]
+                    .as_str()
+                    .is_some_and(reads_weights_per_job)
+            })
+        {
+            return Err(incompatible("Qwen-Image-2.1-Turbo requires Engine 0.5.x"));
+        }
+        if !((0, 1)..=(0, 5)).contains(&series) {
             return Err(incompatible(
                 "Engine SemVer must be in the 0.1.x through 0.5.x series",
             ));

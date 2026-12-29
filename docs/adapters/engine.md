@@ -2,10 +2,9 @@
 
 The adapter supports Engine 0.1.x through 0.5.x with discovery revision 1,
 CLI machine revision 1 (inclusive range 1–1), and revision 1 requests,
-results and IPC reply documents. The pinned Qwen Turbo workload uses Engine
-0.5 or later and requires the same interfaces. The
-published revision 1 schemas from Engine
-tag `v0.5.0` are copied into
+results and IPC reply documents. The pinned Qwen Turbo workload requires
+Engine 0.5.x and uses the same interfaces. The published revision 1 schemas
+from Engine tag `v0.5.0` are copied into
 [`schemas/engine/v1/`](../../schemas/engine/v1/). The
 [source revision](../../schemas/engine/v1/SOURCE_COMMIT) and
 [SHA-256 manifest](../../schemas/engine/v1/SHA256SUMS) cover its provenance.

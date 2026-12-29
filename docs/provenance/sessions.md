@@ -36,6 +36,14 @@
   Hugging Face cache was accessed. No Engine binary or real provider ran.
   No accidental source exposure observed.
 
+### M16 review follow-up
+
+On 2026-12-30 the same implementation session used Claude's version-range
+finding, the existing adapter and stand-in, and the M16 candidate
+documentation. The regression reproduced admission of Engine 0.6.0 with
+the original stand-in candidate. The follow-up used no new Engine inputs
+or live runs.
+
 ## 2026-12-29 — M15 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). The decision owner

@@ -286,7 +286,7 @@ hf download Qwen/Qwen-Image-2.1-Turbo --revision fc13ba1986fcb905854dc8de2f52eee
 ```
 
 [Prepare the Engine build pairs and shared GPU lock](#pair-two-resut-engine-builds).
-Use Engine 0.5 or later with compatible machine interfaces.
+Use Engine 0.5.x with compatible machine interfaces.
 The suite runs ABBA at 640 × 640 with BF16 and eight fixed steps. Run the
 real tier in the confirmed reference reviewer session.
 

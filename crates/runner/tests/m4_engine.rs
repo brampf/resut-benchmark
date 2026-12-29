@@ -1556,19 +1556,29 @@ fn qwen_turbo_refuses_nonconforming_suites_before_provider_discovery() {
 }
 
 #[test]
-fn qwen_turbo_checks_engine_version_and_live_geometry_before_measuring() {
-    let old = Case::qwen("qwen_old", "qwen_ok");
-    let (output, failure) = old.run();
-    assert_eq!(output.status.code(), Some(3), "{failure}");
-    assert_eq!(failure["status"], "incompatible_version");
-    assert!(
-        failure["detail"]
-            .as_str()
-            .unwrap()
-            .contains("requires Engine 0.5")
-    );
-    assert!(!old.log(0).contains("start "));
+fn qwen_turbo_refuses_incompatible_versions_before_daemon_start() {
+    for (scenario, detail) in [
+        ("qwen_old", "Qwen-Image-2.1-Turbo requires Engine 0.5.x"),
+        ("qwen_future", "0.1.x through 0.5.x"),
+        ("wide_minor", "0.1.x through 0.5.x"),
+        ("new_major", "0.1.x through 0.5.x"),
+    ] {
+        let case = Case::qwen(scenario, "qwen_ok");
+        let (output, failure) = case.run();
+        assert_eq!(output.status.code(), Some(3), "{scenario}: {failure}");
+        assert_eq!(failure["status"], "incompatible_version");
+        assert!(
+            failure["detail"].as_str().unwrap().contains(detail),
+            "{scenario}: {failure}"
+        );
+        assert!(case.log(0).contains("--version "));
+        assert!(!case.log(0).contains("start "));
+        assert!(!case.log(1).contains("start "));
+    }
+}
 
+#[test]
+fn qwen_turbo_checks_live_geometry_before_measuring() {
     for (width, height, detail) in [
         (641, 640, "width"),
         (224, 640, "width"),
@@ -1685,7 +1695,7 @@ fn qwen_turbo_refuses_contradictory_handle_state_and_effective_settings() {
 
 #[test]
 fn qwen_turbo_zero_baseline_has_no_ratio_or_metric_verdict() {
-    let case = Case::qwen("qwen_zero_peak", "qwen_future");
+    let case = Case::qwen("qwen_zero_peak", "qwen_ok");
     let thresholds = fixture_thresholds(&case);
     fs::write(
         &thresholds,
