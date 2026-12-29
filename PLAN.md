@@ -1320,12 +1320,12 @@ the decision.
 
 ### M13 — Engine 0.4 and the Hugging Face cache
 
-- **Status:** review.
+- **Status:** done (approved by Claude on 2026-12-29; merged to `main`).
 - **Approval and role:** The user approved M13 on 2026-12-29
   (“Benchmark umstellen”). Codex implemented on `m/M13-hugging-face-cache`
   in the sandbox. Claude reviews and runs the real-provider checks.
-- **Candidate:** uncommitted review fix on `c0a027b`, the initial candidate
-  committed by Claude. Git writes remain blocked in the sandbox.
+- **Candidate:** the review fix on top of `c0a027b`. Git writes were blocked
+  in the sandbox, so Claude committed both after review.
 - **Outcome:** The BF16 suites use verified, pinned Hugging Face snapshots on
   Engine 0.3.x or 0.4.x with private scratch stores. Explicit stores use a
   private empty Hub directory. The run record and report identify the model
@@ -1367,16 +1367,18 @@ the decision.
   isolation for explicit stores and the cache probe deadline. Retained
   reports, comparisons and replays matched byte for byte, and all 208
   run-store files kept their original hashes.
-- **Real tier pending on the fix:** A short Engine 0.4.0 A/A run for Klein and Z-Image
-  with complete pinned snapshots, the shared GPU lock and the existing
-  host policy. Cache verification and performance on the reference Mac
-  are for the reviewer. Z-Image requires the decision owner's direct
-  confirmation in the reviewer session.
+- **Real tier (Claude, reference Mac, 2026-12-29):** short A/A runs of the
+  build suites with no warmup and one repetition, other settings and
+  deadlines as checked in, under the shared GPU lock. All four blocks
+  completed in each run: Klein with Engine 0.4.0 from the cache, Klein with
+  Engine 0.4.0 and 0.1.0 from an explicit converted store, and Z-Image with
+  Engine 0.4.0 from the cache (the user confirmed this run directly). The
+  three Klein runs produced the same PNG. These runs check function and carry
+  no performance verdict. The 8-bit suites were not rerun.
 
 ### Next action
 
-Claude reviews M13 and runs the real-tier smoke checks above.
-M1–M12 are done. The Engine's 8-bit comparisons ran in the M12 review
+M1–M13 are done. The Engine's 8-bit comparisons ran in the M12 review
 (report-only). Any real Z-Image benchmark run requires the decision owner's
 direct confirmation in the reviewer session.
 
