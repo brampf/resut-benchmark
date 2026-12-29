@@ -1409,11 +1409,41 @@ the decision.
 - **Known limits.** Verification was sandboxed. No real providers, Engine
   binaries, GPU, actual model stores or Hugging Face cache were used.
 
+### M15 — Engine 0.5
+
+- **Status:** review.
+- **Approval and role.** The decision owner requested M15 on 2026-12-29.
+  Codex implemented in the sandbox on `m/M15-engine-0.5`. Claude reviews
+  and runs the live check.
+- **Candidate:** `70495e5b83b3e4e8e047164b403ffcae040b05b4`.
+- **Outcome.** Engine 0.1.x through 0.5.x are accepted. Stand-ins verified
+  that 0.0.9, 0.6.0, 0.50.0 and 1.5.0 are refused before daemon startup.
+  Engine 0.5.0 stand-ins completed BF16 generation from the Hugging Face
+  cache and explicit stores, including a store with ready BF16 alongside
+  retired u8. A store with only retired u8 was excluded before measured
+  startup and its preflight message asks for a pinned BF16 conversion.
+  All 21 revision 1 schemas match Engine v0.5.0 byte for byte. The retired
+  inventory fixture and source pin were refreshed.
+  [Adapter contract](docs/adapters/engine.md) ·
+  [Session provenance](docs/provenance/sessions.md#2026-12-29--m15-implementation)
+- **Checks (sandboxed pure tier, Rust 1.99.1).** `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings`, and
+  `cargo test --locked --workspace` passed (96 passed, 0 failed, 15 ignored).
+  `cargo tree --locked --workspace --edges normal,build,dev` showed no
+  Engine crate. All nine active suites and both mock suite fixtures
+  validated. Both vendor checksum manifests verified. The revision 1
+  conformance test checked 109 cases across 21 JSON fixture files.
+- **Live check:** pending in Claude's reviewer session. Verify Engine 0.5
+  BF16 operation and the cache receipt layout and reuse. The sandboxed
+  implementation used no Engine binaries, real providers, GPU, actual
+  model stores or Hugging Face cache.
+
 ### Next action
 
-M1–M14 are done. The Engine's 8-bit comparisons ran
-in the M12 review (report-only). Any real Z-Image benchmark run requires
-the decision owner's direct confirmation in the reviewer session.
+Claude reviews M15 and runs its pending Engine 0.5 live check. M1–M14 are
+done. Engine 8-bit comparisons use the stored M12 results. Any real Z-Image
+benchmark run requires the decision owner's direct confirmation in the
+reviewer session.
 
 The G8a build-versus-build run ran on 2026-12-08 with the
 user's direct confirmation (real tier, ABBA, keep-awake, GPU lock, measurement
