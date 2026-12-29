@@ -101,11 +101,16 @@ cp "$CANDIDATE_ENGINE_RELEASE_DIR/resut" "$CANDIDATE_ENGINE_RELEASE_DIR/resutd" 
 For an A/A control with one build, use the same release directory for both
 copies and set `aa_control = true` in the suite. To use directories named by
 commit, set `executable` and `settings.daemon` for both instances. The checked-in
-suite resolves paths from its own directory. In the reference workspace,
-`settings.model_store` points to the sibling Engine's retained
-`build/g6a-model-store` for generation, and `cooperating_lock` points to the
-workspace `logs/gpu.lock`. Set these paths in the suite if preparing a
-different layout.
+suite resolves paths from its own directory. BF16 uses the complete pinned
+Hugging Face snapshot with Engine 0.3.x or 0.4.x. The cache is selected by
+`HF_HUB_CACHE`, then `HF_HOME/hub`, then `~/.cache/huggingface/hub`.
+Populate it explicitly before the run. For Engine builds older than 0.3,
+prepare a converted store yourself and set `settings.model_store` in the
+suite. Engine 8-bit always requires an explicit store. Set `cooperating_lock`
+to the shared GPU lock if preparing a different layout.
+The first cache probe verifies the snapshots before the measured schedule
+and seeds later probes and blocks with verification receipts.
+[Engine adapter](docs/adapters/engine.md)
 
 ```sh
 export CARGO_TARGET_DIR="$PWD/build/target"
@@ -202,8 +207,8 @@ the same semantics as `/usr/bin/caffeinate -d -i`. The assertions end with the
 worker and leave system settings intact. The activity screen still monitors
 screen saver processes at block boundaries. Keep the reference workspace's cooperating lock
 (`logs/gpu.lock`) configured. Prepare one compatible Engine executable pair
-under `build/engines/baseline/` for the three-provider run and keep the
-retained Engine model store configured read-only. [G2 snapshot setup](docs/validation/G2-providers.md#model-pins-and-download-estimate)
+under `build/engines/baseline/` for the three-provider run and keep the complete
+pinned snapshot available in the Hugging Face cache for Engine BF16. [G2 snapshot setup](docs/validation/G2-providers.md#model-pins-and-download-estimate)
 [Engine preparation](#pair-two-resut-engine-builds)
 
 From the repository root, copy the suites to `build/` with the snapshot

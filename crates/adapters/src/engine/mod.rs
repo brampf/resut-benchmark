@@ -1,5 +1,6 @@
 mod contract;
 mod lease;
+mod receipts;
 pub use contract::parse_unique_json;
 pub use lease::MeasurementLease;
 
@@ -17,7 +18,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    ffi::{CStr, CString},
+    env,
+    ffi::{CStr, CString, OsString},
     fs::{self, OpenOptions},
     io::{self, Read},
     os::{
@@ -39,10 +41,19 @@ pub enum DaemonIdentification {
     Census,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EngineModelSource {
+    EngineStore,
+    HuggingFaceCache,
+}
+
 pub struct EngineProvider {
     executable: PathBuf,
     daemon_path: PathBuf,
     model_store: PathBuf,
+    hub_cache: PathBuf,
+    model_source: EngineModelSource,
     scratch: PathBuf,
     sample_interval: Duration,
     daemon_sha256: String,
@@ -72,7 +83,7 @@ impl EngineProvider {
         executable: PathBuf,
         daemon_path: PathBuf,
         daemon_sha256: String,
-        model_store: PathBuf,
+        model_store: Option<PathBuf>,
         scratch: PathBuf,
         sample_interval: Duration,
     ) -> Result<Self, Fault> {
@@ -81,10 +92,29 @@ impl EngineProvider {
                 .mode(0o700)
                 .create(scratch.join(root))?;
         }
+        let (model_store, hub_cache, model_source) = match model_store {
+            Some(store) => {
+                // Prevent a missing conversion from falling back to shared BF16.
+                let hub = scratch.join("empty-hub");
+                fs::DirBuilder::new().mode(0o700).create(&hub)?;
+                (store, hub, EngineModelSource::EngineStore)
+            }
+            None => {
+                let store = scratch.join("model-store");
+                fs::DirBuilder::new().mode(0o700).create(&store)?;
+                (
+                    store,
+                    hub_cache(|name| env::var_os(name))?,
+                    EngineModelSource::HuggingFaceCache,
+                )
+            }
+        };
         Ok(Self {
             executable,
             daemon_path: daemon_path.canonicalize()?,
             model_store,
+            hub_cache,
+            model_source,
             scratch,
             sample_interval,
             daemon_sha256,
@@ -137,6 +167,16 @@ impl EngineProvider {
 
     pub fn build(&self) -> Option<&Value> {
         self.build.as_ref()
+    }
+
+    pub fn model_source(&self) -> EngineModelSource {
+        self.model_source
+    }
+
+    fn supports_cache(&self) -> bool {
+        self.build
+            .as_ref()
+            .is_some_and(|build| engine_minor(build) >= 3)
     }
 
     pub fn expect_build(&mut self, build: Value) {
@@ -194,6 +234,7 @@ impl EngineProvider {
             .env("RESUT_DATA_ROOT", self.scratch.join("data"))
             .env("RESUT_RUNTIME_ROOT", self.scratch.join("run"))
             .env("RESUT_MODEL_STORE_ROOT", &self.model_store)
+            .env("HF_HUB_CACHE", &self.hub_cache)
             .env("HF_HUB_OFFLINE", "1")
             .env("TRANSFORMERS_OFFLINE", "1")
             .env_remove("RESUT_MEMORY_BUDGET_BYTES")
@@ -349,18 +390,21 @@ impl EngineProvider {
         Ok(())
     }
 
-    fn confirm_residency(
-        &mut self,
-        requested: &Settings,
-        cold: Option<bool>,
-        context: PhaseContext<'_>,
-    ) -> Result<bool, Fault> {
+    fn model_inventory(&mut self, context: PhaseContext<'_>) -> Result<Value, Fault> {
         let value = self.response(&["model", "list"], &IPC, context)?;
-        let reply = &value["reply"];
-        if reply["kind"] != "models" {
+        if value["reply"]["kind"] != "models" {
             return Err(malformed("model list returned a different reply kind"));
         }
-        let model = array(&reply["models"])
+        Ok(value)
+    }
+
+    fn confirm_model(
+        &self,
+        inventory: &Value,
+        requested: &Settings,
+        cold: Option<bool>,
+    ) -> Result<bool, Fault> {
+        let model = array(&inventory["reply"]["models"])
             .iter()
             .find(|model| {
                 model["model"] == requested["model"]
@@ -372,24 +416,55 @@ impl EngineProvider {
                     "requested model revision absent from model list",
                 )
             })?;
+        let mut state = &model["state"];
+        if self.supports_cache() {
+            let precision = array(&model["installed_precisions"])
+                .iter()
+                .find(|row| {
+                    row["precision"] == requested["precision"]
+                        && row["profile"] == requested["profile"]
+                })
+                .ok_or_else(|| {
+                    Fault::new(
+                        Status::Unsupported,
+                        format!(
+                            "Engine precision unavailable in model list (model state {})",
+                            model["state"]
+                        ),
+                    )
+                })?;
+            state = &precision["state"];
+            let expected_source = match self.model_source {
+                EngineModelSource::EngineStore => "engine_store",
+                EngineModelSource::HuggingFaceCache => "hugging_face_cache",
+            };
+            if precision["source"] != expected_source
+                && !(precision["source"].is_null()
+                    && self.model_source == EngineModelSource::EngineStore)
+            {
+                return Err(Fault::new(
+                    Status::Unsupported,
+                    format!(
+                        "Engine model list did not confirm {expected_source} for the requested precision"
+                    ),
+                ));
+            }
+        }
         let expected = match cold {
             Some(true) => &["available"][..],
             Some(false) => &["resident"][..],
             None => &["available", "resident"][..],
         };
-        if !model["state"]
+        if !state
             .as_str()
             .is_some_and(|state| expected.contains(&state))
         {
             return Err(Fault::new(
                 Status::Unsupported,
-                format!(
-                    "expected Engine model state {expected:?}, got {}",
-                    model["state"]
-                ),
+                format!("expected Engine model state {expected:?}, got {state}"),
             ));
         }
-        Ok(cold.is_none() && model["state"] == "available")
+        Ok(cold.is_none() && state == "available")
     }
 
     fn generate(&mut self, context: PhaseContext<'_>) -> Result<PhaseData, Fault> {
@@ -398,7 +473,8 @@ impl EngineProvider {
             .trial
             .take()
             .ok_or_else(|| malformed("missing trial configuration"))?;
-        self.model_reloaded = self.confirm_residency(&requested, model_cold, context)?;
+        let inventory = self.model_inventory(context)?;
+        self.model_reloaded = self.confirm_model(&inventory, &requested, model_cold)?;
         let request = generation_request(&requested)?;
         let file = scratch.join("request.json");
         fs::write(
@@ -578,6 +654,13 @@ impl Provider for EngineProvider {
                 let build = self.response(&["--version"], &BUILD, context)?;
                 engine_series(&build)?;
                 self.build = Some(build.clone());
+                if self.model_source == EngineModelSource::HuggingFaceCache
+                    && !self.supports_cache()
+                {
+                    return Err(incompatible(
+                        "Engine versions older than 0.3 require settings.model_store; Hugging Face cache generation requires Engine 0.3 or later",
+                    ));
+                }
                 PhaseData::Discovery {
                     build_id: build["git_commit"]
                         .as_str()
@@ -589,7 +672,7 @@ impl Provider for EngineProvider {
             Phase::Capabilities => {
                 let value = self.capabilities(context)?;
                 for requested in &mut self.workloads {
-                    check_workload(&value, requested)?;
+                    check_workload(&value, requested, self.model_source)?;
                 }
                 PhaseData::Capabilities { generate: true }
             }
@@ -616,8 +699,15 @@ impl Provider for EngineProvider {
                 PhaseData::Done
             }
             Phase::Preflight => {
+                let inventory = self
+                    .supports_cache()
+                    .then(|| self.model_inventory(context))
+                    .transpose()?;
                 for workload in &self.workloads {
                     generation_request(workload)?;
+                    if let Some(inventory) = &inventory {
+                        self.confirm_model(inventory, workload, None)?;
+                    }
                 }
                 PhaseData::Done
             }
@@ -663,12 +753,65 @@ fn incompatible(detail: &str) -> Fault {
     Fault::new(Status::IncompatibleVersion, detail)
 }
 
-fn engine_series(build: &Value) -> Result<(), Fault> {
+fn hub_cache(get: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, Fault> {
+    let path = |name| {
+        get(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    path("HF_HUB_CACHE")
+        .or_else(|| path("HF_HOME").map(|home| home.join("hub")))
+        .or_else(|| path("HOME").map(|home| home.join(".cache/huggingface/hub")))
+        .ok_or_else(|| {
+            Fault::new(
+                Status::IoFailure,
+                "set HF_HUB_CACHE or HF_HOME to locate the Hugging Face cache",
+            )
+        })
+}
+
+#[cfg(test)]
+#[test]
+fn hub_cache_uses_the_engine_environment_order() {
+    let resolve = |hub, hf_home| {
+        hub_cache(|name| {
+            match name {
+                "HF_HUB_CACHE" => hub,
+                "HF_HOME" => hf_home,
+                "HOME" => Some("user-root"),
+                _ => None,
+            }
+            .map(OsString::from)
+        })
+        .unwrap()
+    };
+    assert_eq!(
+        resolve(Some("shared-hub"), Some("hf-root")),
+        Path::new("shared-hub")
+    );
+    assert_eq!(resolve(Some(""), Some("hf-root")), Path::new("hf-root/hub"));
+    assert_eq!(
+        resolve(None, None),
+        Path::new("user-root/.cache/huggingface/hub")
+    );
+}
+
+fn engine_minor(build: &Value) -> u8 {
     let version = build["engine_version"]
         .as_str()
         .expect("validated Engine version");
-    if !version.starts_with("0.1.") {
-        return Err(incompatible("Engine SemVer is outside the 0.1.x series"));
+    version
+        .strip_prefix("0.")
+        .and_then(|series| series.split_once('.'))
+        .and_then(|(minor, _)| minor.parse().ok())
+        .unwrap_or_default()
+}
+
+fn engine_series(build: &Value) -> Result<(), Fault> {
+    if !(1..=4).contains(&engine_minor(build)) {
+        return Err(incompatible(
+            "Engine SemVer must be in the 0.1.x through 0.4.x series",
+        ));
     }
     Ok(())
 }
@@ -713,7 +856,11 @@ fn command_error(exit: ExitStatus, error: &Value) -> Fault {
     )
 }
 
-fn check_workload(capabilities: &Value, requested: &mut Settings) -> Result<(), Fault> {
+fn check_workload(
+    capabilities: &Value,
+    requested: &mut Settings,
+    model_source: EngineModelSource,
+) -> Result<(), Fault> {
     let unsupported = |field| {
         Fault::new(
             Status::Unsupported,
@@ -726,16 +873,41 @@ fn check_workload(capabilities: &Value, requested: &mut Settings) -> Result<(), 
             model["model"] == requested["model"] && model["revision"] == requested["model_revision"]
         })
         .ok_or_else(|| unsupported("model revision"))?;
+    if model_source == EngineModelSource::HuggingFaceCache {
+        let detail = match model["state"].as_str() {
+            Some("absent") => Some("no pinned snapshot found in the Hugging Face cache"),
+            Some("error") => {
+                Some("the pinned Hugging Face snapshot is incomplete or could not be verified")
+            }
+            _ => None,
+        };
+        if let Some(detail) = detail {
+            return Err(Fault::new(Status::Unsupported, detail));
+        }
+    }
     if requested["model"] == crate::Z_IMAGE_MODEL && requested["scheduler"] == "provider_default" {
         let [scheduler] = array(&model["schedulers"]) else {
             return Err(unsupported("an unambiguous Z-Image scheduler"));
         };
         requested.insert("scheduler".into(), scheduler.clone());
     }
+    if model["max_image_area"].as_f64().is_some_and(|limit| {
+        let dimension = |name| requested[name].as_f64().expect("validated dimension");
+        dimension("width") * dimension("height") > limit
+    }) {
+        return Err(unsupported("image area"));
+    }
+    // Modern inventories report readiness and profile for each precision.
+    // Legacy capabilities advertise them as separate arrays.
+    if model["installed_precisions"].is_null() {
+        for (field, advertised) in [("profile", "profiles"), ("precision", "precision")] {
+            if !includes(&model[advertised], &requested[field]) {
+                return Err(unsupported(field));
+            }
+        }
+    }
     for (field, advertised, value) in [
         ("task", "tasks", json!("text_to_image")),
-        ("profile", "profiles", requested["profile"].clone()),
-        ("precision", "precision", requested["precision"].clone()),
         ("scheduler", "schedulers", requested["scheduler"].clone()),
     ] {
         if !includes(&model[advertised], &value) {

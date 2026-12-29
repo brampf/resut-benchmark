@@ -14,7 +14,7 @@ use crate::{
     store::Store,
     suite::LoadedSuite,
 };
-use resut_bench_adapters::Status;
+use resut_bench_adapters::{EngineModelSource, Status};
 use resut_bench_reporting::{CaseReport, Distribution, Identity, Report, Trial, write_html};
 use serde_json::{Value, json};
 use std::io::{self, Write};
@@ -155,7 +155,7 @@ impl Run {
 }
 
 fn identity(provider: &ProviderIdentity) -> Identity {
-    let labels = if provider
+    let mut labels = if provider
         .engine_build
         .as_ref()
         .is_some_and(|build| build["dirty"] == true)
@@ -164,6 +164,13 @@ fn identity(provider: &ProviderIdentity) -> Identity {
     } else {
         Vec::new()
     };
+    match provider.engine_model_source {
+        Some(EngineModelSource::EngineStore) => labels.push("Model source · explicit Engine store"),
+        Some(EngineModelSource::HuggingFaceCache) => {
+            labels.push("Model source · Hugging Face cache")
+        }
+        None => {}
+    }
     Identity {
         instance_id: provider.instance_id.clone(),
         labels,

@@ -5,7 +5,9 @@ use crate::{
 };
 
 pub(crate) const RUN_REVISION: u32 = 5;
-use resut_bench_adapters::{DaemonIdentification, MeasurementLease, Mode, Phase, Status};
+use resut_bench_adapters::{
+    DaemonIdentification, EngineModelSource, MeasurementLease, Mode, Phase, Status,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -47,6 +49,8 @@ pub struct ProviderIdentity {
     pub(crate) scenario_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) engine_build: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) engine_model_source: Option<EngineModelSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) z_image_scheduler: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

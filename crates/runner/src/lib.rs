@@ -36,6 +36,11 @@ impl Deadlines {
         self.0[phase as usize] = duration;
     }
 
+    fn allow_at_least(&mut self, phase: Phase, duration: Duration) {
+        let limit = &mut self.0[phase as usize];
+        *limit = (*limit).max(duration);
+    }
+
     fn context<'a>(&self, phase: Phase, cancelled: &'a dyn Fn() -> bool) -> PhaseContext<'a> {
         PhaseContext {
             deadline: Instant::now() + self.0[phase as usize],

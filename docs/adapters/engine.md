@@ -1,9 +1,9 @@
 # Resut Engine adapter
 
-The adapter uses the Engine 0.1.x public CLI with discovery revision 1,
+The adapter supports Engine 0.1.x through 0.4.x with discovery revision 1,
 CLI machine revision 1 (inclusive range 1–1), and revision 1 requests,
-results and IPC reply documents. The published contract data at Engine
-commit `7c7e9c50c7695f638a5f6112ca06738cbc6f42a1` is copied into
+results and IPC reply documents. The published revision 1 schemas from Engine
+tag `v0.4.0` are copied into
 [`schemas/engine/v1/`](../../schemas/engine/v1/). The
 [source revision](../../schemas/engine/v1/SOURCE_COMMIT) and
 [SHA-256 manifest](../../schemas/engine/v1/SHA256SUMS) cover its provenance.
@@ -26,16 +26,27 @@ and 0008. [M10 session inputs](../provenance/sessions.md#2026-12-08--m10-impleme
 The 2026-12-14 M12 changes use the Engine README's 8-bit conversion and
 generation section and three published revision 1 schemas.
 [M12 session inputs](../provenance/sessions.md#2026-12-14--m12-implementation)
+M13 uses the v0.4.0 README, changelog, schemas and ADR 0031 for Hugging Face
+cache selection, precedence and per-precision inventory.
+[M13 session inputs](../provenance/sessions.md#2026-12-29--m13-implementation)
 
 ## Workload admission and teardown
 
-- Each suite instance specifies an executable named `resut`, its sibling
-  `settings.daemon` named `resutd`, and `settings.model_store`. The suite also
+- Each suite instance specifies an executable named `resut` and its sibling
+  `settings.daemon` named `resutd`. The suite also
   specifies the workload profile and guidance and the cooperating lock
   path. Relative Engine and lock paths resolve from the original suite
-  directory. The Benchmark passes the explicit store path to the CLI for
-  read-only generation and the Engine's shared lease. The command set uses
-  discovery, startup, generation, queries and shutdown.
+  directory. Omit `settings.model_store` for BF16 on Engine 0.3 or later.
+  Each probe and measured block starts with an empty private store and
+  uses `HF_HUB_CACHE`, `HF_HOME/hub` or `~/.cache/huggingface/hub`, in that
+  order. The Engine verifies complete pinned snapshots and can write
+  verification receipts or private clones in scratch. The adapter sets
+  both offline environment flags and issues no download commands.
+- With `settings.model_store`, the Engine uses the selected conversion for
+  generation and the Benchmark supplies an empty private Hub directory to
+  prevent a cache fallback. The setting is required for 8-bit and for Engine
+  builds older than 0.3. The command set uses discovery, startup, generation,
+  queries and shutdown.
 - Before the measured schedule, `--version --json` reads each configured
   CLI's build identity. The runner starts a short-lived probe daemon in
   private scratch and reads its negotiated `capabilities --json`. It validates
@@ -47,19 +58,40 @@ generation section and three published revision 1 schemas.
   any measured block or job. An unsupported workload is recorded in the
   provider's `admission_failure` and its slots are omitted from the measured
   schedule. The remaining slots keep their planned round and position.
+- For a cache-backed run or resume, the first admission probe starts with a
+  fresh data root and lets the Engine verify the cache. After the probe stops,
+  the Benchmark copies its `model-verification` directory into the otherwise
+  fresh private data roots of later cache probes and measured blocks. Later
+  probes can add receipts for additional pins. The Benchmark copies only
+  regular files and directories, with private modes, and tolerates a missing
+  receipt directory. The directory name is an observed Engine 0.3/0.4 layout
+  detail. The Benchmark writes these copies only to its own scratch roots.
+- The Engine checks each receipt against the pin, paths and file identities
+  and rehashes on a miss. A stale copy can cost time without weakening
+  verification. Cache probe capabilities and preflight each allow at least
+  120 seconds. Measured phases and explicit-store probes use their suite
+  deadlines. The measured CLI commands expose no documented rehash signal,
+  so a cache miss during a block can affect timing and host observations
+  without a distinct rehash marker in the report.
 - Build labels include the
   reported commit, dirty state, variant, version, profile and features, and
   both measured SHA-256 digests. Dirty builds carry a
   `dirty, not reproducible` label. Identical daemon digests require
-  `aa_control = true` except for one BF16/u8 pair using separate store paths.
+  `aa_control = true` except for one BF16/u8 pair. The BF16 instance may
+  use the cache or an explicit store distinct from the 8-bit store.
   Both binary digests are rechecked before and after each
   block. A mismatch invalidates the run and changed pins refuse resume.
 - Each probe and each measured block gets a unique private scratch
   directory outside the Benchmark store, with its own
   `RESUT_DATA_ROOT` and `RESUT_RUNTIME_ROOT`.
 - `start --json` measures process-cold startup through ready status.
-  `model list --json` must report the specified model as available
-  before the first generate and resident before each warm generate.
+  On cache-capable builds, `model list --json` must show a ready row for
+  the requested precision and profile in the unmeasured probe. Before each
+  generate, that row must be available for the first load or resident for
+  a warm trial. The adapter checks the reported source against the configured
+  source. Legacy replies use model-level residency and the isolated explicit
+  store. Run evidence and reports record the source of each admitted Engine
+  instance without adding a path.
   `generate --request FILE --json` blocks until a terminal result. The
   model-cold trial includes first model load. The runner records the job
   ID and the full reported effective settings. For BF16, effective precision uses

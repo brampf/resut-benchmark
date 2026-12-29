@@ -18,15 +18,17 @@ use crate::{
     thresholds::{ThresholdCommitment, ThresholdFile},
 };
 use resut_bench_adapters::{
-    ExternalModel, Fault, MemoryCounters, Mode, Outcome, Phase, PhaseData, Provider, Status,
+    EngineModelSource, ExternalModel, Fault, MemoryCounters, Mode, Outcome, Phase, PhaseData,
+    Provider, Status,
 };
 use serde::Serialize;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use tempfile::TempDir;
 
 pub(crate) fn new_run(
     path: &Path,
@@ -85,10 +87,10 @@ fn start_run(
                 "host policy refused work at baseline: power assertions could not be verified",
             )
         });
-    let providers = if power_failure.is_none() {
+    let (providers, receipt_seed) = if power_failure.is_none() {
         identities(store, &loaded.suite, cancelled)?
     } else {
-        Vec::new()
+        (Vec::new(), None)
     };
     let schedule = if power_failure.is_none() {
         admitted_schedule(&loaded.suite, &providers)
@@ -129,7 +131,14 @@ fn start_run(
     if run.status != RunStatus::InProgress {
         return Ok(summary(&run, run.status, run.failure.as_ref()));
     }
-    execute(store, &run, &loaded.suite, &mut probe, cancelled)
+    execute(
+        store,
+        &run,
+        &loaded.suite,
+        receipt_seed.as_ref(),
+        &mut probe,
+        cancelled,
+    )
 }
 
 pub(crate) fn resume(
@@ -186,7 +195,15 @@ pub(crate) fn resume(
             )
         });
     }
-    let providers = identities(&store, &loaded.suite, cancelled)?;
+    let (mut providers, receipt_seed) = identities(&store, &loaded.suite, cancelled)?;
+    for (current, recorded) in providers.iter_mut().zip(&run.providers) {
+        // Keep the original identity (and trial provenance) for legacy runs.
+        if recorded.engine_model_source.is_none()
+            && current.engine_model_source == Some(EngineModelSource::EngineStore)
+        {
+            current.engine_model_source = None;
+        }
+    }
     if providers != run.providers {
         return Err(incompatible("reported provider identity differs"));
     }
@@ -199,7 +216,14 @@ pub(crate) fn resume(
     if run.status != RunStatus::InProgress {
         return Ok(summary(&run, run.status, run.failure.as_ref()));
     }
-    execute(&mut store, &run, &loaded.suite, &mut probe, cancelled)
+    execute(
+        &mut store,
+        &run,
+        &loaded.suite,
+        receipt_seed.as_ref(),
+        &mut probe,
+        cancelled,
+    )
 }
 
 fn check_pending(store: &mut Store) -> Result<()> {
@@ -265,8 +289,13 @@ fn identities(
     store: &Store,
     suite: &Suite,
     cancelled: &dyn Fn() -> bool,
-) -> Result<Vec<ProviderIdentity>> {
+) -> Result<(Vec<ProviderIdentity>, Option<TempDir>)> {
     let deadlines = suite.phase_deadlines();
+    let mut cache_probe_deadlines = deadlines.clone();
+    for phase in [Phase::Capabilities, Phase::Preflight] {
+        cache_probe_deadlines.allow_at_least(phase, Duration::from_secs(120));
+    }
+    let mut receipt_seed: Option<TempDir> = None;
     let mut verified_snapshots = BTreeSet::new();
     let mut klein_identities = BTreeMap::new();
     for instance in &suite.providers {
@@ -324,7 +353,7 @@ fn identities(
             }
         }
     }
-    suite
+    let providers = suite
         .providers
         .iter()
         .zip(configured_pins)
@@ -356,6 +385,7 @@ fn identities(
                 ));
             };
             let mut engine_build = None;
+            let mut engine_model_source = None;
             let mut z_image_scheduler = None;
             let mut admission_failure = None;
             if let RunProvider::Engine(engine) = &mut provider {
@@ -382,15 +412,34 @@ fn identities(
                 );
                 engine_build = Some(info);
                 engine.set_workloads(suite.engine_settings(instance));
+                let cache = engine.model_source() == EngineModelSource::HuggingFaceCache;
+                let probe_deadlines = if cache {
+                    if let Some(seed) = &receipt_seed {
+                        engine
+                            .seed_verification_receipts(seed.path())
+                            .map_err(provider_fault)?;
+                    }
+                    &cache_probe_deadlines
+                } else {
+                    &deadlines
+                };
                 admission_failure = probe_engine(
                     engine.as_mut(),
                     store,
                     instance,
                     &mut scratch,
-                    &deadlines,
+                    probe_deadlines,
                     cancelled,
                 )?;
+                if admission_failure.is_none() {
+                    engine_model_source = Some(engine.model_source());
+                }
                 z_image_scheduler = engine.z_image_scheduler().map(str::to_owned);
+                if cache {
+                    // The probe has stopped. Keep its receipts, including any
+                    // added by a build that recognizes more model pins.
+                    receipt_seed = Some(scratch);
+                }
             }
             let identity = ProviderIdentity {
                 instance_id: instance.id.clone(),
@@ -401,6 +450,7 @@ fn identities(
                 scenario_sha256: scenario,
                 daemon_sha256: daemon,
                 engine_build,
+                engine_model_source,
                 z_image_scheduler,
                 klein_pins: None,
                 admission_failure,
@@ -408,7 +458,8 @@ fn identities(
             check_pins(instance, suite.external_model(instance), &identity)?;
             Ok(identity)
         })
-        .collect()
+        .collect::<Result<_>>()?;
+    Ok((providers, receipt_seed))
 }
 
 fn discover_klein(
@@ -452,6 +503,7 @@ fn discover_klein(
         scenario_sha256: None,
         daemon_sha256: None,
         engine_build: None,
+        engine_model_source: None,
         z_image_scheduler: None,
         klein_pins: Some(pins.identity()),
         admission_failure: None,
@@ -499,7 +551,7 @@ fn probe_engine(
     match admission {
         Ok(()) => Ok(None),
         Err(failure)
-            if failure.phase == Some(Phase::Capabilities)
+            if matches!(failure.phase, Some(Phase::Capabilities | Phase::Preflight))
                 && failure.status == Status::Unsupported =>
         {
             Ok(Some(failure))
@@ -629,6 +681,7 @@ fn execute(
     store: &mut Store,
     run: &RunRecord,
     suite: &Suite,
+    receipt_seed: Option<&TempDir>,
     probe: &mut dyn HostProbe,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<RunSummary> {
@@ -672,7 +725,7 @@ fn execute(
         let engine = instance.adapter == AdapterKind::ResutEngine;
         let klein = instance.adapter.klein().is_some();
         if engine {
-            provider.prepare_engine(identity);
+            provider.prepare_engine(identity, receipt_seed.map(TempDir::path))?;
         }
         store.mark_provider(&PendingProvider::Block {
             run_id: run.run_id.clone(),

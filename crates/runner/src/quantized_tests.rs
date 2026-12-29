@@ -43,12 +43,18 @@ fn quantized_suites_keep_model_pins_profiles_and_u3() {
         }
     }
     for source in [
+        KLEIN_U8.replace("model_store = \"../build/model-stores/engine-u8\"\n", ""),
+        KLEIN_TRADE_OFF.replace("model_store = \"../build/model-stores/engine-u8\"\n", ""),
         KLEIN_U8.replace(KLEIN_REVISION, &"1".repeat(40)),
         KLEIN_U8.replace("profile = \"optimized\"", "profile = \"reference\""),
         KLEIN_U8
             .replace("adapter = \"mflux\"", "adapter = \"diffusers\"")
             .replace("python = \"../build/venvs/mflux/bin/python\"\n", ""),
-        KLEIN_TRADE_OFF.replace("engine-u8", "engine-bf16"),
+        KLEIN_TRADE_OFF.replacen(
+            "daemon = \"../build/engines/current/resutd\"",
+            "daemon = \"../build/engines/current/resutd\"\nmodel_store = \"../build/model-stores/engine-u8\"",
+            1,
+        ),
         Z_IMAGE_U8.replace(
             "minimum_free_memory_percent = 55",
             "minimum_free_memory_percent = 54",
@@ -63,7 +69,6 @@ fn local_suite(source: &str) -> String {
     source
         .replace("../../logs/gpu.lock", "gpu.lock")
         .replace("../build/engines/", "engines/")
-        .replace("../build/model-stores/engine-bf16", "fixture-store")
         .replace("../build/model-stores/engine-u8", "fixture-store-u8")
         .replace("../build/venvs/", "venvs/")
         .replace("../adapters/python/klein.py", "entry.py")
@@ -275,10 +280,18 @@ fn quantized_pairs_fixture() {
             loaded.suite.providers[1].executable
         );
         assert!(!loaded.suite.aa_control);
-        stage_engine_fixture(&loaded.suite.providers[0], 0, "q8_good");
+        stage_engine_fixture(&loaded.suite.providers[0], 0, "q8_cache");
         let (store, mixed) = run(&root, &path, loaded, Some(&thresholds));
         assert_eq!(mixed.status, RunStatus::Complete, "{:?}", mixed.failure);
         let mixed_record = store.show(&mixed.run_id).unwrap();
+        assert_eq!(
+            mixed_record.providers[0].engine_model_source,
+            Some(resut_bench_adapters::EngineModelSource::HuggingFaceCache)
+        );
+        assert_eq!(
+            mixed_record.providers[1].engine_model_source,
+            Some(resut_bench_adapters::EngineModelSource::EngineStore)
+        );
         assert_eq!(
             mixed_record.providers[0].daemon_sha256,
             mixed_record.providers[1].daemon_sha256
@@ -336,8 +349,8 @@ fn quantized_pairs_fixture() {
             .replace("precision = \"bf16\"", "precision = \"u8\"")
             .replace("profile = \"reference\"", "profile = \"optimized\"")
             .replace(
-                "../../resut-engine/build/g6a-model-store",
-                "fixture-store-u8",
+                "/resutd\"\n",
+                "/resutd\"\nmodel_store = \"fixture-store-u8\"\n",
             );
         let (path, loaded) = load_fixture_suite(&root, same_u8);
         for (index, instance) in loaded.suite.providers.iter().enumerate() {

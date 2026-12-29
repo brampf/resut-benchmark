@@ -190,9 +190,10 @@ infeasible records the evidence and stops instead of substituting another.
     inclusive revision range before any work (Engine ADR 0004). It validates
     every machine document it reads against the copied schemas. It branches on
     exit codes and stable error codes only (Engine ADR 0001). Each block uses its
-    own `RESUT_DATA_ROOT` and `RESUT_RUNTIME_ROOT`. The model store root is
-    explicit configuration and is opened only for reading generation. The
-    adapter never runs `model import`, `convert` or `remove` during a run.
+    own `RESUT_DATA_ROOT` and `RESUT_RUNTIME_ROOT`. Engine 0.3 and later can
+    read BF16 from the pinned Hugging Face snapshot with a private scratch
+    store. Explicit stores keep the Hub isolated. The adapter issues no
+    download, import, conversion or removal commands during a run.
 12. **Engine provider phases.** Process-cold means a fresh `resut start`.
     Model-cold means the first generate in a daemon epoch for that model. Warm
     means a later generate with the model resident, confirmed by
@@ -213,7 +214,8 @@ infeasible records the evidence and stops instead of substituting another.
     each build to be compared must be in its own directory (for example a copied
     pair under `build/engines/<commit>/`). Preflight refuses two instances with
     the same `resutd` digest unless the suite declares an explicit A/A control
-    or pairs one BF16 instance with one 8-bit instance using separate stores (M12).
+    or pairs one BF16 instance using the cache or a separate store with one
+    8-bit instance using an explicit store (M12–M13).
     A `dirty` build is accepted but labelled
     not reproducible in every report and comparison. If an instance's
     capabilities do not accept the suite's model revision, profile or settings,
@@ -1204,17 +1206,14 @@ the decision.
   explicitly authorized one generation with app-state writes in the reported
   `~/Library/Application Support/Siliconed` folder, which served as Siliconed's
   own state container for this run. The authorization covered that generation.
-- **U5 — Engine model store for M4 onward.** A Benchmark-owned Engine store
-  needs about 78 GiB for both models. The reference Mac had 58 GiB free on
-  2026-12-07, and a FLUX-only store needs about 28 GiB. *Recommendation:* point
-  every Engine instance at the Engine's retained verified store
-  (`resut-engine/build/g6a-model-store`) as read-only configuration. Each daemon
-  gets run-owned data and runtime roots. Real runs hold the workspace GPU lock,
-  so they never overlap an Engine session. This is a runtime path setting, not a
-  build dependency. Builds being compared must accept the same store conversion
-  revision. Otherwise the run reports that instance as unsupported.
-  **Decided:** the Benchmark uses `resut-engine/build/g6a-model-store` read-only.
-  Keep that store. Workspace cleanup treats the Benchmark as a live consumer.
+- **U5 — Engine model source. Superseded on 2026-12-29.** The 2026-12-07
+  decision used the retained converted Engine store as read-only
+  configuration. The user superseded that decision with “Benchmark umstellen.”
+  The checked-in BF16 suites use the pinned Hugging Face cache and the
+  Benchmark no longer needs `g6a-model-store`.
+  Comparing Engine builds older than 0.3 requires a converted store
+  recreated by the user and supplied as `settings.model_store`.
+  Engine 8-bit continues to require a separately configured converted store.
 - **U6 — Engine measurement lock (REL-015 / Engine REL-014).** The Engine's
   published maintenance lock grants an idle lease that stops new work, so it
   cannot protect a generating run. The Engine has no managed activation yet.
@@ -1319,9 +1318,67 @@ the decision.
   reviewer runs the real Klein and Z-Image 8-bit comparisons (Z-Image only
   with the decision owner's direct confirmation).
 
+### M13 — Engine 0.4 and the Hugging Face cache
+
+- **Status:** done (approved by Claude on 2026-12-29; merged to `main`).
+- **Approval and role:** The user approved M13 on 2026-12-29
+  (“Benchmark umstellen”). Codex implemented on `m/M13-hugging-face-cache`
+  in the sandbox. Claude reviews and runs the real-provider checks.
+- **Candidate:** the review fix on top of `c0a027b`. Git writes were blocked
+  in the sandbox, so Claude committed both after review.
+- **Outcome:** The BF16 suites use verified, pinned Hugging Face snapshots on
+  Engine 0.3.x or 0.4.x with private scratch stores. Explicit stores use a
+  private empty Hub directory. The run record and report identify the model
+  source. Legacy Engine series remain supported with explicit stores.
+  Published revision 1 schemas come from Engine v0.4.0.
+  [Adapter contract](docs/adapters/engine.md) ·
+  [Session provenance](docs/provenance/sessions.md#2026-12-29--m13-implementation)
+- **Checks (sandboxed pure tier, Rust 1.99.1):** `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings` and
+  `cargo test --locked --workspace` passed (92 tests).
+  `cargo tree --locked --workspace --edges normal,build,dev` showed no Engine
+  crate. All 13 checked-in suites validated. The v0.4.0 manifest verified and
+  the refreshed schemas accepted the 94 legacy fixture cases with their
+  original labelled outcomes, eight stored Engine build identities and
+  112 stored Engine effective-settings documents.
+- **Checks (sandboxed read-only evidence):** the M4 record and JSON report,
+  M6 records and JSON/HTML reports, G8a records, Klein reports and comparison,
+  five M7 policy replays, G8a Z-Image policy replay, and four M12 records,
+  JSON reports and comparisons were byte-identical to reference output.
+  All 208 retained run-store files kept their original hashes.
+- **Blocking review finding (Claude, Engine 0.4.0 Klein):** With four complete
+  pinned snapshots, fresh-root capabilities took about 34 s and exceeded the
+  suite's probe deadline. A second epoch with receipts took 0.07 s. Raising
+  the probe limit allowed admission, but repeated verification in each fresh
+  block root read about 110 GB. The first block became compromised after its
+  stop deadline expired, and the run took 101 s. Repeated verification around
+  trials can distort load time and host observations.
+- **Review fix:** The first cache admission probe verifies in private scratch.
+  Later cache probes and blocks receive copies of the latest probe's receipts.
+  Resume starts with fresh verification. The cache-only admission allowance
+  is at least 120 s for capabilities and preflight. Existing measured and
+  explicit-store deadlines stay in effect. The Engine revalidates receipts
+  and exposes no documented rehash signal on the measured CLI path.
+- **Review fix checks (sandboxed):** Formatting, locked workspace Clippy and
+  tests passed (95 tests). The dependency tree still has no Engine crate,
+  all 13 suites validated, and the schema manifest and legacy document
+  checks passed. Stand-ins verified receipt reuse across probes and blocks,
+  fresh verification on resume, private receipt modes, missing receipts,
+  isolation for explicit stores and the cache probe deadline. Retained
+  reports, comparisons and replays matched byte for byte, and all 208
+  run-store files kept their original hashes.
+- **Real tier (Claude, reference Mac, 2026-12-29):** short A/A runs of the
+  build suites with no warmup and one repetition, other settings and
+  deadlines as checked in, under the shared GPU lock. All four blocks
+  completed in each run: Klein with Engine 0.4.0 from the cache, Klein with
+  Engine 0.4.0 and 0.1.0 from an explicit converted store, and Z-Image with
+  Engine 0.4.0 from the cache (the user confirmed this run directly). The
+  three Klein runs produced the same PNG. These runs check function and carry
+  no performance verdict. The 8-bit suites were not rerun.
+
 ### Next action
 
-M1–M12 are done. The Engine's 8-bit comparisons ran in the M12 review
+M1–M13 are done. The Engine's 8-bit comparisons ran in the M12 review
 (report-only). Any real Z-Image benchmark run requires the decision owner's
 direct confirmation in the reviewer session.
 

@@ -51,7 +51,6 @@ executable = "../../build/engines/baseline/resut"
 
 [providers.settings]
 daemon = "../../build/engines/baseline/resutd"
-model_store = "../../../resut-engine/build/g6a-model-store"
 
 [[providers]]
 id = "mflux-z-image"

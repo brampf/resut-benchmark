@@ -742,7 +742,7 @@ impl Suite {
                         .settings
                         .model_store
                         .as_ref()
-                        .is_none_or(|path| path.as_os_str().is_empty())
+                        .is_some_and(|path| path.as_os_str().is_empty())
                     || provider.settings.scenario.is_some()
                     || !matches!(provider.settings.mode, Lifecycle::PerInvocation)
                     || (selection == StudyWorkload::Alternating
@@ -754,8 +754,11 @@ impl Suite {
                     || self.cooperating_lock.is_none()
                 {
                     return Err(Error::invalid(
-                        "Engine requires a resut/resutd sibling pair, model_store, profile, guidance and cooperating_lock",
+                        "Engine requires a resut/resutd sibling pair, profile, guidance and cooperating_lock, with a nonempty model_store if set",
                     ));
+                }
+                if precision == "u8" && provider.settings.model_store.is_none() {
+                    return Err(Error::invalid("Engine u8 requires an explicit model_store"));
                 }
                 if let Some(store) = &provider.settings.model_store
                     && engine_stores.insert(store, precision).is_some_and(|other| {

@@ -171,7 +171,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(files, 18);
+        assert_eq!(files, 21);
     }
 
     #[test]
