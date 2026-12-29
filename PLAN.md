@@ -1411,7 +1411,8 @@ the decision.
 
 ### M15 — Engine 0.5
 
-- **Status:** review.
+- **Status:** accepted by Claude on 2026-12-29. The merge awaits the
+  decision owner.
 - **Approval and role.** The decision owner requested M15 on 2026-12-29.
   Codex implemented in the sandbox on `m/M15-engine-0.5`. Claude reviews
   and runs the live check.
@@ -1433,17 +1434,29 @@ the decision.
   Engine crate. All nine active suites and both mock suite fixtures
   validated. Both vendor checksum manifests verified. The revision 1
   conformance test checked 109 cases across 21 JSON fixture files.
-- **Live check:** pending in Claude's reviewer session. Verify Engine 0.5
-  BF16 operation and the cache receipt layout and reuse. The sandboxed
-  implementation used no Engine binaries, real providers, GPU, actual
-  model stores or Hugging Face cache.
+- **Review (Claude, 2026-12-29).** No blocking finding. Formatting, Clippy,
+  the workspace tests (96 passed, 15 ignored), the checksum manifest and
+  validation of all nine suites were repeated and passed.
+- **Live check (Claude, reference Mac, real tier).** Klein 512 × 512, four
+  steps, BF16 from the Hugging Face cache, two rounds without warmup and one
+  measured generation per block. One run paired Engine 0.4.0 with a clean
+  build of tag `v0.5.0`, and one used 0.5.0 on both sides. All eight blocks
+  completed with acquired measurement leases, no setting mismatches and
+  memory observations present. All 16 generations produced the same PNG.
+  Each run took 84 s. Blocks in the 0.5.0-only run started about 9 s apart,
+  so the cache was verified once before the schedule and its receipts were
+  reused. The receipt files themselves were not inspected.
+- **Known limits.** The live runs check function and carry no performance
+  verdict. They counted an unrelated idle Engine daemon as a competitor by
+  CPU activity instead of by presence. Not run live: an explicit store,
+  retired versions, Z-Image, and suites with the default host policy.
 
 ### Next action
 
-Claude reviews M15 and runs its pending Engine 0.5 live check. M1–M14 are
-done. Engine 8-bit comparisons use the stored M12 results. Any real Z-Image
-benchmark run requires the decision owner's direct confirmation in the
-reviewer session.
+The decision owner decides on merging M15 and on a possible
+Qwen-Image-2.1-Turbo workload. M1–M14 are done. Engine 8-bit comparisons
+use the stored M12 results. Any real Z-Image benchmark run requires the
+decision owner's direct confirmation in the reviewer session.
 
 The G8a build-versus-build run ran on 2026-12-08 with the
 user's direct confirmation (real tier, ABBA, keep-awake, GPU lock, measurement

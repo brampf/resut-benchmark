@@ -76,8 +76,8 @@ provider discovery. 8-bit comparisons require stored runs.
   probes can add receipts for additional pins. The Benchmark copies only
   regular files and directories, with private modes, and tolerates a missing
   receipt directory. The directory name is an observed Engine 0.3/0.4 layout
-  detail. The Engine 0.5 live receipt check is pending. The Benchmark writes
-  these copies only to its own scratch roots.
+  detail. Live Engine 0.5.0 runs reused the receipts as well. The Benchmark
+  writes these copies only to its own scratch roots.
 - The Engine checks each receipt against the pin, paths and file identities
   and rehashes on a miss. A stale copy can cost time without weakening
   verification. Cache probe capabilities and preflight each allow at least
