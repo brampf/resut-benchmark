@@ -4,7 +4,8 @@ use crate::{
 };
 use resut_bench_adapters::{
     ExternalModel, KLEIN_MODEL, KLEIN_REVISION, KleinKind, KleinPaths, KleinPins, Mode, Phase,
-    Z_IMAGE_MODEL, Z_IMAGE_REVISION,
+    QWEN_TURBO_MODEL, QWEN_TURBO_REVISION, QWEN_TURBO_STEPS, Z_IMAGE_MODEL, Z_IMAGE_REVISION,
+    reads_weights_per_job,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -426,6 +427,8 @@ pub enum TrialKind {
     Cold,
     ProcessCold,
     ModelCold,
+    FirstJob,
+    FollowUpJob,
     StudySwitch,
     Warmup,
     Measured,
@@ -622,6 +625,38 @@ impl Suite {
             .iter()
             .all(|provider| provider.adapter == AdapterKind::Mock);
         for workload in std::iter::once(&self.workload).chain(&self.alternate_workload) {
+            if workload.model.to_ascii_lowercase().contains("qwen")
+                || workload.model_revision == QWEN_TURBO_REVISION
+                || workload.scheduler == "qwen_image_euler"
+            {
+                if workload.model != QWEN_TURBO_MODEL
+                    || workload.model_revision != QWEN_TURBO_REVISION
+                {
+                    return Err(Error::invalid(format!(
+                        "Qwen workloads require {QWEN_TURBO_MODEL} at revision {QWEN_TURBO_REVISION}"
+                    )));
+                }
+                if self.host_policy.study()
+                    || self
+                        .providers
+                        .iter()
+                        .any(|provider| provider.adapter != AdapterKind::ResutEngine)
+                {
+                    return Err(Error::invalid(
+                        "Qwen-Image-2.1-Turbo requires an Engine-only benchmark suite",
+                    ));
+                }
+                if workload.steps != QWEN_TURBO_STEPS
+                    || workload.guidance.is_some()
+                    || workload.scheduler != "qwen_image_euler"
+                    || workload.precision != "bf16"
+                    || workload.profile.as_deref() != Some("reference")
+                {
+                    return Err(Error::invalid(
+                        "Qwen-Image-2.1-Turbo requires BF16, profile reference, scheduler qwen_image_euler, exactly 8 steps and omitted guidance",
+                    ));
+                }
+            }
             if workload.precision != "bf16" && !(mock_only && workload.precision == "mock") {
                 return Err(Error::invalid(format!(
                     "new trials require precision = \"bf16\"; found {:?}",
@@ -773,14 +808,14 @@ impl Suite {
                     || (selection == StudyWorkload::Alternating
                         && self.workload(true).profile.is_none())
                     || workload.profile.is_none()
-                    || workload
-                        .guidance
-                        .is_none_or(|guidance| !guidance.is_finite())
                     || self.cooperating_lock.is_none()
                 {
                     return Err(Error::invalid(
-                        "Engine requires a resut/resutd sibling pair, profile, guidance and cooperating_lock, with a nonempty model_store if set",
+                        "Engine requires a resut/resutd sibling pair, profile and cooperating_lock, with a nonempty model_store if set",
                     ));
+                }
+                if !reads_weights_per_job(&workload.model) && workload.guidance.is_none() {
+                    return Err(Error::invalid("Engine requires guidance for this workload"));
                 }
                 if precision == "u8" && provider.settings.model_store.is_none() {
                     return Err(Error::invalid("Engine u8 requires an explicit model_store"));
@@ -893,6 +928,10 @@ impl Suite {
     }
 
     pub(crate) fn schedule(&self) -> Vec<Block> {
+        self.schedule_with_staged_phases(true)
+    }
+
+    pub(crate) fn schedule_with_staged_phases(&self, staged_phases: bool) -> Vec<Block> {
         let n = self.providers.len() as u32;
         let mut next = 1;
         let mut blocks = Vec::new();
@@ -901,6 +940,7 @@ impl Suite {
                 let provider = &self.providers[((round + position) % n) as usize];
                 let alternate = provider.settings.study_workload == StudyWorkload::Alternate;
                 let workload = self.workload(alternate);
+                let staged = staged_phases && reads_weights_per_job(&workload.model);
                 let cases = || {
                     (0..workload.prompts.len())
                         .flat_map(|prompt| workload.seeds.iter().map(move |seed| (prompt, *seed)))
@@ -934,7 +974,12 @@ impl Suite {
                 } else {
                     if provider.adapter == AdapterKind::ResutEngine {
                         append(TrialKind::ProcessCold, alternate, (0, workload.seeds[0]));
-                        append(TrialKind::ModelCold, alternate, (0, workload.seeds[0]));
+                        let kind = if staged {
+                            TrialKind::FirstJob
+                        } else {
+                            TrialKind::ModelCold
+                        };
+                        append(kind, alternate, (0, workload.seeds[0]));
                     } else if provider.mode() == Mode::Resident {
                         append(TrialKind::Cold, alternate, (0, workload.seeds[0]));
                     }
@@ -943,9 +988,14 @@ impl Suite {
                             append(TrialKind::Warmup, alternate, case);
                         }
                     }
+                    let measured = if staged {
+                        TrialKind::FollowUpJob
+                    } else {
+                        TrialKind::Measured
+                    };
                     for _ in 0..self.repetitions {
                         for case in cases() {
-                            append(TrialKind::Measured, alternate, case);
+                            append(measured, alternate, case);
                         }
                     }
                 }

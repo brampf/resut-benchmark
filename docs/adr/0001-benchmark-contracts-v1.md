@@ -20,7 +20,7 @@ discovery reply. Several instances can use the same adapter or executable.
 Revision 1 recognizes `mock`, `resut-engine`, `mflux` and `diffusers` as
 adapter kinds. The mock accepts mode and scenario settings. The Engine
 accepts a sibling CLI and daemon pair, a model-store path, and a workload
-profile and guidance. Engine paths and the cooperating lock can be relative
+profile. Guidance is workload-specific and omitted for Qwen Turbo. Engine paths and the cooperating lock can be relative
 to the source suite directory. Other adapter kinds return `unsupported`.
 Runs retain the effective host policy and comparison category.
 
@@ -32,7 +32,9 @@ guarantee. Every block starts and loads the provider where applicable, runs
 one mock resident cold trial on the first prompt and seed, runs warmups and
 measured trials, then tears down and verifies termination. The Engine records
 its fresh start and first generation as distinct process-cold and model-cold
-trials. Its later trials verify residency before warm generation. Defaults are one
+trials. Its later trials verify residency before warm generation. For Qwen Turbo the
+same schedule records first and follow-up jobs, since each reads its weights.
+The inventory checks first and follow-up handle state. Defaults are one
 warmup and five measured repetitions per prompt/seed case. Each repetition
 visits prompts first and seeds in their declared order for each prompt.
 Per-invocation generation includes its own start, load and unload. Only
@@ -40,9 +42,12 @@ warmup trials carry the warmup exclusion flag.
 
 ## Records and resume
 
-The [run JSON Schema](../../schemas/benchmark/v5/run.schema.json) identifies
-`run_revision = 5` and includes Engine measurement lease outcomes on blocks.
-The current runner also reads
+The [run JSON Schema](../../schemas/benchmark/v6/run.schema.json) identifies
+`run_revision = 6`. The new closed enum values identify first and follow-up
+jobs in the schedule and trial phase. Engine observations can now carry
+nanoseconds and counts alongside byte measurements. Readers retain
+[revision 5](../../schemas/benchmark/v5/run.schema.json) and its Engine
+measurement lease outcomes,
 [revision 4 records](../../schemas/benchmark/v4/run.schema.json),
 [revision 3 records](../../schemas/benchmark/v3/run.schema.json) and
 [revision 2](../../schemas/benchmark/v2/run.schema.json). A run stores the exact suite copy by SHA-256, the

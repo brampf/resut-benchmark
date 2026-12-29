@@ -21,6 +21,14 @@ pub enum Phase {
     PracticalGeneration,
     PracticalModelCold,
     PracticalBlock,
+    FirstJob,
+    FollowUpJob,
+}
+
+impl Phase {
+    pub fn reads_weights_per_job(self) -> bool {
+        matches!(self, Self::FirstJob | Self::FollowUpJob)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -39,6 +47,11 @@ pub enum Metric {
     MlxActiveBytes,
     MlxCachedBytes,
     EstimatedPeakBytes,
+    TextEncoding,
+    FirstDenoisingStep,
+    LaterDenoisingStepMean,
+    Decoding,
+    EngineRunTime,
 }
 
 pub type Budgets = BTreeMap<Phase, BTreeMap<Metric, f64>>;

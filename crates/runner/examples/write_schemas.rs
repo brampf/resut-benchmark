@@ -5,7 +5,7 @@ fn main() {
             schemars::schema_for!(resut_bench::suite::Suite),
         ),
         (
-            "schemas/benchmark/v5/run.schema.json",
+            "schemas/benchmark/v6/run.schema.json",
             schemars::schema_for!(resut_bench::record::RunRecord),
         ),
     ] {

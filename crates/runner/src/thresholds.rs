@@ -74,6 +74,11 @@ impl ThresholdFile {
                                     | Metric::MlxActiveBytes
                                     | Metric::MlxCachedBytes
                                     | Metric::MlxModelLoadPeakBytes
+                                    | Metric::TextEncoding
+                                    | Metric::FirstDenoisingStep
+                                    | Metric::LaterDenoisingStepMean
+                                    | Metric::Decoding
+                                    | Metric::EngineRunTime
                             ),
                         };
                         !allowed || !budget.is_finite() || !(0.0..1.0).contains(budget)

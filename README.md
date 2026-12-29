@@ -275,6 +275,35 @@ suite and `--thresholds "$thresholds"`. Pass the same thresholds to
 process-cold, model-cold and warm observations.
 [Report and comparison contracts](docs/reports.md)
 
+## Measure Qwen-Image-2.1-Turbo
+
+The pinned model is for **research and evaluation use only** under the
+[Qwen Research License Agreement](https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/fc13ba1986fcb905854dc8de2f52eee395f49b5b/LICENSE).
+Review the agreement and provision the snapshot before the run.
+
+```sh
+hf download Qwen/Qwen-Image-2.1-Turbo --revision fc13ba1986fcb905854dc8de2f52eee395f49b5b --exclude 'assets/*'
+```
+
+[Prepare the Engine build pairs and shared GPU lock](#pair-two-resut-engine-builds).
+Use Engine 0.5 or later with compatible machine interfaces.
+The suite runs ABBA at 640 × 640 with BF16 and eight fixed steps. Run the
+real tier in the confirmed reference reviewer session.
+
+```sh
+suite=suites/engine-qwen-turbo-builds.toml
+"$bench" validate --suite "$suite"
+export RESUT_BENCH_DATA_ROOT="$PWD/build/engine-qwen-turbo-data"
+RESUT_BENCH_REAL=1 "$bench" run --suite "$suite"
+"$bench" report "$run_id" --format html > build/qwen-turbo-report.html
+```
+
+Set `run_id` to the ID returned by `run`. Each block measures daemon
+startup, the first job and four follow-up jobs. Each generation includes
+weight reads. Follow-up jobs save only model handle setup. Reports show
+stage timing and memory by phase. Comparison budgets await the reviewer’s
+same-build spread measurements. [Report details](docs/reports.md#qwen-image-21-turbo)
+
 ## Z-Image recovery observation study
 
 The five suites in `suites/m7/` record system swap, free memory and pressure
@@ -528,7 +557,7 @@ RESUT_BENCH_HOST_COUNTERS=1 cargo test --locked -p resut-bench --test m3_measure
 
 - [Requirements](docs/requirements/Resut_Benchmark_Requirements.md)
 - [Suite schema](schemas/benchmark/v1/suite.schema.json)
-- [Run schema](schemas/benchmark/v5/run.schema.json)
+- [Run schema](schemas/benchmark/v6/run.schema.json)
 - [G2 validation report](docs/validation/G2-providers.md)
 - [Repository workflow](AGENTS.md)
 

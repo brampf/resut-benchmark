@@ -12,7 +12,7 @@ use crate::{
         Artifact, BlockResult, BlockStatus, OutputSource, ProviderIdentity, RunRecord, RunStatus,
     },
     store::Store,
-    suite::LoadedSuite,
+    suite::{Block, LoadedSuite},
 };
 use resut_bench_adapters::{EngineModelSource, Status};
 use resut_bench_reporting::{CaseReport, Distribution, Identity, Report, Trial, write_html};
@@ -34,6 +34,12 @@ impl Run {
             Some(&record.suite.sha256),
         )?;
         Ok(Self { record, suite })
+    }
+
+    fn planned_schedule(&self) -> Vec<Block> {
+        self.suite
+            .suite
+            .schedule_with_staged_phases(self.record.run_revision >= 6)
     }
 
     fn balanced(&self) -> bool {
@@ -123,6 +129,14 @@ impl Run {
                 "Practical performance · RNG and scheduler equivalence not established".into(),
             );
         }
+        if self.record.run_revision >= 6
+            && resut_bench_adapters::reads_weights_per_job(&suite.workload.model)
+        {
+            labels.extend([
+                "First job after daemon start and follow-up jobs are reported separately. Each total includes weight reads. A follow-up job saves only model handle setup.".into(),
+                "Text encoding, the first denoising step and decoding each begin by reading that stage's weights. Engine stage timings include those reads and cannot isolate them. The later-step value is the mean of steps 2 through 8 per job.".into(),
+            ]);
+        }
         if self.suite.suite.aa_control {
             labels.push("A/A control declared by suite".into());
         }
@@ -192,7 +206,7 @@ pub(crate) fn report(store: &Store, id: &str, html: bool, mut out: impl Write) -
         return Ok(());
     }
     let evidence = Evidence::collect(&run, true)?;
-    let schedule = run.suite.suite.schedule();
+    let schedule = run.planned_schedule();
     let mut cases = evidence.cases;
     for instances in cases.values_mut() {
         for provider in &run.record.providers {

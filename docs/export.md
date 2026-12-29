@@ -80,12 +80,17 @@ different scope.
 | `mlx_model_load_peak_bytes` | Engine allocator high-water during model load |
 | `mlx_active_bytes`, `mlx_cached_bytes` | Engine allocator observations at end of job |
 | `estimated_peak_bytes` | Engine admission estimate |
+| `stage_duration_ns` | Turbo Engine duration observations with the original stage, source and clock |
+| `model_cache_hit` | Turbo Engine count indicating reuse of the verified model handle |
 
 External metrics retain the instrument source, units, value and observation
 availability. Engine measurements retain their published metric names,
 sources, stages, values, methods and clocks. Unavailable observations
 carry null and a reason. Both schemas omit a method for
-unavailable observations.
+unavailable observations. The Turbo bundle carries the recorded stage
+observations and optional handle count in the existing revision 2
+measurement array. The derived mean of later denoising steps and the
+Benchmark's phase labels belong to reports.
 
 ## Verification
 

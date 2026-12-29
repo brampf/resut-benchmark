@@ -14,6 +14,8 @@ const BENCH: &str = env!("CARGO_BIN_EXE_resut-bench");
 const SUITE: &str = include_str!("../../../suites/engine-klein-builds.toml");
 const CASES: [&str; 2] = ["baseline", "candidate"];
 
+const QWEN_SUITE: &str = include_str!("../../../suites/engine-qwen-turbo-builds.toml");
+
 struct Case {
     temp: tempfile::TempDir,
     suite: PathBuf,
@@ -21,12 +23,22 @@ struct Case {
 
 impl Case {
     fn new(baseline: &str, candidate: &str, aa: bool) -> Self {
+        Self::with_suite(SUITE, baseline, candidate, aa)
+    }
+
+    fn qwen(baseline: &str, candidate: &str) -> Self {
+        let case = Self::with_suite(QWEN_SUITE, baseline, candidate, false);
+        case.use_cache(2);
+        case
+    }
+
+    fn with_suite(source: &str, baseline: &str, candidate: &str, aa: bool) -> Self {
         let temp = tempfile::Builder::new()
             .prefix("rbm4-")
             .tempdir_in(Path::new(BENCH).parent().unwrap())
             .unwrap();
         let suite = temp.path().join("suite.toml");
-        let text = SUITE
+        let text = source
             .replace("../../logs/gpu.lock", "gpu.lock")
             .replace("keep_awake = true", "keep_awake = false")
             .replace(
@@ -53,10 +65,15 @@ impl Case {
                 "competing_process_names = []",
             )
             .replace(
-                &SUITE[SUITE.find("active_competing_process_names = [").unwrap()
-                    ..SUITE.find("# 10% of one logical CPU").unwrap()],
+                &source[source.find("active_competing_process_names = [").unwrap()
+                    ..source.find("# 10% of one logical CPU").unwrap()],
                 "active_competing_process_names = []\n",
             )
+            .replace(
+                "minimum_free_memory_percent = 40",
+                "minimum_free_memory_percent = 0",
+            )
+            .replace("recovery_timeout_ms = 30000", "recovery_timeout_ms = 0")
             .replace("recovery_timeout_ms = 5000", "recovery_timeout_ms = 0")
             .replace("sample_interval_ms = 10", "sample_interval_ms = 5")
             .replace("generate = 300000", "generate = 7000")
@@ -348,7 +365,7 @@ fn two_builds_finish_abba_with_cold_and_warm_metrics() {
     assert!(output.status.success(), "{summary}, {}", case.log(0));
     assert_eq!(summary["status"], "complete");
     let run = case.show(run_id(&summary));
-    let schema = include_str!("../../../schemas/benchmark/v5/run.schema.json");
+    let schema = include_str!("../../../schemas/benchmark/v6/run.schema.json");
     jsonschema::draft202012::new(&serde_json::from_str(schema).unwrap())
         .unwrap()
         .validate(&run)
@@ -1281,4 +1298,429 @@ fn checked_in_suite_resolves_paths_and_schedules_two_rounds() {
     );
     assert!(output.status.success(), "{value}");
     assert_eq!(value["schedule"].as_array().unwrap().len(), 4);
+}
+
+#[test]
+fn qwen_turbo_completes_abba_with_reports_comparison_and_export() {
+    // The second build omits its optional handle marker and two stages.
+    let case = Case::qwen("qwen_ok", "qwen_missing_observations");
+    let thresholds = fixture_thresholds(&case);
+    fs::write(
+        &thresholds,
+        "thresholds_revision = 1
+[budgets.first_job]
+mlx_peak_bytes = 0.99
+[budgets.follow_up_job]
+mlx_peak_bytes = 0.99
+",
+    )
+    .unwrap();
+    let (output, summary) = run_with_thresholds(&case, &thresholds);
+    assert!(output.status.success(), "{summary}, {}", case.log(0));
+    let id = run_id(&summary);
+    let run = case.show(id);
+    assert_eq!(run["run_revision"], 6);
+    let schema = include_str!("../../../schemas/benchmark/v6/run.schema.json");
+    jsonschema::draft202012::new(&serde_json::from_str(schema).unwrap())
+        .unwrap()
+        .validate(&run)
+        .unwrap();
+    let blocks = run["schedule"].as_array().unwrap();
+    let order: Vec<_> = blocks
+        .iter()
+        .map(|b| b["instance_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(order, ["baseline", "candidate", "candidate", "baseline"]);
+    let trials = run["trials"].as_array().unwrap();
+    assert_eq!(trials.len(), 24);
+    for block in trials.as_chunks::<6>().0 {
+        for (index, trial) in block.iter().enumerate() {
+            let phase = match index {
+                0 => "process_cold",
+                1 => "first_job",
+                _ => "follow_up_job",
+            };
+            assert_eq!(trial["kind"], phase);
+            assert_eq!(trial["engine_phase"], phase);
+            assert_eq!(trial["status"], "ok");
+            assert_eq!(trial["setting_mismatches"], serde_json::json!([]));
+            if index != 0 {
+                assert!(trial["requested_settings"].get("guidance").is_none());
+                assert_eq!(trial["effective_settings"]["reported"]["guidance"], 0.0);
+                assert_eq!(trial["effective_settings"]["precision"], "bf16");
+                let rows = trial["metrics"]["engine"].as_array().unwrap();
+                assert!(
+                    !rows
+                        .iter()
+                        .any(|row| row["metric"] == "mlx_model_load_peak_bytes")
+                );
+                let active = rows
+                    .iter()
+                    .find(|row| row["metric"] == "mlx_active_bytes")
+                    .unwrap();
+                assert_eq!(active["observation"]["value"], 0.0);
+                let stage = rows
+                    .iter()
+                    .find(|row| row["metric"] == "stage_duration_ns" && row["stage"] == "run")
+                    .unwrap();
+                assert_eq!(stage["engine_source"], "resut_daemon");
+                assert_eq!(stage["unit"], "nanoseconds");
+                assert_eq!(
+                    rows.iter()
+                        .any(|row| row["metric"] == "stage_duration_ns"
+                            && row["stage"] == "model_load"),
+                    index == 1
+                );
+            }
+        }
+    }
+
+    let (output, report) = json_output(case.cli().args(["report", id, "--format", "json"]));
+    assert!(output.status.success(), "{report}");
+    assert_eq!(report["counts"]["excluded_trials"], 0);
+    for phase in ["first_job", "follow_up_job"] {
+        let row = |instance, metric| {
+            report["summaries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| {
+                    row["instance_id"] == instance
+                        && row["phase"] == phase
+                        && row["metric"] == metric
+                })
+                .unwrap()
+        };
+        assert_eq!(
+            row("baseline", "mlx_active_bytes")["distribution"]["median"],
+            0.0
+        );
+        for metric in [
+            "text_encoding",
+            "first_denoising_step",
+            "later_denoising_step_mean",
+            "decoding",
+            "engine_run_time",
+        ] {
+            assert!(row("baseline", metric)["distribution"]["median"].is_number());
+        }
+        for metric in ["text_encoding", "later_denoising_step_mean"] {
+            assert!(row("candidate", metric)["distribution"]["median"].is_null());
+        }
+    }
+    let encoding = report["summaries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| {
+            row["instance_id"] == "baseline"
+                && row["phase"] == "first_job"
+                && row["metric"] == "text_encoding"
+        })
+        .unwrap();
+    assert_eq!(encoding["distribution"]["median"], 1489366042.0);
+    let later = report["summaries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| {
+            row["instance_id"] == "baseline"
+                && row["phase"] == "first_job"
+                && row["metric"] == "later_denoising_step_mean"
+        })
+        .unwrap();
+    assert_eq!(later["distribution"]["median"], 1162214655.0);
+    let html = case
+        .cli()
+        .args(["report", id, "--format", "html"])
+        .output()
+        .unwrap();
+    assert!(html.status.success());
+    let html = String::from_utf8(html.stdout).unwrap();
+    for label in [
+        "first_job",
+        "follow_up_job",
+        "later_denoising_step_mean",
+        "Each total includes weight reads",
+        "cannot isolate them",
+    ] {
+        assert!(html.contains(label), "{label}");
+    }
+    assert_eq!(html.matches("data:image/png;base64,").count(), 20);
+    assert!(!html.contains("mlx_model_load_peak_bytes"));
+
+    let (output, comparison) = compare_with_thresholds(&case, id, &thresholds);
+    assert!(output.status.success(), "{comparison}");
+    assert_eq!(comparison["verdict"], "within_budget");
+    let rows = comparison["metrics"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["phase"], "first_job");
+    assert_eq!(rows[0]["baseline_n"], 2);
+    assert_eq!(rows[1]["phase"], "follow_up_job");
+    assert_eq!(rows[1]["baseline_n"], 8);
+    assert_eq!(rows[1]["ratio_interval"], serde_json::json!([1.0, 1.0]));
+
+    let bundle = case.temp.path().join("qwen-bundle");
+    let (output, result) = json_output(
+        case.cli()
+            .args([
+                "export",
+                id,
+                "--format",
+                "evidence-bundle",
+                "--trial",
+                "2",
+                "--output",
+            ])
+            .arg(&bundle),
+    );
+    assert!(output.status.success(), "{result}");
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(bundle.join("bundle.json")).unwrap()).unwrap();
+    let rows = manifest["measurements"].as_array().unwrap();
+    assert!(rows.iter().any(|row| row["metric"] == "stage_duration_ns"
+        && row["stage"] == "run"
+        && row["source"] == "resut_daemon"));
+    assert!(
+        rows.iter()
+            .any(|row| row["metric"] == "model_cache_hit" && row["unit"] == "count")
+    );
+    let (output, result) = json_output(case.cli().arg("verify-bundle").arg(&bundle));
+    assert!(output.status.success(), "{result}");
+}
+
+#[test]
+fn qwen_turbo_refuses_nonconforming_suites_before_provider_discovery() {
+    let case = Case::qwen("qwen_ok", "qwen_ok");
+    let valid = fs::read_to_string(&case.suite).unwrap();
+    for (from, to, detail) in [
+        ("steps = 8", "steps = 8\nguidance = 0.0", "omitted guidance"),
+        ("steps = 8", "steps = 9", "8 steps"),
+        ("steps = 8", "steps = 40", "8 steps"),
+        ("bf16", "u8", "BF16"),
+        ("reference", "optimized", "profile reference"),
+        (
+            "qwen_image_euler",
+            "provider_default",
+            "scheduler qwen_image_euler",
+        ),
+        ("2.1-Turbo", "2.1-Turboo", "require"),
+        ("2.1-Turbo", "2.1", "require"),
+        (
+            "fc13ba1986fcb905854dc8de2f52eee395f49b5b",
+            "wrong",
+            "revision",
+        ),
+        ("resut-engine", "mflux", "Engine-only"),
+        ("resut-engine", "diffusers", "Engine-only"),
+        (
+            "on_recovery_failure = \"refuse\"",
+            "on_recovery_failure = \"record\"\nstudy_sample_interval_ms = 250",
+            "Engine-only",
+        ),
+    ] {
+        fs::write(&case.suite, valid.replacen(from, to, 1)).unwrap();
+        let (output, error) = case.run();
+        assert_eq!(output.status.code(), Some(2), "{error}");
+        assert!(
+            error["detail"].as_str().unwrap().contains(detail),
+            "{error}"
+        );
+    }
+    assert!(case.log(0).is_empty() && case.log(1).is_empty());
+    let free_case = valid
+        .replace("width = 640", "width = 256")
+        .replace("height = 640", "height = 1280")
+        .replace("[42]", "[9223372036854775807, 23]")
+        .replace(
+            "A blue ceramic mug on a wooden table in morning light.",
+            "A different prompt.",
+        );
+    fs::write(&case.suite, free_case).unwrap();
+    let (output, result) = json_output(case.cli().args(["validate", "--suite"]).arg(&case.suite));
+    assert!(output.status.success(), "{result}");
+
+    let klein = Case::new("v05", "v05", false);
+    let source = fs::read_to_string(&klein.suite)
+        .unwrap()
+        .replace("guidance = 1.0\n", "");
+    fs::write(&klein.suite, source).unwrap();
+    let (output, result) = klein.run();
+    assert_eq!(output.status.code(), Some(2), "{result}");
+    assert!(
+        result["detail"]
+            .as_str()
+            .unwrap()
+            .contains("requires guidance")
+    );
+}
+
+#[test]
+fn qwen_turbo_checks_engine_version_and_live_geometry_before_measuring() {
+    let old = Case::qwen("qwen_old", "qwen_ok");
+    let (output, failure) = old.run();
+    assert_eq!(output.status.code(), Some(3), "{failure}");
+    assert_eq!(failure["status"], "incompatible_version");
+    assert!(
+        failure["detail"]
+            .as_str()
+            .unwrap()
+            .contains("requires Engine 0.5")
+    );
+    assert!(!old.log(0).contains("start "));
+
+    for (width, height, detail) in [
+        (641, 640, "width"),
+        (224, 640, "width"),
+        (640, 2592, "height"),
+        (2400, 2400, "image area"),
+    ] {
+        let case = Case::qwen("qwen_ok", "qwen_ok");
+        let text = fs::read_to_string(&case.suite)
+            .unwrap()
+            .replace("width = 640", &format!("width = {width}"))
+            .replace("height = 640", &format!("height = {height}"));
+        fs::write(&case.suite, text).unwrap();
+        let (output, failure) = case.run();
+        assert_eq!(output.status.code(), Some(3), "{failure}");
+        assert!(
+            failure["failure"]["detail"]
+                .as_str()
+                .unwrap()
+                .contains(detail),
+            "{failure}"
+        );
+        for index in 0..2 {
+            let log = case.log(index);
+            assert_eq!(
+                log.lines()
+                    .filter(|line| line.starts_with("start "))
+                    .count(),
+                1
+            );
+            assert!(!log.contains("generate "));
+        }
+    }
+}
+
+#[test]
+fn qwen_turbo_refuses_contradictory_handle_state_and_effective_settings() {
+    for (scenario, phase, status, detail, mismatch) in [
+        (
+            "qwen_wrong_first_hit",
+            "first_job",
+            "malformed_output",
+            "model_cache_hit",
+            None,
+        ),
+        (
+            "qwen_wrong_follow_up_hit",
+            "follow_up_job",
+            "malformed_output",
+            "model_cache_hit",
+            None,
+        ),
+        (
+            "qwen_preexisting_handle",
+            "first_job",
+            "unsupported",
+            "model handle state",
+            None,
+        ),
+        (
+            "qwen_lost_handle",
+            "follow_up_job",
+            "unsupported",
+            "model handle state",
+            None,
+        ),
+        (
+            "qwen_nonzero_guidance",
+            "first_job",
+            "settings_mismatch",
+            "settings differ",
+            Some("guidance"),
+        ),
+        (
+            "qwen_mixed_weights",
+            "first_job",
+            "settings_mismatch",
+            "settings differ",
+            Some("precision"),
+        ),
+        (
+            "qwen_unknown_component",
+            "first_job",
+            "settings_mismatch",
+            "settings differ",
+            Some("precision"),
+        ),
+        (
+            "qwen_missing_component",
+            "first_job",
+            "settings_mismatch",
+            "settings differ",
+            Some("precision"),
+        ),
+    ] {
+        let case = Case::qwen(scenario, "qwen_ok");
+        let (output, summary) = case.run();
+        assert!(!output.status.success(), "{summary}");
+        let record = case.show(run_id(&summary));
+        let trial = record["trials"].as_array().unwrap().last().unwrap();
+        assert_eq!(trial["engine_phase"], phase, "{scenario}");
+        assert_eq!(trial["status"], status, "{scenario}: {trial}");
+        assert!(
+            trial["failure"]["detail"]
+                .as_str()
+                .unwrap()
+                .contains(detail),
+            "{scenario}"
+        );
+        if let Some(key) = mismatch {
+            assert_eq!(trial["setting_mismatches"][0]["key"], key);
+        }
+    }
+}
+
+#[test]
+fn qwen_turbo_zero_baseline_has_no_ratio_or_metric_verdict() {
+    let case = Case::qwen("qwen_zero_peak", "qwen_future");
+    let thresholds = fixture_thresholds(&case);
+    fs::write(
+        &thresholds,
+        "thresholds_revision = 1
+[budgets.first_job]
+mlx_peak_bytes = 0.5
+[budgets.follow_up_job]
+mlx_peak_bytes = 0.5
+",
+    )
+    .unwrap();
+    let (output, summary) = run_with_thresholds(&case, &thresholds);
+    assert!(output.status.success(), "{summary}");
+    let (output, comparison) = compare_with_thresholds(&case, run_id(&summary), &thresholds);
+    assert_eq!(output.status.code(), Some(10), "{comparison}");
+    assert_eq!(comparison["verdict"], "inconclusive");
+    for row in comparison["metrics"].as_array().unwrap() {
+        assert_eq!(row["denominator"], 0.0);
+        assert!(row["ratio_interval"].is_null());
+        assert!(row["relative_delta"].is_null());
+        assert!(row["verdict"].is_null());
+    }
+}
+
+#[test]
+fn qwen_stage_budgets_are_descriptive_only() {
+    let case = Case::qwen("qwen_ok", "qwen_ok");
+    let thresholds = fixture_thresholds(&case);
+    fs::write(
+        &thresholds,
+        "thresholds_revision = 1\n[budgets.first_job]\ntext_encoding = 0.1\n",
+    )
+    .unwrap();
+    let (output, error) = run_with_thresholds(&case, &thresholds);
+    assert!(!output.status.success(), "{error}");
+    assert_eq!(error["status"], "invalid_thresholds");
+    assert!(case.log(0).is_empty());
 }
