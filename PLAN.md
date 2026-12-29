@@ -1375,12 +1375,13 @@ the decision.
 
 ### M14 — Full models only
 
-- **Status:** review.
+- **Status:** done, 2026-12-29.
 - **Candidate:** `5655ed30006f5e2884f10851088be5dae4ce7a0c`.
 - **Approval and role.** On 2026-12-29 the decision owner approved
   full-model-only workloads across Studio, Engine and Benchmark.
   Codex implemented M14 in the sandbox on `m/M14-full-models-only`. Claude
-  reviews the candidate.
+  reviewed the candidate, repeated formatting, Clippy and the workspace
+  tests (95 passed) and accepted it.
 - **Outcome.** New and resumed model trials require BF16. The adapter
   retains the Engine v0.4.0 revision 1 contract and explicit BF16 store
   support. Four u8 suite examples were retired. Stored runs use their
@@ -1410,7 +1411,7 @@ the decision.
 
 ### Next action
 
-Claude reviews M14. M1–M13 are done. The Engine's 8-bit comparisons ran
+M1–M14 are done. The Engine's 8-bit comparisons ran
 in the M12 review (report-only). Any real Z-Image benchmark run requires
 the decision owner's direct confirmation in the reviewer session.
 
