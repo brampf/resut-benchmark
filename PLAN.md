@@ -1453,12 +1453,17 @@ the decision.
 
 ### M16 — Measure Qwen-Image-2.1-Turbo
 
-- **Status:** review. Claude's independent review, live check and
+- **Status:** review. Confirmation of the version-gate fix, the live check and
   same-build spread measurements for thresholds are pending.
 - **Approval and role.** The decision owner approved M16 on 2026-12-29
   (“Ja, einbauen”). Codex implemented in the sandbox on
   `m/M16-qwen-turbo`.
-- **Candidate:** `e2a17af625ee82d509e6edd051ab02585de2e03b`.
+- **Candidate:** `34fa416b14ee9a6d7724421d0fdb802a0e74d984`.
+- **Review follow-up (2026-12-30).** Claude accepted the original candidate
+  subject to enforcing M15's Engine version range for Turbo. The revised
+  candidate requires Engine 0.5.x and preserves the Turbo-specific diagnostic
+  for older versions. Stand-ins verified `incompatible_version` before
+  daemon startup for 0.4.0, 0.6.0, 0.50.0 and 1.5.0.
 - **Outcome.** The Engine-only suite measures BF16 Turbo at 640 × 640 in
   ABBA order. Each block measures daemon startup, the first job and four
   follow-up jobs. The two job phases include stage weight reads. The
@@ -1473,15 +1478,16 @@ the decision.
   to apply. [ADR 0001](docs/adr/0001-benchmark-contracts-v1.md#records-and-resume)
 - **Checks (sandboxed pure tier, Rust 1.99.1).** `cargo fmt --check`,
   `cargo clippy --locked --workspace --all-targets -- -D warnings` and
-  `cargo test --locked --workspace` passed (102 passed, 0 failed, 15 ignored).
+  `cargo test --locked --workspace` passed (103 passed, 0 failed, 15 ignored).
   `cargo tree --locked --workspace --edges normal,build,dev` showed no
   Engine crate. All 10 checked-in suites and both mock suite fixtures
   validated. The Turbo stand-in run recorded 24 eligible trials, including
   20 generations. Both job phases compared against a synthetic threshold
   commitment. JSON, HTML, and revision 2 export and verification passed.
-- **Checks (read-only evidence tier).** Against `36f6a993` on copies of
-  27 retained stores, 71 run records, 71 JSON reports, 44 HTML reports,
-  27 HTML refusals and 61 comparison outputs and exit statuses matched byte
+- **Checks (read-only evidence tier, original candidate `e2a17af`).**
+  Against `36f6a993` on copies of 27 retained stores, 71 run records,
+  71 JSON reports, 44 HTML reports, 27 HTML refusals and 61 comparison
+  outputs and exit statuses matched byte
   for byte. The comparisons yielded 5 within budget, 2 improved, 5
   regressed, 12 inconclusive and 37 structured refusals. Both binaries
   refused the revision 1 store. All 464 copied files kept their hashes.
@@ -1493,10 +1499,10 @@ the decision.
 
 ### Next action
 
-Claude reviews M16, runs the approved Turbo suite on the reference Mac,
-and measures the within-build spread with identical Engine builds for
-phase-specific thresholds. M1–M15 are done. Engine 8-bit comparisons use
-the stored M12 results. Any real Z-Image benchmark run requires the
+Claude confirms the M16 version-gate fix, runs the approved Turbo suite
+on the reference Mac, and measures the within-build spread with identical
+Engine builds for phase-specific thresholds. M1–M15 are done. Engine 8-bit
+comparisons use the stored M12 results. Any real Z-Image benchmark run requires the
 decision owner's direct confirmation in the reviewer session.
 
 The G8a build-versus-build run ran on 2026-12-08 with the
