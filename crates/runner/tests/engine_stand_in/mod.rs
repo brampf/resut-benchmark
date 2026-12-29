@@ -25,7 +25,13 @@ fn version(scenario: &str) -> &str {
         "old_version" => "0.0.9",
         "v02" => "0.2.9",
         "v03" => "0.3.0",
-        "v04" | "q8_cache" | "wrong_source" | "cache_error" => "0.4.0",
+        "v04"
+        | "q8_cache"
+        | "wrong_source"
+        | "cache_error"
+        | "receipts"
+        | "receipts_slow_generate"
+        | "slow_explicit_probe" => "0.4.0",
         "new_version" => "0.5.0",
         _ => "0.1.0",
     }
@@ -288,6 +294,9 @@ fn fixture_cli() {
         .unwrap();
     writeln!(log, "{action} {}", runtime.display()).unwrap();
     let probe = runtime.join("version-checked").exists();
+    let receipts = data.join("model-verification");
+    let receipt = receipts.join("fixture-pin").join("receipt");
+    let tests_receipts = scenario.starts_with("receipts");
     if matches!(
         action.as_str(),
         "capabilities" | "generate" | "model" | "artifact" | "measurement"
@@ -304,6 +313,22 @@ fn fixture_cli() {
             build(&exe)
         }
         "capabilities" => {
+            if scenario == "slow_explicit_probe" && probe {
+                thread::sleep(Duration::from_millis(1500));
+            }
+            if tests_receipts && cache_store && !receipt.exists() {
+                assert!(probe);
+                writeln!(log, "verify {}", runtime.display()).unwrap();
+                thread::sleep(Duration::from_millis(1500));
+                for dir in [&receipts, &receipts.join("fixture-pin")] {
+                    fs::create_dir(dir).unwrap();
+                    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+                }
+                fs::write(&receipt, b"verified pin").unwrap();
+                fs::set_permissions(&receipt, fs::Permissions::from_mode(0o600)).unwrap();
+                // Only the receipt tree can seed another data root.
+                fs::write(data.join("probe-only"), b"probe data").unwrap();
+            }
             let mut capabilities = example("capabilities", "minimal");
             capabilities["engine"] = build(&daemon);
             let model = &mut capabilities["models"][0];
@@ -338,6 +363,23 @@ fn fixture_cli() {
             capabilities
         }
         "start" => {
+            if tests_receipts && cache_store && (!probe || index == "1") {
+                assert_eq!(fs::read(&receipt).unwrap(), b"verified pin");
+                for (path, mode) in [
+                    (&receipts, 0o700),
+                    (&receipts.join("fixture-pin"), 0o700),
+                    (&receipt, 0o600),
+                ] {
+                    assert_eq!(
+                        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+                        mode
+                    );
+                }
+                assert!(!data.join("probe-only").exists());
+                writeln!(log, "seeded {}", runtime.display()).unwrap();
+            } else {
+                assert!(!receipts.exists());
+            }
             let mut starts = fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -451,6 +493,9 @@ fn fixture_cli() {
             ipc(json!({"kind": "models", "models": models}))
         }
         "generate" if subcommand == "--request" => {
+            if scenario == "receipts_slow_generate" {
+                thread::sleep(Duration::from_millis(1500));
+            }
             if [
                 "resource_refused",
                 "unsupported_capability",

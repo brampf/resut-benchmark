@@ -6,8 +6,8 @@ use crate::{
     suite::{AdapterKind, Instance, TrialKind},
 };
 use resut_bench_adapters::{
-    DaemonIdentification, EngineProvider, ExternalModel, Fault, KleinProvider, MemoryCounters,
-    MockProvider, Mode, Outcome, OwnedProcess, Phase, PhaseContext, Provider,
+    DaemonIdentification, EngineModelSource, EngineProvider, ExternalModel, Fault, KleinProvider,
+    MemoryCounters, MockProvider, Mode, Outcome, OwnedProcess, Phase, PhaseContext, Provider,
 };
 use serde_json::Value;
 use std::{collections::BTreeMap, path::Path, time::Duration};
@@ -102,7 +102,11 @@ impl RunProvider {
         }
     }
 
-    pub fn prepare_engine(&mut self, identity: &ProviderIdentity) {
+    pub fn prepare_engine(
+        &mut self,
+        identity: &ProviderIdentity,
+        seed: Option<&Path>,
+    ) -> Result<()> {
         if let Self::Engine(provider) = self {
             provider.expect_build(
                 identity
@@ -110,7 +114,15 @@ impl RunProvider {
                     .clone()
                     .expect("Engine build discovered"),
             );
+            if provider.model_source() == EngineModelSource::HuggingFaceCache
+                && let Some(seed) = seed
+            {
+                provider
+                    .seed_verification_receipts(seed)
+                    .map_err(crate::execute::provider_fault)?;
+            }
         }
+        Ok(())
     }
 
     pub fn evidence(&mut self, mode: Mode, kind: TrialKind, interval: u32) -> Evidence {

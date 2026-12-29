@@ -1,5 +1,6 @@
 mod contract;
 mod lease;
+mod receipts;
 pub use contract::parse_unique_json;
 pub use lease::MeasurementLease;
 

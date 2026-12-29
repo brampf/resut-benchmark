@@ -1324,8 +1324,8 @@ the decision.
 - **Approval and role:** The user approved M13 on 2026-12-29
   (“Benchmark umstellen”). Codex implemented on `m/M13-hugging-face-cache`
   in the sandbox. Claude reviews and runs the real-provider checks.
-- **Candidate:** working-tree changes on base `dd966a3`. The sandbox denied
-  creation of the Git index lock, so the checked candidate is uncommitted.
+- **Candidate:** uncommitted review fix on `c0a027b`, the initial candidate
+  committed by Claude. Git writes remain blocked in the sandbox.
 - **Outcome:** The BF16 suites use verified, pinned Hugging Face snapshots on
   Engine 0.3.x or 0.4.x with private scratch stores. Explicit stores use a
   private empty Hub directory. The run record and report identify the model
@@ -1346,7 +1346,28 @@ the decision.
   five M7 policy replays, G8a Z-Image policy replay, and four M12 records,
   JSON reports and comparisons were byte-identical to reference output.
   All 208 retained run-store files kept their original hashes.
-- **Real tier pending:** A short Engine 0.4.0 A/A run for Klein and Z-Image
+- **Blocking review finding (Claude, Engine 0.4.0 Klein):** With four complete
+  pinned snapshots, fresh-root capabilities took about 34 s and exceeded the
+  suite's probe deadline. A second epoch with receipts took 0.07 s. Raising
+  the probe limit allowed admission, but repeated verification in each fresh
+  block root read about 110 GB. The first block became compromised after its
+  stop deadline expired, and the run took 101 s. Repeated verification around
+  trials can distort load time and host observations.
+- **Review fix:** The first cache admission probe verifies in private scratch.
+  Later cache probes and blocks receive copies of the latest probe's receipts.
+  Resume starts with fresh verification. The cache-only admission allowance
+  is at least 120 s for capabilities and preflight. Existing measured and
+  explicit-store deadlines stay in effect. The Engine revalidates receipts
+  and exposes no documented rehash signal on the measured CLI path.
+- **Review fix checks (sandboxed):** Formatting, locked workspace Clippy and
+  tests passed (95 tests). The dependency tree still has no Engine crate,
+  all 13 suites validated, and the schema manifest and legacy document
+  checks passed. Stand-ins verified receipt reuse across probes and blocks,
+  fresh verification on resume, private receipt modes, missing receipts,
+  isolation for explicit stores and the cache probe deadline. Retained
+  reports, comparisons and replays matched byte for byte, and all 208
+  run-store files kept their original hashes.
+- **Real tier pending on the fix:** A short Engine 0.4.0 A/A run for Klein and Z-Image
   with complete pinned snapshots, the shared GPU lock and the existing
   host policy. Cache verification and performance on the reference Mac
   are for the reviewer. Z-Image requires the decision owner's direct

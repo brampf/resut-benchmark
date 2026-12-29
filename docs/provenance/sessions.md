@@ -23,6 +23,18 @@
   Hugging Face cache or Engine implementation source was read.
   No Engine binary or GPU workload ran. No accidental exposure observed.
 
+### M13 review follow-up
+
+- The reviewer committed the initial candidate as `c0a027b` and reproduced
+  the 92 pure-tier tests. Review inputs were Claude's reported Engine 0.4.0
+  Klein runs, the Benchmark candidate and the permitted v0.4.0 schema
+  README and ADR 0031 sections on verification and receipts.
+- The sandboxed follow-up used stand-ins to verify run-scoped receipt
+  copies, fresh verification on resume, private receipt modes, missing
+  receipts and probe-only deadline changes. It used saved Benchmark
+  evidence for read-only replay. No Engine binary, provider or GPU workload
+  ran. No cache, model store, research input or Engine source was read.
+
 ## 2026-12-14 — M12 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). The decision owner

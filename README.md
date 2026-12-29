@@ -108,6 +108,8 @@ Populate it explicitly before the run. For Engine builds older than 0.3,
 prepare a converted store yourself and set `settings.model_store` in the
 suite. Engine 8-bit always requires an explicit store. Set `cooperating_lock`
 to the shared GPU lock if preparing a different layout.
+The first cache probe verifies the snapshots before the measured schedule
+and seeds later probes and blocks with verification receipts.
 [Engine adapter](docs/adapters/engine.md)
 
 ```sh

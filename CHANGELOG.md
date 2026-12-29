@@ -6,6 +6,8 @@
   Checked-in BF16 Engine suites use pinned Hugging Face snapshots on Engine
   0.3 or later. Explicit stores remain available, including for 8-bit.
   New evidence and reports identify each Engine instance's model source.
+  Cache-backed runs reuse admission verification receipts in each private
+  block root.
 - Admit pinned Klein and Z-Image 8-bit workloads for Engine and MFLUX.
   Verify provider-reported quantization, label cross-precision trade-offs
   and add predeclared warm, model-cold and peak-footprint budgets for 8-bit

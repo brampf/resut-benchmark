@@ -110,10 +110,14 @@ impl Case {
     }
 
     fn use_cache_for_baseline(&self) {
+        self.use_cache(1);
+    }
+
+    fn use_cache(&self, instances: usize) {
         let suite = fs::read_to_string(&self.suite).unwrap();
         fs::write(
             &self.suite,
-            suite.replacen("model_store = \"fixture-store\"\n", "", 1),
+            suite.replacen("model_store = \"fixture-store\"\n", "", instances),
         )
         .unwrap();
     }
@@ -856,7 +860,7 @@ fn rejects_incompatible_version_and_capabilities_before_measured_start() {
 
 #[test]
 fn cache_and_isolated_explicit_store_are_recorded_in_runs_and_reports() {
-    let case = Case::new("v03", "v04", false);
+    let case = Case::new("receipts", "v04", false);
     case.use_cache_for_baseline();
     let (output, summary) = case.run();
     assert!(output.status.success(), "{summary}");
@@ -879,6 +883,73 @@ fn cache_and_isolated_explicit_store_are_recorded_in_runs_and_reports() {
     assert!(report.contains("Model source · Hugging Face cache"));
     assert!(report.contains("Model source · explicit Engine store"));
     assert!(!report.contains("fixture-hub"));
+}
+
+#[test]
+fn cache_probe_receipts_seed_the_second_probe_and_every_measured_block() {
+    let case = Case::new("receipts", "receipts", true);
+    case.use_cache(2);
+    let suite = fs::read_to_string(&case.suite).unwrap();
+    fs::write(
+        &case.suite,
+        suite.replace("capabilities = 10000", "capabilities = 500"),
+    )
+    .unwrap();
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+    assert_eq!(summary["status"], "complete");
+    assert_eq!(case.log(0).matches("verify ").count(), 1);
+    assert_eq!(case.log(1).matches("verify ").count(), 0);
+    assert_eq!(case.log(0).matches("seeded ").count(), 2);
+    assert_eq!(case.log(1).matches("seeded ").count(), 3);
+
+    let (output, resumed) = json_output(case.cli().args(["resume", run_id(&summary)]));
+    assert!(output.status.success(), "{resumed}");
+    assert_eq!(case.log(0).matches("verify ").count(), 2);
+    assert_eq!(case.log(1).matches("verify ").count(), 0);
+    assert_eq!(case.log(0).matches("seeded ").count(), 2);
+    assert_eq!(case.log(1).matches("seeded ").count(), 4);
+}
+
+#[test]
+fn probes_and_blocks_tolerate_missing_receipts() {
+    let case = Case::new("v03", "v04", true);
+    case.use_cache(2);
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+    assert_eq!(summary["status"], "complete");
+}
+
+#[test]
+fn cache_verification_allowance_leaves_explicit_probes_and_generation_bounded() {
+    let explicit = Case::new("slow_explicit_probe", "ok", false);
+    let suite = fs::read_to_string(&explicit.suite).unwrap();
+    fs::write(
+        &explicit.suite,
+        suite.replace("capabilities = 10000", "capabilities = 500"),
+    )
+    .unwrap();
+    let (output, failure) = explicit.run();
+    assert!(!output.status.success(), "{failure}");
+    assert_eq!(failure["status"], "deadline_exceeded");
+    assert!(!explicit.log(0).contains("generate "));
+
+    let cache = Case::new("receipts_slow_generate", "ok", false);
+    cache.use_cache_for_baseline();
+    let suite = fs::read_to_string(&cache.suite).unwrap();
+    fs::write(
+        &cache.suite,
+        suite
+            .replace("capabilities = 10000", "capabilities = 500")
+            .replace("generate = 7000", "generate = 500"),
+    )
+    .unwrap();
+    let (output, failed) = cache.run();
+    assert!(!output.status.success(), "{failed}");
+    assert_eq!(failed["failure"]["phase"], "generate", "{failed}");
+    assert_eq!(failed["failure"]["status"], "deadline_exceeded", "{failed}");
+    assert_eq!(cache.log(0).matches("verify ").count(), 1);
+    assert_eq!(cache.log(0).matches("seeded ").count(), 1);
 }
 
 #[test]

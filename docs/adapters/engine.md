@@ -41,8 +41,7 @@ cache selection, precedence and per-precision inventory.
   uses `HF_HUB_CACHE`, `HF_HOME/hub` or `~/.cache/huggingface/hub`, in that
   order. The Engine verifies complete pinned snapshots and can write
   verification receipts or private clones in scratch. The adapter sets
-  both offline environment flags and issues no download commands. Initial
-  verification can recur with fresh scratch directories.
+  both offline environment flags and issues no download commands.
 - With `settings.model_store`, the Engine uses the selected conversion for
   generation and the Benchmark supplies an empty private Hub directory to
   prevent a cache fallback. The setting is required for 8-bit and for Engine
@@ -59,6 +58,21 @@ cache selection, precedence and per-precision inventory.
   any measured block or job. An unsupported workload is recorded in the
   provider's `admission_failure` and its slots are omitted from the measured
   schedule. The remaining slots keep their planned round and position.
+- For a cache-backed run or resume, the first admission probe starts with a
+  fresh data root and lets the Engine verify the cache. After the probe stops,
+  the Benchmark copies its `model-verification` directory into the otherwise
+  fresh private data roots of later cache probes and measured blocks. Later
+  probes can add receipts for additional pins. The Benchmark copies only
+  regular files and directories, with private modes, and tolerates a missing
+  receipt directory. The directory name is an observed Engine 0.3/0.4 layout
+  detail. The Benchmark writes these copies only to its own scratch roots.
+- The Engine checks each receipt against the pin, paths and file identities
+  and rehashes on a miss. A stale copy can cost time without weakening
+  verification. Cache probe capabilities and preflight each allow at least
+  120 seconds. Measured phases and explicit-store probes use their suite
+  deadlines. The measured CLI commands expose no documented rehash signal,
+  so a cache miss during a block can affect timing and host observations
+  without a distinct rehash marker in the report.
 - Build labels include the
   reported commit, dirty state, variant, version, profile and features, and
   both measured SHA-256 digests. Dirty builds carry a
