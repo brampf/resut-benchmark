@@ -75,7 +75,9 @@ store remains at revision 3.
 
 New benchmark trials use full BF16 models. Validation, new runs and resumed
 measurements refuse u8 suites, including provider-level precision overrides.
-Saved 8-bit runs can still be read, reported and compared offline.
+8-bit comparisons require stored runs, which can be reported and compared
+offline. Engine 0.5 lists old private 8-bit and 4-bit versions as retired
+and serves full weights only.
 [Historical 8-bit results](docs/reports.md#8-bit-and-cross-precision-comparisons)
 
 ## Pair two Resut Engine builds
@@ -98,7 +100,7 @@ For an A/A control with one build, use the same release directory for both
 copies and set `aa_control = true` in the suite. To use directories named by
 commit, set `executable` and `settings.daemon` for both instances. The checked-in
 suite resolves paths from its own directory. BF16 uses the complete pinned
-Hugging Face snapshot with Engine 0.3.x or 0.4.x. The cache is selected by
+Hugging Face snapshot with Engine 0.3.x through 0.5.x. The cache is selected by
 `HF_HUB_CACHE`, then `HF_HOME/hub`, then `~/.cache/huggingface/hub`.
 Populate it explicitly before the run. For Engine builds older than 0.3,
 prepare a converted store yourself and set `settings.model_store` in the

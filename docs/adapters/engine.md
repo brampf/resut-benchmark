@@ -1,9 +1,9 @@
 # Resut Engine adapter
 
-The adapter supports Engine 0.1.x through 0.4.x with discovery revision 1,
+The adapter supports Engine 0.1.x through 0.5.x with discovery revision 1,
 CLI machine revision 1 (inclusive range 1–1), and revision 1 requests,
 results and IPC reply documents. The published revision 1 schemas from Engine
-tag `v0.4.0` are copied into
+tag `v0.5.0` are copied into
 [`schemas/engine/v1/`](../../schemas/engine/v1/). The
 [source revision](../../schemas/engine/v1/SOURCE_COMMIT) and
 [SHA-256 manifest](../../schemas/engine/v1/SHA256SUMS) cover its provenance.
@@ -29,11 +29,15 @@ generation section and three published revision 1 schemas.
 M13 uses the v0.4.0 README, changelog, schemas and ADR 0031 for Hugging Face
 cache selection, precedence and per-precision inventory.
 [M13 session inputs](../provenance/sessions.md#2026-12-29--m13-implementation)
+M15 uses the v0.5.0 README, changelog, release notes, schemas and ADR 0035
+for BF16-only serving and retired private inventory.
+[M15 session inputs](../provenance/sessions.md#2026-12-29--m15-implementation)
 
 ## Workload admission and teardown
 
 New trials use BF16. The runner refuses suites requesting u8 before
-provider discovery. [Historical reports](../reports.md#8-bit-and-cross-precision-comparisons)
+provider discovery. 8-bit comparisons require stored runs.
+[Historical reports](../reports.md#8-bit-and-cross-precision-comparisons)
 
 - Each suite instance specifies an executable named `resut` and its sibling
   `settings.daemon` named `resutd`. The suite also
@@ -48,8 +52,12 @@ provider discovery. [Historical reports](../reports.md#8-bit-and-cross-precision
 - With `settings.model_store`, the Engine uses the selected conversion for
   generation and the Benchmark supplies an empty private Hub directory to
   prevent a cache fallback. The setting is required for Engine builds older
-  than 0.3. The command set uses discovery, startup, generation,
-  queries and shutdown.
+  than 0.3. Engine 0.5 still lists old private u8 and u4 versions as
+  `optimized` rows in state `error` with source `engine_store`. These
+  versions cannot serve generation. A ready BF16 row can serve alongside
+  them. For a store with only retired versions, supply the pinned BF16
+  conversion in the configured store or use the pinned Hugging Face snapshot
+  and omit `settings.model_store`.
 - Before the measured schedule, `--version --json` reads each configured
   CLI's build identity. The runner starts a short-lived probe daemon in
   private scratch and reads its negotiated `capabilities --json`. It validates
@@ -68,7 +76,8 @@ provider discovery. [Historical reports](../reports.md#8-bit-and-cross-precision
   probes can add receipts for additional pins. The Benchmark copies only
   regular files and directories, with private modes, and tolerates a missing
   receipt directory. The directory name is an observed Engine 0.3/0.4 layout
-  detail. The Benchmark writes these copies only to its own scratch roots.
+  detail. The Engine 0.5 live receipt check is pending. The Benchmark writes
+  these copies only to its own scratch roots.
 - The Engine checks each receipt against the pin, paths and file identities
   and rehashes on a miss. A stale copy can cost time without weakening
   verification. Cache probe capabilities and preflight each allow at least

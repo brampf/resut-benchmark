@@ -835,6 +835,8 @@ fn rejects_incompatible_version_and_capabilities_before_measured_start() {
     for (scenario, probe_count) in [
         ("old_version", 0),
         ("new_version", 0),
+        ("wide_minor", 0),
+        ("new_major", 0),
         ("new_revision", 1),
         ("new_discovery", 1),
     ] {
@@ -842,6 +844,9 @@ fn rejects_incompatible_version_and_capabilities_before_measured_start() {
         let (output, summary) = case.run();
         assert_eq!(output.status.code(), Some(3), "{summary}");
         assert_eq!(summary["status"], "incompatible_version");
+        if probe_count == 0 {
+            assert!(summary["detail"].as_str().unwrap().contains("0.5.x"));
+        }
         let log = case.log(0);
         assert_eq!(
             log.lines()
@@ -860,23 +865,31 @@ fn rejects_incompatible_version_and_capabilities_before_measured_start() {
 
 #[test]
 fn cache_and_isolated_explicit_store_are_recorded_in_runs_and_reports() {
-    let case = Case::new("receipts", "v04", false);
+    let case = Case::new("v05", "v05_retired", false);
     case.use_cache_for_baseline();
     let (output, summary) = case.run();
     assert!(output.status.success(), "{summary}");
+    assert_eq!(summary["status"], "complete");
     let id = run_id(&summary);
     let run = case.show(id);
     let expected = ["hugging_face_cache", "engine_store"];
     for (provider, source) in run["providers"].as_array().unwrap().iter().zip(expected) {
         assert_eq!(provider["engine_model_source"], source);
     }
+    let mut generated = [0; 2];
     for trial in run["trials"].as_array().unwrap() {
         let index = usize::from(trial["instance_id"] == "candidate");
         assert_eq!(
             trial["provenance"]["provider"]["engine_model_source"],
             expected[index]
         );
+        if trial["output"].is_object() {
+            assert_eq!(trial["status"], "ok");
+            assert_eq!(trial["effective_settings"]["precision"], "bf16");
+            generated[index] += 1;
+        }
     }
+    assert_eq!(generated, [4, 4]);
     let (output, report) = json_output(case.cli().args(["report", id, "--format", "json"]));
     assert!(output.status.success(), "{report}");
     let report = report.to_string();
@@ -985,17 +998,29 @@ fn cache_requires_a_compatible_engine_and_a_usable_reported_precision() {
 
 #[test]
 fn unsupported_workload_never_enters_the_measured_schedule() {
-    let case = Case::new("unsupported", "ok", false);
+    assert_workload_excluded("unsupported", "capabilities", "precision");
+}
+
+#[test]
+fn a_store_with_only_retired_precision_never_enters_the_measured_schedule() {
+    assert_workload_excluded(
+        "v05_retired_only",
+        "preflight",
+        "provide the pinned BF16 conversion in the store selected by settings.model_store",
+    );
+}
+
+fn assert_workload_excluded(scenario: &str, phase: &str, detail: &str) {
+    let case = Case::new(scenario, "v05", false);
     let (output, summary) = case.run();
     assert!(output.status.success(), "{summary}");
     let run = case.show(run_id(&summary));
-    assert_eq!(
-        run["providers"][0]["admission_failure"]["status"],
-        "unsupported"
-    );
-    assert_eq!(
-        run["providers"][0]["admission_failure"]["phase"],
-        "capabilities"
+    let failure = &run["providers"][0]["admission_failure"];
+    assert_eq!(failure["status"], "unsupported");
+    assert_eq!(failure["phase"], phase);
+    assert!(
+        failure["detail"].as_str().unwrap().contains(detail),
+        "{failure}"
     );
     for records in ["schedule", "trials"] {
         assert!(
@@ -1017,6 +1042,7 @@ fn unsupported_workload_never_enters_the_measured_schedule() {
         log.lines().filter(|line| line.starts_with("stop ")).count(),
         1
     );
+    assert!(!log.contains("generate "));
     assert_eq!(
         case.log(1)
             .lines()

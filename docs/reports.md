@@ -102,10 +102,12 @@ errors return 2.
 
 ## 8-bit and cross-precision comparisons
 
-These comparisons describe stored runs from before the 2026-12-29 BF16-only
+8-bit comparisons require stored runs from before the 2026-12-29 BF16-only
 decision. The runner reads the verified immutable suite from the run store
 for offline replay. Run and validate commands now require BF16 for model
 workloads. Resuming a stored u8 run for new measurement is refused.
+Engine 0.5 lists retired private u8 and u4 versions in its inventory and
+serves full weights only.
 
 New run records include `engine_model_source` for admitted Engine instances
 and in their trial provenance. Reports and comparisons show either

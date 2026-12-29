@@ -31,7 +31,10 @@ fn version(scenario: &str) -> &str {
         | "receipts"
         | "receipts_slow_generate"
         | "slow_explicit_probe" => "0.4.0",
-        "new_version" => "0.5.0",
+        "v05" | "v05_retired" | "v05_retired_only" => "0.5.0",
+        "new_version" => "0.6.0",
+        "wide_minor" => "0.50.0",
+        "new_major" => "1.5.0",
         _ => "0.1.0",
     }
 }
@@ -263,7 +266,38 @@ fn fixture_cli() {
     assert_eq!(env::var("TRANSFORMERS_OFFLINE").unwrap(), "1");
     let daemon = exe.with_file_name("resutd");
     let scenario = env::var("FIXTURE_SCENARIO").unwrap();
-    let modern = matches!(version(&scenario), "0.3.0" | "0.4.0");
+    let minor: u32 = version(&scenario)
+        .split('.')
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    let modern = minor >= 3;
+    let installed_precisions = |state: &str| {
+        let mut rows = vec![json!({
+            "precision": "bf16",
+            "profile": "reference",
+            "source": if cache_store && scenario != "wrong_source" {
+                "hugging_face_cache"
+            } else {
+                "engine_store"
+            },
+            "state": state,
+            "store_bytes": if cache_store { 0 } else { 1 },
+        })];
+        if scenario.starts_with("v05_retired") {
+            assert!(!cache_store);
+            if scenario == "v05_retired_only" {
+                rows.clear();
+            }
+            let fixture = example("ipc-response", "retired-installed-precision");
+            rows.insert(
+                0,
+                fixture["reply"]["models"][0]["installed_precisions"][0].clone(),
+            );
+        }
+        rows
+    };
     let action = env::var("FIXTURE_ACTION").unwrap();
     let subcommand = env::var("FIXTURE_SUB").unwrap();
     let operand = env::var("FIXTURE_VALUE").unwrap();
@@ -317,6 +351,15 @@ fn fixture_cli() {
             model["revision"] = json!(REVISION);
             model["schedulers"] = json!(["flux2_euler"]);
             model["guidance"] = json!({"min": 1.0, "max": 1.0});
+            if minor >= 5 {
+                let state = if scenario == "v05_retired_only" {
+                    "error"
+                } else {
+                    "available"
+                };
+                model["state"] = json!(state);
+                model["installed_precisions"] = json!(installed_precisions(state));
+            }
             if scenario.starts_with("lease_") && scenario != "lease_status" {
                 model["admissible_max_square"] = json!(1024);
             }
@@ -441,18 +484,11 @@ fn fixture_cli() {
                     if scenario == "cache_error" {
                         model["state"] = json!("error");
                     } else {
+                        if scenario == "v05_retired_only" {
+                            model["state"] = json!("error");
+                        }
                         model["cache_bytes"] = json!(if cache_store { 128 } else { 0 });
-                        model["installed_precisions"] = json!([{
-                            "precision": "bf16",
-                            "profile": "reference",
-                            "source": if cache_store && scenario != "wrong_source" {
-                                "hugging_face_cache"
-                            } else {
-                                "engine_store"
-                            },
-                            "state": state,
-                            "store_bytes": if cache_store { 0 } else { 1 },
-                        }]);
+                        model["installed_precisions"] = json!(installed_precisions(state));
                     }
                 }
                 model
