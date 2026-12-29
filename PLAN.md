@@ -1376,7 +1376,7 @@ the decision.
 ### M14 — Full models only
 
 - **Status:** review.
-- **Candidate:** `2dbe71478db76c600ea0b50187ee3267e822d3a8`.
+- **Candidate:** `5655ed30006f5e2884f10851088be5dae4ce7a0c`.
 - **Approval and role.** On 2026-12-29 the decision owner approved
   full-model-only workloads across Studio, Engine and Benchmark.
   Codex implemented M14 in the sandbox on `m/M14-full-models-only`. Claude
@@ -1388,12 +1388,16 @@ the decision.
   thresholds are [historical inputs](docs/reports.md#8-bit-and-cross-precision-comparisons).
 - **Checks (sandboxed pure tier, Rust 1.99.1).** `cargo fmt --check`,
   `cargo clippy --locked --workspace --all-targets -- -D warnings` and
-  `cargo test --locked --workspace` passed (94 passed, 14 ignored).
+  `cargo test --locked --workspace` passed (95 passed, 15 ignored).
   `cargo tree --locked --workspace --edges normal,build,dev` showed no
   Engine crate. All nine active suites validated. CLI tests covered u8
   refusal for Engine, MFLUX and a provider-level override before run-store
   creation. BF16 explicit stores and the A/A requirement passed stand-in
   tests.
+- **Review follow-up.** A synthetic stored-run regression covers the
+  BF16/u8 label and absence of verdicts in compare, JSON and HTML, the
+  Engine/MFLUX u8 timing and footprint verdicts against the historical
+  threshold commitment, and refusal to resume u8 before provider access.
 - **Checks (read-only evidence tier).** The validation records and 22
   retained run stores checked had no references to the retired checked-in
   suite paths. The two expanded MFLUX threshold files match stored
