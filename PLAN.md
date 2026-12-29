@@ -1411,8 +1411,8 @@ the decision.
 
 ### M15 — Engine 0.5
 
-- **Status:** accepted by Claude on 2026-12-29. The merge awaits the
-  decision owner.
+- **Status:** done. Accepted by Claude and merged into `main` with the
+  decision owner's approval on 2026-12-29.
 - **Approval and role.** The decision owner requested M15 on 2026-12-29.
   Codex implemented in the sandbox on `m/M15-engine-0.5`. Claude reviews
   and runs the live check.
@@ -1453,8 +1453,8 @@ the decision.
 
 ### Next action
 
-The decision owner decides on merging M15 and on a possible
-Qwen-Image-2.1-Turbo workload. M1–M14 are done. Engine 8-bit comparisons
+The decision owner decides on a possible Qwen-Image-2.1-Turbo
+workload. M1–M15 are done. Engine 8-bit comparisons
 use the stored M12 results. Any real Z-Image benchmark run requires the
 decision owner's direct confirmation in the reviewer session.
 
