@@ -1376,6 +1376,7 @@ the decision.
 ### M14 — Full models only
 
 - **Status:** review.
+- **Candidate:** `2dbe71478db76c600ea0b50187ee3267e822d3a8`.
 - **Approval and role.** On 2026-12-29 the decision owner approved
   full-model-only workloads across Studio, Engine and Benchmark.
   Codex implemented M14 in the sandbox on `m/M14-full-models-only`. Claude
