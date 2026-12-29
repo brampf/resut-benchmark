@@ -16,6 +16,16 @@
   cache was consulted. No GPU or real provider ran. No research exposure
   observed.
 
+### M14 review follow-up
+
+- Claude requested a maintained regression for historical u8 evidence.
+  The implementation session used the checked-in Benchmark revision 2 run
+  fixture, BF16 suite templates and historical threshold files to construct
+  two synthetic runs in one temporary store. The regression reads, reports
+  and compares those records and verifies that resume refuses u8 before
+  provider access. No provider binaries, model stores, caches or external
+  sources were used.
+
 ## 2026-12-29 — M13 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). The decision owner

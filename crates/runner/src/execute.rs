@@ -1214,3 +1214,7 @@ mod host_tests;
 #[cfg(test)]
 #[path = "klein_tests.rs"]
 mod klein_tests;
+
+#[cfg(test)]
+#[path = "legacy_precision_tests.rs"]
+mod legacy_precision_tests;
