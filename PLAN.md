@@ -1453,8 +1453,8 @@ the decision.
 
 ### M16 — Measure Qwen-Image-2.1-Turbo
 
-- **Status:** review. Confirmation of the version-gate fix, the live check and
-  same-build spread measurements for thresholds are pending.
+- **Status:** accepted by Claude on 2026-12-30. The merge and the proposed
+  thresholds await the decision owner.
 - **Approval and role.** The decision owner approved M16 on 2026-12-29
   (“Ja, einbauen”). Codex implemented in the sandbox on
   `m/M16-qwen-turbo`.
@@ -1491,19 +1491,41 @@ the decision.
   for byte. The comparisons yielded 5 within budget, 2 improved, 5
   regressed, 12 inconclusive and 37 structured refusals. Both binaries
   refused the revision 1 store. All 464 copied files kept their hashes.
+- **Review (Claude, 2026-12-30).** The version-gate finding is fixed.
+  Formatting, Clippy, the workspace tests (103 passed, 15 ignored) and
+  validation of all 10 suites were repeated and passed.
+- **Live check (Claude, reference Mac, real tier).** Two A/A runs of the
+  suite with one clean build of Engine tag `v0.5.0`, reading the Hugging
+  Face cache. Both completed in under six minutes each, with acquired
+  measurement leases and no setting mismatches. All 40 generations produced
+  the same PNG. Every first job reported handle reuse 0 and every follow-up 1.
+
+  | Phase, pooled A/A | Run 1 wall time | Run 2 wall time | Run 1 daemon footprint |
+  | --- | --- | --- | --- |
+  | First job (4 per run) | 14.48–15.19 s | 14.41–15.34 s | 15.32 GB |
+  | Follow-up job (16 per run) | 14.01–14.98 s | 14.11–15.08 s | 15.67–15.72 GB |
+
+- **Proposed thresholds.** Derived from run 1 before run 2 started
+  ([budgets and method](suites/thresholds/engine-qwen-turbo.toml)). Run 2
+  committed them and `compare` returned `within_budget`. Its evidence
+  bundles exported and verified. The first block of each run was up to
+  about 1 s faster than later ones, mostly in the later denoising steps.
+  This is consistent with the machine warming up, which was not tested.
 - **Known limits.** No GPU, Engine binaries, real providers, model stores
-  or Hugging Face cache were used in implementation. Turbo has no
-  threshold file until the live spread is measured. The existing adapter
+  or Hugging Face cache were used in implementation. The live suite copy
+  counted an unrelated idle Engine daemon as a competitor by CPU activity
+  instead of by presence. No two different Engine builds, no size other
+  than 640 × 640 and no explicit store were measured. The existing adapter
   metric filter expects `mlx_cached_bytes` while Engine emits
   `mlx_cache_bytes`. The cache observation remains absent.
 
 ### Next action
 
-Claude confirms the M16 version-gate fix, runs the approved Turbo suite
-on the reference Mac, and measures the within-build spread with identical
-Engine builds for phase-specific thresholds. M1–M15 are done. Engine 8-bit
-comparisons use the stored M12 results. Any real Z-Image benchmark run requires the
-decision owner's direct confirmation in the reviewer session.
+The decision owner decides on merging M16 and on the proposed Turbo
+thresholds. M1–M15 are done. A small follow-up is open: record the Engine's
+`mlx_cache_bytes`, which the adapter misses for every model. Engine 8-bit
+comparisons use the stored M12 results. Any real Z-Image benchmark run
+requires the decision owner's direct confirmation in the reviewer session.
 
 The G8a build-versus-build run ran on 2026-12-08 with the
 user's direct confirmation (real tier, ABBA, keep-awake, GPU lock, measurement

@@ -1,0 +1,38 @@
+thresholds_revision = 1
+
+# PROPOSED budgets, not frozen. The decision owner has not approved them.
+#
+# Source: A/A run 474006d19d5c2e7a197ad9c2c24354e0 with one Engine 0.5.0 build
+# on both sides, reference Mac, 640 x 640, ABBA, 4 process starts, 4 first jobs
+# and 16 follow-up jobs. The spread is max / min - 1 over all trials of a phase,
+# both sides pooled, since they are the same build. Each budget is the spread
+# rounded up with headroom. One run cannot show day-to-day variation.
+#
+# Startup wall time spread 15.21%, CLI footprint 4.00%, CLI RSS 1.86%.
+[budgets.process_cold]
+wall_time = 0.30
+cli_rss = 0.05
+cli_physical_footprint = 0.10
+
+# Wall time spread 4.94% with only four samples. It follows the same drift as
+# the follow-up jobs, so it gets the same budget. CLI footprint 2.73%, CLI RSS
+# 1.09%. Daemon memory and the allocator peak stayed within 0.01%.
+[budgets.first_job]
+wall_time = 0.10
+cli_rss = 0.05
+cli_physical_footprint = 0.10
+daemon_rss = 0.05
+daemon_physical_footprint = 0.05
+mlx_peak_bytes = 0.05
+
+# Wall time spread 6.94%. Jobs in the first block took about 14.0 s and later
+# ones about 14.9 s, with the growth in the later denoising steps. This is
+# consistent with the machine warming up, which was not tested separately.
+# CLI footprint 4.65%, CLI RSS 1.99%, daemon footprint 0.31%, daemon RSS 0.01%.
+[budgets.follow_up_job]
+wall_time = 0.10
+cli_rss = 0.05
+cli_physical_footprint = 0.10
+daemon_rss = 0.05
+daemon_physical_footprint = 0.05
+mlx_peak_bytes = 0.05

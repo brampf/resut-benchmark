@@ -58,8 +58,10 @@ Revision 1 threshold files accept `[budgets.first_job]` and
 metrics. Stage timings and end-of-job counters are descriptive only.
 A zero baseline median yields no ratio or per-metric verdict. A budgeted
 metric without a verdict makes the aggregate comparison inconclusive
-unless another metric regresses. The live same-build spread will inform
-the first Turbo budgets.
+unless another metric regresses. The
+[proposed Turbo budgets](../suites/thresholds/engine-qwen-turbo.toml) come
+from the spread within one A/A run and are not frozen. Their 10% limit on
+job time cannot reveal smaller changes.
 
 ## Comparison revision 1
 

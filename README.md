@@ -293,16 +293,21 @@ real tier in the confirmed reference reviewer session.
 ```sh
 suite=suites/engine-qwen-turbo-builds.toml
 "$bench" validate --suite "$suite"
+thresholds=suites/thresholds/engine-qwen-turbo.toml
 export RESUT_BENCH_DATA_ROOT="$PWD/build/engine-qwen-turbo-data"
-RESUT_BENCH_REAL=1 "$bench" run --suite "$suite"
+RESUT_BENCH_REAL=1 "$bench" run --suite "$suite" --thresholds "$thresholds"
 "$bench" report "$run_id" --format html > build/qwen-turbo-report.html
+"$bench" compare --run "$run_id" --baseline-instance baseline \
+  --candidate-instance candidate --thresholds "$thresholds"
 ```
 
 Set `run_id` to the ID returned by `run`. Each block measures daemon
 startup, the first job and four follow-up jobs. Each generation includes
 weight reads. Follow-up jobs save only model handle setup. Reports show
-stage timing and memory by phase. Comparison budgets await the reviewer’s
-same-build spread measurements. [Report details](docs/reports.md#qwen-image-21-turbo)
+stage timing and memory by phase. The run took about six minutes on the
+reference Mac. The budgets are proposed and await the decision owner's
+approval. They allow 10% on job time, since identical builds differed by up
+to 7% there. [Report details](docs/reports.md#qwen-image-21-turbo)
 
 ## Z-Image recovery observation study
 
