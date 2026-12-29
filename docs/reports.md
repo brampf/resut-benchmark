@@ -107,12 +107,18 @@ suite-wide 8-bit workload set `workload.precision = "u8"` and, for Engine,
 `workload.profile = "optimized"`. For an Engine BF16 versus 8-bit pair, use
 a BF16 reference workload and set `precision = "u8"` in the 8-bit instance's
 `[providers.settings]`. That instance requests the optimized profile and
-requires an explicit 8-bit `model_store`. Supply the BF16 and 8-bit Engine
-stores separately. The trade-off examples use one Engine binary pair for
-both precisions. Prepare the stores through the Engine's documented
-conversion process before the benchmark. MFLUX uses its pinned local snapshot
+requires an explicit 8-bit `model_store`. The BF16 side can use the Hugging
+Face cache on Engine 0.3 or later or use a separate converted store. The
+trade-off examples use one Engine binary pair for both precisions. Populate
+the pinned snapshot and prepare the 8-bit store before the benchmark.
+MFLUX uses its pinned local snapshot
 and `--quantize 8`. The Z-Image suites retain the U3 controls and the existing
 per-provider step counts (Engine 9, MFLUX 8).
+
+New run records include `engine_model_source` for admitted Engine instances
+and in their trial provenance. Reports and comparisons show either
+`hugging_face_cache` or `engine_store`. Older records omit the field and
+retain their original replay and comparison output.
 
 | Workload | Engine BF16 versus Engine 8-bit | Engine versus MFLUX, both 8-bit |
 | --- | --- | --- |

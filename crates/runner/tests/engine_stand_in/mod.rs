@@ -20,6 +20,17 @@ const Z_MODEL: &str = resut_bench_adapters::Z_IMAGE_MODEL;
 const Z_REVISION: &str = resut_bench_adapters::Z_IMAGE_REVISION;
 const PNG: &[u8] = include_bytes!("../../../../tests/fixtures/engine/solid-512.png");
 
+fn version(scenario: &str) -> &str {
+    match scenario {
+        "old_version" => "0.0.9",
+        "v02" => "0.2.9",
+        "v03" => "0.3.0",
+        "v04" | "q8_cache" | "wrong_source" | "cache_error" => "0.4.0",
+        "new_version" => "0.5.0",
+        _ => "0.1.0",
+    }
+}
+
 fn example(file: &str, label: &str) -> Value {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/engine/v1/fixtures");
     let cases: Vec<Value> =
@@ -69,11 +80,7 @@ fn build(binary: &Path) -> Value {
         }
         _ => {}
     }
-    document["engine_version"] = json!(if scenario == "new_version" {
-        "0.2.0"
-    } else {
-        "0.1.0"
-    });
+    document["engine_version"] = json!(version(&scenario));
     document["binary_sha256"] = json!(digest(&fs::read(binary).unwrap()));
     document
 }
@@ -247,9 +254,29 @@ fn fixture_cli() {
     }
     let store = required_path("RESUT_MODEL_STORE_ROOT");
     let u8_store = store == root.join("fixture-store-u8");
-    assert!(u8_store || store == root.join("fixture-store"));
+    let cache_store = store == runtime.with_file_name("model-store");
+    let hub = required_path("HF_HUB_CACHE");
+    assert!(u8_store || cache_store || store == root.join("fixture-store"));
+    if cache_store {
+        assert_eq!(hub, root.join("fixture-hub"));
+        assert!(fs::read_dir(&store).unwrap().next().is_none());
+        assert_eq!(
+            fs::metadata(&store).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    } else {
+        assert_eq!(hub, runtime.with_file_name("empty-hub"));
+        assert!(fs::read_dir(&hub).unwrap().next().is_none());
+        assert_eq!(
+            fs::metadata(&hub).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+    assert_eq!(env::var("HF_HUB_OFFLINE").unwrap(), "1");
+    assert_eq!(env::var("TRANSFORMERS_OFFLINE").unwrap(), "1");
     let daemon = exe.with_file_name("resutd");
     let scenario = env::var("FIXTURE_SCENARIO").unwrap();
+    let modern = matches!(version(&scenario), "0.3.0" | "0.4.0");
     let action = env::var("FIXTURE_ACTION").unwrap();
     let subcommand = env::var("FIXTURE_SUB").unwrap();
     let operand = env::var("FIXTURE_VALUE").unwrap();
@@ -385,11 +412,31 @@ fn fixture_cli() {
         }
         "model" if subcommand == "list" => {
             let model = |id, revision, resident| {
-                json!({
+                let state = if resident { "resident" } else { "available" };
+                let mut model = json!({
                     "model": id, "revision": revision,
-                    "state": if resident { "resident" } else { "available" },
+                    "state": state,
                     "referenced": false, "store_bytes": 1
-                })
+                });
+                if modern {
+                    if scenario == "cache_error" {
+                        model["state"] = json!("error");
+                    } else {
+                        model["cache_bytes"] = json!(if cache_store { 128 } else { 0 });
+                        model["installed_precisions"] = json!([{
+                            "precision": if u8_store { "u8" } else { "bf16" },
+                            "profile": if u8_store { "optimized" } else { "reference" },
+                            "source": if cache_store && scenario != "wrong_source" {
+                                "hugging_face_cache"
+                            } else {
+                                "engine_store"
+                            },
+                            "state": state,
+                            "store_bytes": if cache_store { 0 } else { 1 },
+                        }]);
+                    }
+                }
+                model
             };
             let resident = fs::read_to_string(runtime.join("resident")).unwrap_or_default();
             let models = if scenario == "study_switch" || scenario.starts_with("q8") {

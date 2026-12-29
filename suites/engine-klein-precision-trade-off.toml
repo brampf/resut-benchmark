@@ -50,7 +50,6 @@ executable = "../build/engines/current/resut"
 
 [providers.settings]
 daemon = "../build/engines/current/resutd"
-model_store = "../build/model-stores/engine-bf16"
 
 [[providers]]
 id = "candidate"

@@ -29,7 +29,10 @@ impl Case {
         let text = SUITE
             .replace("../../logs/gpu.lock", "gpu.lock")
             .replace("keep_awake = true", "keep_awake = false")
-            .replace("../../resut-engine/build/g6a-model-store", "fixture-store")
+            .replace(
+                "/resutd\"\n",
+                "/resutd\"\nmodel_store = \"fixture-store\"\n",
+            )
             .replace("../build/engines/", "engines/")
             .replace("warmups = 1", "warmups = 0")
             .replace("repetitions = 5", "repetitions = 1")
@@ -97,12 +100,22 @@ impl Case {
             .env("RESUT_BENCH_DATA_ROOT", self.temp.path().join("bench-data"))
             .env("TMPDIR", self.temp.path())
             .env("RESUT_BENCH_REAL", "1")
-            .env("FIXTURE_ROOT", self.temp.path());
+            .env("FIXTURE_ROOT", self.temp.path())
+            .env("HF_HUB_CACHE", self.temp.path().join("fixture-hub"));
         command
     }
 
     fn run(&self) -> (Output, Value) {
         json_output(self.cli().arg("run").arg("--suite").arg(&self.suite))
+    }
+
+    fn use_cache_for_baseline(&self) {
+        let suite = fs::read_to_string(&self.suite).unwrap();
+        fs::write(
+            &self.suite,
+            suite.replacen("model_store = \"fixture-store\"\n", "", 1),
+        )
+        .unwrap();
     }
 
     fn show(&self, id: &str) -> Value {
@@ -419,7 +432,10 @@ fn two_builds_finish_abba_with_cold_and_warm_metrics() {
     assert!(output.status.success(), "{comparison}");
     assert_eq!(
         comparison["candidate"]["identity"]["labels"],
-        serde_json::json!(["dirty · build not reproducible"])
+        serde_json::json!([
+            "dirty · build not reproducible",
+            "Model source · explicit Engine store"
+        ])
     );
     assert_eq!(comparison["same_commit_instrumentation_pair"], false);
     assert_eq!(comparison["metrics"][0]["baseline_median"], 1234.0);
@@ -812,13 +828,17 @@ fn identical_daemon_requires_an_explicit_aa_control() {
 
 #[test]
 fn rejects_incompatible_version_and_capabilities_before_measured_start() {
-    for scenario in ["new_version", "new_revision", "new_discovery"] {
+    for (scenario, probe_count) in [
+        ("old_version", 0),
+        ("new_version", 0),
+        ("new_revision", 1),
+        ("new_discovery", 1),
+    ] {
         let case = Case::new(scenario, "ok", false);
         let (output, summary) = case.run();
         assert_eq!(output.status.code(), Some(3), "{summary}");
         assert_eq!(summary["status"], "incompatible_version");
         let log = case.log(0);
-        let probe_count = usize::from(scenario != "new_version");
         assert_eq!(
             log.lines()
                 .filter(|line| line.starts_with("start "))
@@ -831,6 +851,64 @@ fn rejects_incompatible_version_and_capabilities_before_measured_start() {
         );
         assert!(!case.log(0).contains("generate "));
         assert!(case.runtime().is_none());
+    }
+}
+
+#[test]
+fn cache_and_isolated_explicit_store_are_recorded_in_runs_and_reports() {
+    let case = Case::new("v03", "v04", false);
+    case.use_cache_for_baseline();
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+    let id = run_id(&summary);
+    let run = case.show(id);
+    let expected = ["hugging_face_cache", "engine_store"];
+    for (provider, source) in run["providers"].as_array().unwrap().iter().zip(expected) {
+        assert_eq!(provider["engine_model_source"], source);
+    }
+    for trial in run["trials"].as_array().unwrap() {
+        let index = usize::from(trial["instance_id"] == "candidate");
+        assert_eq!(
+            trial["provenance"]["provider"]["engine_model_source"],
+            expected[index]
+        );
+    }
+    let (output, report) = json_output(case.cli().args(["report", id, "--format", "json"]));
+    assert!(output.status.success(), "{report}");
+    let report = report.to_string();
+    assert!(report.contains("Model source · Hugging Face cache"));
+    assert!(report.contains("Model source · explicit Engine store"));
+    assert!(!report.contains("fixture-hub"));
+}
+
+#[test]
+fn cache_requires_a_compatible_engine_and_a_usable_reported_precision() {
+    for scenario in ["ok", "v02"] {
+        let case = Case::new(scenario, "ok", false);
+        case.use_cache_for_baseline();
+        let (output, summary) = case.run();
+        assert_eq!(output.status.code(), Some(3), "{summary}");
+        assert!(summary.to_string().contains("settings.model_store"));
+        assert!(!case.log(0).contains("start "));
+    }
+    for (scenario, reason) in [
+        ("wrong_source", "did not confirm hugging_face_cache"),
+        ("cache_error", "model state \"error\""),
+    ] {
+        let case = Case::new(scenario, "v02", false);
+        case.use_cache_for_baseline();
+        let (output, summary) = case.run();
+        assert!(output.status.success(), "{summary}");
+        let run = case.show(run_id(&summary));
+        let provider = &run["providers"][0];
+        assert!(
+            provider["admission_failure"]["detail"]
+                .as_str()
+                .unwrap()
+                .contains(reason)
+        );
+        assert!(provider.get("engine_model_source").is_none());
+        assert!(!case.log(0).contains("generate "));
     }
 }
 

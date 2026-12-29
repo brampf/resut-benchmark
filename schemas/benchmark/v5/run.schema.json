@@ -396,6 +396,13 @@
         "observation"
       ]
     },
+    "EngineModelSource": {
+      "type": "string",
+      "enum": [
+        "engine_store",
+        "hugging_face_cache"
+      ]
+    },
     "EnginePhase": {
       "type": "string",
       "enum": [
@@ -1570,6 +1577,16 @@
           "pattern": "^[a-f0-9]{64}$"
         },
         "engine_build": true,
+        "engine_model_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EngineModelSource"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "executable_sha256": {
           "type": "string",
           "pattern": "^[a-f0-9]{64}$"

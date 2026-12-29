@@ -1,5 +1,28 @@
 # Session provenance
 
+## 2026-12-29 — M13 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). The decision owner
+  approved M13 (“Benchmark umstellen”). Primary checkout,
+  `m/M13-hugging-face-cache` from `dd966a3`, sandboxed.
+- Benchmark inputs: `AGENTS.md`, `PLAN.md`, requirements, README,
+  changelog, adapter and report docs, Engine suites and thresholds, adapter,
+  runner and reporting source, stand-ins, fixtures and retained run evidence.
+  Workflow guidance came from `brampf-develop-project`,
+  `brampf-develop-rust` and `brampf-toolchain-cargo`.
+- Engine inputs were public documentation and contract data at
+  `v0.4.0` (`1d6b8f7908884b50764bee6fb4c0b55e7fd09884`), read
+  with `git show v0.4.0:<path>`: README, changelog, ADR 0031,
+  schema README, and published revision 1 schemas and JSON fixtures.
+  The IPC request fixture retains the previous examples to avoid
+  adding a synthetic absolute export path. The existing evidence
+  fixture payload is unchanged.
+  [Manifest](../../schemas/engine/v1/SHA256SUMS)
+- Tests used Benchmark-owned stand-ins and stored Benchmark evidence.
+  No research handoff or handoff hashes. No research files, model store,
+  Hugging Face cache or Engine implementation source was read.
+  No Engine binary or GPU workload ran. No accidental exposure observed.
+
 ## 2026-12-14 — M12 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). The decision owner

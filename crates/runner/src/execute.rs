@@ -18,7 +18,8 @@ use crate::{
     thresholds::{ThresholdCommitment, ThresholdFile},
 };
 use resut_bench_adapters::{
-    ExternalModel, Fault, MemoryCounters, Mode, Outcome, Phase, PhaseData, Provider, Status,
+    EngineModelSource, ExternalModel, Fault, MemoryCounters, Mode, Outcome, Phase, PhaseData,
+    Provider, Status,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -186,7 +187,15 @@ pub(crate) fn resume(
             )
         });
     }
-    let providers = identities(&store, &loaded.suite, cancelled)?;
+    let mut providers = identities(&store, &loaded.suite, cancelled)?;
+    for (current, recorded) in providers.iter_mut().zip(&run.providers) {
+        // Keep the original identity (and trial provenance) for legacy runs.
+        if recorded.engine_model_source.is_none()
+            && current.engine_model_source == Some(EngineModelSource::EngineStore)
+        {
+            current.engine_model_source = None;
+        }
+    }
     if providers != run.providers {
         return Err(incompatible("reported provider identity differs"));
     }
@@ -356,6 +365,7 @@ fn identities(
                 ));
             };
             let mut engine_build = None;
+            let mut engine_model_source = None;
             let mut z_image_scheduler = None;
             let mut admission_failure = None;
             if let RunProvider::Engine(engine) = &mut provider {
@@ -390,6 +400,9 @@ fn identities(
                     &deadlines,
                     cancelled,
                 )?;
+                if admission_failure.is_none() {
+                    engine_model_source = Some(engine.model_source());
+                }
                 z_image_scheduler = engine.z_image_scheduler().map(str::to_owned);
             }
             let identity = ProviderIdentity {
@@ -401,6 +414,7 @@ fn identities(
                 scenario_sha256: scenario,
                 daemon_sha256: daemon,
                 engine_build,
+                engine_model_source,
                 z_image_scheduler,
                 klein_pins: None,
                 admission_failure,
@@ -452,6 +466,7 @@ fn discover_klein(
         scenario_sha256: None,
         daemon_sha256: None,
         engine_build: None,
+        engine_model_source: None,
         z_image_scheduler: None,
         klein_pins: Some(pins.identity()),
         admission_failure: None,
@@ -499,7 +514,7 @@ fn probe_engine(
     match admission {
         Ok(()) => Ok(None),
         Err(failure)
-            if failure.phase == Some(Phase::Capabilities)
+            if matches!(failure.phase, Some(Phase::Capabilities | Phase::Preflight))
                 && failure.status == Status::Unsupported =>
         {
             Ok(Some(failure))

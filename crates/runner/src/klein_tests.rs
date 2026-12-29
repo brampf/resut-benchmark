@@ -124,7 +124,10 @@ fn fixture_suite_for(root: &Path, three: bool, model: ExternalModel) -> (PathBuf
         .replace("../adapters/python/klein.py", "entry.py")
         .replace("../build/klein-snapshot", "snapshot")
         .replace("../build/engines/baseline", "engine")
-        .replace("../../resut-engine/build/g6a-model-store", "fixture-store")
+        .replace(
+            "/resutd\"\n",
+            "/resutd\"\nmodel_store = \"fixture-store\"\n",
+        )
         .replace("repetitions = 5", "repetitions = 1");
     let (suite_path, mut loaded) = load_fixture_suite(root, source);
     stage_external_fixtures(root, &mut loaded, model);
@@ -383,6 +386,7 @@ fn engine_and_external_stand_ins_run_recorded_latin_square() {
             "--nocapture",
         ])
         .env("FIXTURE_ROOT", root.path())
+        .env("HF_HUB_CACHE", root.path().join("fixture-hub"))
         .env("TMPDIR", root.path())
         .env("RESUT_BENCH_REAL", "1")
         .env("PATH", "/usr/bin:/bin")
@@ -638,6 +642,7 @@ fn run_engine_fixture(test: &str) {
     let output = Command::new(std::env::current_exe().unwrap())
         .args(["--ignored", "--exact", test, "--nocapture"])
         .env("FIXTURE_ROOT", root.path())
+        .env("HF_HUB_CACHE", root.path().join("fixture-hub"))
         .env("TMPDIR", root.path())
         .env("RESUT_BENCH_REAL", "1")
         .env("PATH", "/usr/bin:/bin")
@@ -659,8 +664,8 @@ fn engine_study_fixture() {
     let source = include_str!("../../../suites/m7/05-engine-model-switch-epochs.toml")
         .replace("../../../logs/gpu.lock", "fixture.lock")
         .replace(
-            "../../../resut-engine/build/g6a-model-store",
-            "fixture-store",
+            "/resutd\"\n",
+            "/resutd\"\nmodel_store = \"fixture-store\"\n",
         )
         .replace("../../build/engines/baseline", "engine")
         .replace("keep_awake = true", "keep_awake = false")
@@ -762,7 +767,10 @@ fn z_image_compare_fixture() {
         .unwrap();
     let source = include_str!("../../../suites/engine-z-image-builds.toml")
         .replace("../../logs/gpu.lock", "fixture.lock")
-        .replace("../../resut-engine/build/g6a-model-store", "fixture-store")
+        .replace(
+            "/resutd\"\n",
+            "/resutd\"\nmodel_store = \"fixture-store\"\n",
+        )
         .replace("../build/engines/", "engines/")
         .replace("repetitions = 5", "repetitions = 1");
     fs::write(&path, &source).unwrap();

@@ -55,11 +55,7 @@ impl RunProvider {
                     .clone()
                     .expect("validated daemon path"),
                 daemon_sha256.expect("pinned daemon digest").into(),
-                instance
-                    .settings
-                    .model_store
-                    .clone()
-                    .expect("validated model store path"),
+                instance.settings.model_store.clone(),
                 scratch.into(),
                 interval,
             )

@@ -184,6 +184,7 @@
         "i16",
         "i32",
         "i64",
+        "u4",
         "u8",
         "u16",
         "u32",
@@ -325,6 +326,15 @@
               "type": "null"
             }
           ]
+        },
+        "supported_models": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/PinnedModel"
+          }
         },
         "supported_revisions": {
           "type": [
@@ -903,6 +913,22 @@
             "reason"
           ]
         }
+      ]
+    },
+    "PinnedModel": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "$ref": "#/$defs/ModelId"
+        },
+        "revision": {
+          "$ref": "#/$defs/GitHash"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "revision"
       ]
     },
     "Positive": {
