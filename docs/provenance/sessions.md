@@ -1,5 +1,13 @@
 # Session provenance
 
+## 2026-12-30 — M18 test follow-up
+
+- Codex continued as implementer/tester from `aff6878`, using Claude’s
+  recorded calibration and live check in PLAN.md and the calibrated suite
+  files. Stand-in verification used Benchmark fixtures and controlled shell
+  load. No Engine binary or GPU workload ran, and no research handoff or
+  provider source was accessed.
+
 ## 2026-12-30 — M18 implementation
 
 - Role was Codex implementer/tester (IMPLEMENTATION). The decision owner

@@ -1229,3 +1229,7 @@ mod klein_tests;
 #[cfg(test)]
 #[path = "legacy_precision_tests.rs"]
 mod legacy_precision_tests;
+
+#[cfg(test)]
+#[path = "../tests/support/suite.rs"]
+mod suite_fixture;

@@ -1,4 +1,6 @@
 mod engine_stand_in;
+#[path = "support/suite.rs"]
+mod suite_fixture;
 
 use serde_json::Value;
 use std::{
@@ -45,7 +47,7 @@ impl Case {
             .tempdir_in(Path::new(BENCH).parent().unwrap())
             .unwrap();
         let suite = temp.path().join("suite.toml");
-        let text = source
+        let text = suite_fixture::without_other_cpu_limit(source)
             .replace("../../logs/gpu.lock", "gpu.lock")
             .replace("keep_awake = true", "keep_awake = false")
             .replace(

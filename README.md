@@ -489,10 +489,15 @@ work for the benchmark's GPU jobs can count as other load because macOS
 cannot attribute it separately. The optional `maximum_other_cpu_percent`
 accepts 0–10,000. It excludes a trial from statistics and evidence selection
 if the measured load exceeds the limit or the reading is unavailable.
-The run continues. Leaving the field unset, as in the checked-in suites,
-records the metric without filtering. Observation studies always record it
-without filtering. Reports and comparisons show the counts by reason and
-highest reading for each instance and phase.
+The five Engine suites use 250%. Quiet FLUX.2 Klein and FLUX 3 trials at
+512 × 512 peaked at 244%. In the loaded Klein check, about 240% had no
+visible effect on image times. With 8 to 12 busy processes, readings of
+about 840–1225% accompanied image times about 6–8% longer. The two external
+Klein suites and observation studies only record the load. A run on a busy
+Mac can finish with too few eligible trials for a comparison result.
+Reports and comparisons show exclusion counts and the highest reading by
+instance and phase.
+[Calibration and live check](PLAN.md#m18--notice-other-cpu-load-during-timed-trials)
 [Report and comparison contracts](docs/reports.md#other-cpu-load-in-revision-7)
 
 A per-invocation trial records the child's maximum RSS and lifetime peak

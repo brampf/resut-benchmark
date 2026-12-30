@@ -757,14 +757,16 @@ fn z_image_compare_fixture() {
         .0
         .commit()
         .unwrap();
-    let source = include_str!("../../../suites/engine-z-image-builds.toml")
-        .replace("../../logs/gpu.lock", "fixture.lock")
-        .replace(
-            "/resutd\"\n",
-            "/resutd\"\nmodel_store = \"fixture-store\"\n",
-        )
-        .replace("../build/engines/", "engines/")
-        .replace("repetitions = 5", "repetitions = 1");
+    let source = super::suite_fixture::without_other_cpu_limit(include_str!(
+        "../../../suites/engine-z-image-builds.toml"
+    ))
+    .replace("../../logs/gpu.lock", "fixture.lock")
+    .replace(
+        "/resutd\"\n",
+        "/resutd\"\nmodel_store = \"fixture-store\"\n",
+    )
+    .replace("../build/engines/", "engines/")
+    .replace("repetitions = 5", "repetitions = 1");
     fs::write(&path, &source).unwrap();
     let loaded = LoadedSuite::read(&path, None).unwrap();
     for (index, engine) in loaded.suite.providers.iter().enumerate() {

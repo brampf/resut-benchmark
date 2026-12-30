@@ -1,3 +1,6 @@
+#[path = "support/suite.rs"]
+mod suite_fixture;
+
 use std::{fs, path::Path, process::Command};
 
 const ENGINE: &str = include_str!("../../../suites/engine-klein-builds.toml");
@@ -8,7 +11,8 @@ fn validate_and_run_refuse_legacy_precision_before_provider_access() {
     let (mflux, _) = EXTERNAL
         .split_once("[[providers]]\nid = \"diffusers\"")
         .unwrap();
-    let engine = ENGINE.replace(
+    let engine_source = suite_fixture::without_other_cpu_limit(ENGINE);
+    let engine = engine_source.replace(
         "/resutd\"\n",
         "/resutd\"\nmodel_store = \"unused-fixture-path\"\n",
     );
@@ -17,7 +21,7 @@ fn validate_and_run_refuse_legacy_precision_before_provider_access() {
             .replace("precision = \"bf16\"", "precision = \"u8\"")
             .replace("profile = \"reference\"", "profile = \"optimized\""),
         mflux.replace("precision = \"bf16\"", "precision = \"u8\""),
-        format!("{ENGINE}\nmodel_store = \"unused-fixture-path\"\nprecision = \"u8\"\n"),
+        format!("{engine_source}\nmodel_store = \"unused-fixture-path\"\nprecision = \"u8\"\n"),
     ];
     let temp = tempfile::tempdir().unwrap();
     let suite = temp.path().join("suite.toml");
@@ -64,4 +68,30 @@ fn checked_in_suites_validate() {
             );
         }
     }
+}
+
+#[test]
+fn checked_in_suites_use_the_calibrated_cpu_policy() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../suites");
+    let mut counts = (0, 0);
+    for entry in fs::read_dir(root).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|extension| extension != "toml") {
+            continue;
+        }
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let limit = if name.starts_with("engine-") {
+            counts.0 += 1;
+            Some(250)
+        } else if name.starts_with("klein-4b-") {
+            counts.1 += 1;
+            None
+        } else {
+            continue;
+        };
+        let suite: toml::Value = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let actual = suite["host_policy"].get("maximum_other_cpu_percent");
+        assert_eq!(actual, limit.map(toml::Value::Integer).as_ref(), "{name}");
+    }
+    assert_eq!(counts, (5, 2));
 }

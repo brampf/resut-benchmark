@@ -50,8 +50,10 @@ exclusion reason and give the highest measured value, or null when none was
 measured. The counts and peak cover every recorded trial in the phase,
 including warmups and trials that already have a different exclusion. HTML
 shows the same rows and labels the affected trials. With the policy unset the
-exclusion counts are zero. Study revision 2 adds the same observation summary
-to each revision 7 run, with zero CPU exclusions regardless of the limit.
+exclusion counts are zero. The five Engine suites use the calibrated 250%
+limit. The two external Klein suites record load without applying a limit.
+Study revision 2 also records load without exclusions. A busy Mac can leave
+a completed run with too few eligible trials for a comparison result.
 
 Comparison revision 3 applies when either run is revision 7 or later. Each
 revision 7 side includes its own `other_cpu` rows. The comparison uses the

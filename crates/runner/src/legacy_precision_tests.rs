@@ -162,9 +162,10 @@ fn stored_precision_pairs_keep_their_reports_and_comparisons() {
             ),
         &practical_budget,
     );
+    let builds = super::suite_fixture::without_other_cpu_limit(BUILDS);
     let mixed = save_legacy_run(
         root,
-        format!("{BUILDS}\nprecision = \"u8\"\nmodel_store = \"unavailable-store\"\n"),
+        format!("{builds}\nprecision = \"u8\"\nmodel_store = \"unavailable-store\"\n"),
         &mixed_budget,
     );
 
