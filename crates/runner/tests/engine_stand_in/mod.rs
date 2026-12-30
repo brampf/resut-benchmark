@@ -233,6 +233,9 @@ fn result(request: Value, daemon: &Path, scenario: &str, first: bool) -> Value {
             "qwen_nonzero_guidance" => settings["guidance"] = json!(1.0),
             "qwen_mixed_weights" => settings["precision"][3]["weights"] = json!("f32"),
             "qwen_unknown_component" => settings["precision"][4]["component"] = json!("extra"),
+            "qwen_missing_observations" => {
+                settings["precision"].as_array_mut().unwrap().pop();
+            }
             "qwen_missing_component" => {
                 settings["precision"].as_array_mut().unwrap().remove(0);
             }

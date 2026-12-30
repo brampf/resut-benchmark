@@ -138,9 +138,9 @@ the live capabilities bound width, height, dimension multiples and image
 area. The request omits guidance. The raw effective settings retain the
 Engine's reported value. Zero matches the guidance-free request. A nonzero
 value fails the settings check. The precision label requires BF16 stored
-weights for `text_encoder`, `denoiser`, `scheduler` and `vae`, and an
-FP32 `pixels` entry. Unknown, duplicate, missing or unexpected component
-storage is retained as the raw precision list and fails the settings check.
+weights for `text_encoder`, `denoiser`, `scheduler` and `vae`. The
+optional `pixels` post-processing entry is omitted from this label check.
+Unknown, duplicate or missing required components fail the settings check.
 
 The inventory must report `available` before the first job and
 `resident` before each follow-up. For this workload those states describe

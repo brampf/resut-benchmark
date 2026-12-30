@@ -31,6 +31,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+const COMPONENTS: [&str; 5] = ["text_encoder", "denoiser", "scheduler", "vae", "pixels"];
+
 pub struct StagedModel {
     pub name: &'static str,
     pub family: &'static str,
@@ -39,7 +41,7 @@ pub struct StagedModel {
     pub scheduler: &'static str,
     pub version_comparison: bool,
     minimum_minor: u64,
-    weights: [&'static str; 5],
+    weights: [Option<&'static str>; 5],
 }
 
 pub const STAGED_MODELS: &[StagedModel] = &[
@@ -51,7 +53,8 @@ pub const STAGED_MODELS: &[StagedModel] = &[
         scheduler: "qwen_image_euler",
         version_comparison: false,
         minimum_minor: 5,
-        weights: ["bf16", "bf16", "bf16", "bf16", "f32"],
+        // Turbo historically permits one optional pixels entry without a weight check.
+        weights: [Some("bf16"), Some("bf16"), Some("bf16"), Some("bf16"), None],
     },
     StagedModel {
         name: "black-forest-labs/flux-3-image-klein",
@@ -61,7 +64,13 @@ pub const STAGED_MODELS: &[StagedModel] = &[
         scheduler: "flux3_flow_map",
         version_comparison: true,
         minimum_minor: 4,
-        weights: ["bf16", "bf16", "f32", "f32", "f32"],
+        weights: [
+            Some("bf16"),
+            Some("bf16"),
+            Some("f32"),
+            Some("f32"),
+            Some("f32"),
+        ],
     },
 ];
 
@@ -1077,19 +1086,22 @@ fn effective_settings(report: &Value, staged: Option<&StagedModel>) -> Settings 
         effective.insert("guidance".into(), json!(guidance));
     }
     let precision = &report["precision"];
-    const COMPONENTS: [&str; 5] = ["text_encoder", "denoiser", "scheduler", "vae", "pixels"];
     let weights = if let Some(model) = staged {
-        let entries = array(precision);
-        if entries.len() == COMPONENTS.len()
-            && COMPONENTS
-                .into_iter()
-                .zip(model.weights)
-                .all(|(component, weight)| {
-                    entries
-                        .iter()
-                        .any(|entry| entry["component"] == component && entry["weights"] == weight)
-                })
-        {
+        let mut unseen = COMPONENTS.map(Some);
+        let mut expected = model.weights;
+        let known_components = array(precision).iter().all(|entry| {
+            let Some(index) = unseen
+                .iter()
+                .position(|component| component.is_some_and(|name| entry["component"] == name))
+            else {
+                return false;
+            };
+            unseen[index] = None;
+            expected[index]
+                .take()
+                .is_none_or(|weight| entry["weights"] == weight)
+        });
+        if known_components && expected.iter().all(Option::is_none) {
             json!("bf16")
         } else {
             precision.clone()

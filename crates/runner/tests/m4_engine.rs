@@ -1318,7 +1318,7 @@ fn checked_in_suite_resolves_paths_and_schedules_two_rounds() {
 
 #[test]
 fn qwen_turbo_completes_abba_with_reports_comparison_and_export() {
-    // The second build omits its optional handle marker and two stages.
+    // The second build omits its optional pixels entry, handle marker and two stages.
     let case = Case::qwen("qwen_ok", "qwen_missing_observations");
     let thresholds = fixture_thresholds(&case);
     fs::write(
