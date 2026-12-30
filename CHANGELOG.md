@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Record the Engine's end-of-job allocator cache in benchmark runs and
+  publish it under the existing `mlx_cached_bytes` metric.
+
 - Add an Engine build comparison suite for the pinned eight-step
   Qwen-Image-2.1-Turbo workload. Record first and follow-up jobs and
   descriptive stage timings in run revision 6. Preserve legacy replay and

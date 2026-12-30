@@ -1517,15 +1517,20 @@ the decision.
   or Hugging Face cache were used in implementation. The live suite copy
   counted an unrelated idle Engine daemon as a competitor by CPU activity
   instead of by presence. No two different Engine builds, no size other
-  than 640 × 640 and no explicit store were measured. The existing adapter
-  metric filter expects `mlx_cached_bytes` while Engine emits
-  `mlx_cache_bytes`. The cache observation remains absent.
+  than 640 × 640 and no explicit store were measured. These live runs
+  omitted the Engine allocator cache observation.
+- **Cache metric follow-up (2026-12-30).** New runs record the Engine's
+  `mlx_cache_bytes` at end of job. Reporting and export use
+  `mlx_cached_bytes` for both new and legacy observations. The Turbo
+  capture regression checks the recorded values, report medians, missing
+  data and evidence export in the stand-in tier.
+  Claude reviewed the fix and ran FLUX.2 Klein at 512 × 512 with Engine
+  0.4.0 and 0.5.0. Both reported 348,717,200 bytes in every job phase.
 
 ### Next action
 
-No milestone is open. M1–M16 are done. A small follow-up is open: record the
-Engine's `mlx_cache_bytes`, which the adapter misses for every model. Engine
-8-bit comparisons use the stored M12 results. Any real Z-Image benchmark run
+No milestone is open. M1–M16 are done. Engine 8-bit comparisons use the
+stored M12 results. Any real Z-Image benchmark run
 requires the decision owner's direct confirmation in the reviewer session.
 
 The G8a build-versus-build run ran on 2026-12-08 with the

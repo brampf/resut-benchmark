@@ -84,11 +84,12 @@ different scope.
 | `model_cache_hit` | Turbo Engine count indicating reuse of the verified model handle |
 
 External metrics retain the instrument source, units, value and observation
-availability. Engine measurements retain their published metric names,
-sources, stages, values, methods and clocks. Unavailable observations
-carry null and a reason. Both schemas omit a method for
-unavailable observations. The Turbo bundle carries the recorded stage
-observations and optional handle count in the existing revision 2
+availability. Engine measurements retain their sources, stages, values,
+methods and clocks. The Engine's end-of-job `mlx_cache_bytes` maps to
+`mlx_cached_bytes` in reports, comparisons, thresholds and evidence
+bundles. Unavailable observations carry null and a reason. Both schemas
+omit a method for unavailable observations. The Turbo bundle carries the
+recorded stage observations and optional handle count in the existing revision 2
 measurement array. The derived mean of later denoising steps and the
 Benchmark's phase labels belong to reports.
 

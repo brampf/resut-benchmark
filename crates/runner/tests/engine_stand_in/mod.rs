@@ -174,6 +174,7 @@ fn result(request: Value, daemon: &Path, scenario: &str, first: bool) -> Value {
             }
             "qwen_missing_observations" => rows.retain(|row| {
                 row["metric"] != "model_cache_hit"
+                    && row["metric"] != "mlx_cache_bytes"
                     && !(row["metric"] == "stage_duration_ns"
                         && ["text_encoder", "denoising_step_08"]
                             .contains(&row["stage"].as_str().unwrap_or_default()))
@@ -231,7 +232,7 @@ fn result(request: Value, daemon: &Path, scenario: &str, first: bool) -> Value {
     outcome["measurements"] = json!([
         measurement("mlx_peak_bytes", measured(1234, "high_water")),
         measurement("mlx_active_bytes", measured(900, "instant")),
-        measurement("mlx_cached_bytes", measured(99, "instant")),
+        measurement("mlx_cache_bytes", measured(99, "instant")),
         {"metric":"estimated_peak_bytes","unit":"bytes","source":"admission","stage":"admission",
          "observation":{"availability":"estimated","value":2000,"reason":"fixture plan",
                         "method":{"aggregation":"instant","clock":"none"}}},
