@@ -32,6 +32,8 @@ appear for any nonempty group. IQR starts at four samples. p95 starts at 100
 samples, corresponding to five expected samples in the top five percent.
 Quantiles use linear interpolation between adjacent order statistics.
 
+<a name="qwen-image-21-turbo"></a>
+
 ## Qwen-Image-2.1-Turbo and FLUX 3 Image Klein
 
 Run revision 6 adds `first_job` and `follow_up_job`. The former is the
@@ -141,8 +143,9 @@ The optimizations may differ across sides. Inconsistent values within
 one side's eligible trials return `inconsistent_optimizations`.
 
 Every prompt and seed case shows the eligible PNG hashes, whether each side
-produced a single hash and whether the two sides match. When hashes differ,
-the comparison decodes a differing pair and reports maximum and mean
+produced a single hash and whether the two sides match. A match requires
+one shared hash across both sides. When hashes differ, the comparison
+decodes a differing pair and reports maximum and mean
 absolute 8-bit sRGB channel differences and peak signal-to-noise ratio
 (PSNR, dB). When a side varies, all its hashes are listed and the result
 identifies the deterministic pair used for the channel statistics. A

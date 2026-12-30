@@ -1527,11 +1527,60 @@ the decision.
   Claude reviewed the fix and ran FLUX.2 Klein at 512 × 512 with Engine
   0.4.0 and 0.5.0. Both reported 348,717,200 bytes in every job phase.
 
+### M17 — FLUX 3 across Engine versions
+
+- **Status:** review. Claude's live comparison, image review and proposed
+  budgets are pending.
+- **Approval and role.** The decision owner approved M17 on 2026-12-30
+  (“Yes, add FLUX 3”). Codex implemented in the sandbox on
+  `m/M17-flux3-versions`. Claude owns independent review and the live tier.
+- **Candidate:** `1db663c48962f76e6db6c23488b38fe20b7784a5`.
+- **Outcome.** Engine-only BF16 FLUX 3 support for 0.4.x and 0.5.x.
+  The 1024 × 1024 comparison and 512 × 512 smoke suites use the same pinned
+  workload at 16 steps in ABBA order. Comparisons show first-job and
+  follow-up timing, effective optimizations and descriptive PNG evidence.
+  Process memory remains visible, with MLX peak for cross-version memory
+  comparison. Comparison revision 2 applies to FLUX 3 on run revision 6
+  or later. Existing report, run, store, suite and export revisions apply.
+  [Version suite](suites/engine-flux3-versions.toml) ·
+  [Smoke suite](suites/engine-flux3-smoke.toml) ·
+  [Comparison contract](docs/reports.md#comparison-revision-2-for-flux-3) ·
+  [Session provenance](docs/provenance/sessions.md#2026-12-30--m17-implementation)
+- **Checks (sandboxed stand-in tier, Rust 1.99.1).** `cargo fmt --check`
+  and `cargo clippy --locked --workspace --all-targets -- -D warnings`
+  passed. `cargo test --locked --workspace` passed with four test threads
+  (109 passed, 0 failed, 15 ignored).
+  `cargo tree --locked --workspace --edges normal,build,dev` showed no
+  Engine crate. All 12 checked-in suites and both mock suite fixtures
+  validated. Six FLUX 3 stand-in tests covered admission, lifecycle and
+  precision, phase timing and budgets,
+  image differences, repeatability, inconsistent optimizations, and evidence
+  export. The existing measurement-lease cleanup assertion failed on the
+  initial default-parallel run, then passed in isolation and on the four-thread
+  workspace run. The test and cleanup code were left as they were.
+- **Checks (sandboxed read-only replay).** Against main at `48f5d8c` on
+  copies of 29 retained stores, 74 run records, 74 JSON reports, 47 HTML
+  reports, 27 HTML refusals, 64 comparisons and the revision 1 store refusal
+  matched byte for byte, including exit statuses. M16's two comparisons
+  returned `within_budget` and `thresholds_not_recorded` identically.
+  All 500 copied files kept their hashes.
+- **Known limits.** Implementation used no GPU, Engine binaries, real
+  providers, model stores or Hugging Face cache. Live performance, image
+  review and phase budgets are pending.
+  [Improvements by Engine version](docs/improvements.md)
+
 ### Next action
 
-No milestone is open. M1–M16 are done. Engine 8-bit comparisons use the
-stored M12 results. Any real Z-Image benchmark run
-requires the decision owner's direct confirmation in the reviewer session.
+Claude reviews M17, runs the 512 × 512 smoke and 1024 × 1024 version
+comparison on the reference Mac, and inspects the images. Record the
+Benchmark timings, MLX peak and image result in
+[Improvements by Engine version](docs/improvements.md). Propose phase
+budgets after the live comparison. A budgeted verdict requires a new
+candidate run with the threshold file committed before measurement.
+
+Engine 8-bit comparisons use the stored M12 results. Any real Z-Image
+benchmark run requires the decision owner's direct confirmation in the
+reviewer session.
 
 The G8a build-versus-build run ran on 2026-12-08 with the
 user's direct confirmation (real tier, ABBA, keep-awake, GPU lock, measurement
