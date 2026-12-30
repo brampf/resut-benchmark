@@ -17,7 +17,7 @@ const SUITE_SHA: &str = "1646a89b88cc743ad95eb206d78d25f3a315e14704bc8daeb64bfc0
 const RUN: &str = include_str!("../../../schemas/benchmark/v2/fixtures/run.json");
 const SUITE_SCHEMA: &str = include_str!("../../../schemas/benchmark/v1/suite.schema.json");
 const RUN_SCHEMA: &str = include_str!("../../../schemas/benchmark/v2/run.schema.json");
-const CURRENT_RUN_SCHEMA: &str = include_str!("../../../schemas/benchmark/v6/run.schema.json");
+const CURRENT_RUN_SCHEMA: &str = include_str!("../../../schemas/benchmark/v7/run.schema.json");
 
 struct Case {
     dir: tempfile::TempDir,
@@ -132,6 +132,34 @@ fn published_schemas_match_types_and_validate_fixtures() {
     let mut invalid = suite;
     invalid["providers"][0]["settings"]["extra"] = json!(true);
     assert!(!validator(SUITE_SCHEMA).is_valid(&invalid));
+}
+
+#[test]
+fn validates_other_cpu_limit_range() {
+    let case = Case::new();
+    for (limit, code) in [
+        ("0", 0),
+        ("25.5", 0),
+        ("10000", 0),
+        ("-1", 2),
+        ("10001", 2),
+        ("nan", 2),
+        ("inf", 2),
+    ] {
+        let source = SUITE.replace(
+            "[host_policy]",
+            &format!("[host_policy]\nmaximum_other_cpu_percent = {limit}"),
+        );
+        let path = case.write("cpu-limit.toml", &source);
+        document(
+            case.cmd()
+                .args(["validate", "--suite"])
+                .arg(path)
+                .output()
+                .unwrap(),
+            code,
+        );
+    }
 }
 
 #[test]

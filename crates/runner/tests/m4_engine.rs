@@ -377,7 +377,7 @@ fn two_builds_finish_abba_with_cold_and_warm_metrics() {
     assert!(output.status.success(), "{summary}, {}", case.log(0));
     assert_eq!(summary["status"], "complete");
     let run = case.show(run_id(&summary));
-    let schema = include_str!("../../../schemas/benchmark/v6/run.schema.json");
+    let schema = include_str!("../../../schemas/benchmark/v7/run.schema.json");
     jsonschema::draft202012::new(&serde_json::from_str(schema).unwrap())
         .unwrap()
         .validate(&run)
@@ -1335,8 +1335,8 @@ mlx_peak_bytes = 0.99
     assert!(output.status.success(), "{summary}, {}", case.log(0));
     let id = run_id(&summary);
     let run = case.show(id);
-    assert_eq!(run["run_revision"], 6);
-    let schema = include_str!("../../../schemas/benchmark/v6/run.schema.json");
+    assert_eq!(run["run_revision"], 7);
+    let schema = include_str!("../../../schemas/benchmark/v7/run.schema.json");
     jsonschema::draft202012::new(&serde_json::from_str(schema).unwrap())
         .unwrap()
         .validate(&run)
@@ -1483,7 +1483,7 @@ mlx_peak_bytes = 0.99
 
     let (output, comparison) = compare_with_thresholds(&case, id, &thresholds);
     assert!(output.status.success(), "{comparison}");
-    assert_eq!(comparison["comparison_revision"], 2);
+    assert_eq!(comparison["comparison_revision"], 3);
     assert_eq!(comparison["images"][0]["matching_png"], true);
     assert_eq!(
         comparison["baseline"]["engine"]["optimizations"],
@@ -1822,7 +1822,7 @@ fn resident_engine_comparison_covers_both_generation_phases_and_legacy_replay() 
         let differing = candidate == "v05_variable_image";
         let (output, mut comparison) = compare_with_thresholds(&case, id, &thresholds);
         assert!(output.status.success(), "{comparison}");
-        assert_eq!(comparison["comparison_revision"], 2);
+        assert_eq!(comparison["comparison_revision"], 3);
         assert_eq!(comparison["verdict"], "within_budget");
         assert_eq!(
             comparison["baseline"]["engine"],
@@ -1901,6 +1901,10 @@ fn resident_engine_comparison_covers_both_generation_phases_and_legacy_replay() 
             }
             for side in ["baseline", "candidate"] {
                 comparison[side].as_object_mut().unwrap().remove("engine");
+                comparison[side]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("other_cpu");
             }
             assert_eq!(older, comparison);
             let (output, refusal) = compare_engine(&case, id, &["--descriptive"]);
@@ -1925,7 +1929,7 @@ fn flux3_compares_versions_images_and_job_phases() {
     assert!(output.status.success(), "{summary}, {}", case.log(0));
     let id = run_id(&summary);
     let run = case.show(id);
-    assert_eq!(run["run_revision"], 6);
+    assert_eq!(run["run_revision"], 7);
     let order: Vec<_> = run["schedule"]
         .as_array()
         .unwrap()
@@ -1979,7 +1983,7 @@ fn flux3_compares_versions_images_and_job_phases() {
     let (output, comparison) =
         compare_engine(&case, id, &["--thresholds", thresholds.to_str().unwrap()]);
     assert!(output.status.success(), "{comparison}");
-    assert_eq!(comparison["comparison_revision"], 2);
+    assert_eq!(comparison["comparison_revision"], 3);
     assert_eq!(comparison["verdict"], "within_budget");
     assert_eq!(
         comparison["baseline"]["engine"],
@@ -2199,5 +2203,222 @@ fn flux3_checks_geometry_and_preserves_unexpected_precision_components() {
     assert_eq!(
         failed["effective_settings"]["precision"][3]["weights"],
         "bf16"
+    );
+}
+
+#[test]
+fn other_cpu_exclusions_follow_trials_through_reports_comparison_and_export() {
+    let case = Case::new("v04", "v05_variable_image", false);
+    let suite = fs::read_to_string(&case.suite).unwrap();
+    fs::write(
+        &case.suite,
+        suite.replace(
+            "[host_policy]",
+            "[host_policy]\nmaximum_other_cpu_percent = 25.0",
+        ),
+    )
+    .unwrap();
+    let thresholds = fixture_thresholds(&case);
+    fs::write(
+        &thresholds,
+        "thresholds_revision = 1\n[budgets.warm]\nmlx_peak_bytes = 0.05\n",
+    )
+    .unwrap();
+    let (output, summary) = run_with_thresholds(&case, &thresholds);
+    assert!(output.status.success(), "{summary}");
+    let id = run_id(&summary);
+    let run = case.show(id);
+    assert_eq!(run["host_policy"]["maximum_other_cpu_percent"], 25.0);
+    assert_eq!(run["finished_blocks"], 4);
+
+    let db = rusqlite::Connection::open(case.temp.path().join("bench-data/store/index.sqlite3"))
+        .unwrap();
+    let trials = run["trials"].as_array().unwrap();
+    let sample = |trial: &Value, value: Option<f64>| {
+        let observation = value.map_or_else(
+            || serde_json::json!({"status":"unavailable", "value":null, "reason":"injected CPU read failure"}),
+            |value| serde_json::json!({"status":"measured", "value":value}),
+        );
+        assert_eq!(db.execute(
+            "UPDATE trials SET record = json_set(record, '$.metrics.other_cpu_percent.observation', json(?1))
+             WHERE run_id = ?2 AND trial_id = ?3",
+            rusqlite::params![observation.to_string(), id, trial["trial_id"].as_u64().unwrap()],
+        ).unwrap(), 1);
+    };
+    for trial in trials {
+        assert_eq!(trial["metrics"]["other_cpu_percent"]["unit"], "percent");
+        sample(trial, Some(25.0));
+    }
+    let report = || {
+        let (output, report) = json_output(case.cli().args(["report", id, "--format", "json"]));
+        assert!(output.status.success(), "{report}");
+        assert_eq!(report["report_revision"], 2);
+        report
+    };
+    let other_cpu = |doc: &Value, instance: &str, phase: &str| {
+        doc["other_cpu"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["instance_id"] == instance && row["phase"] == phase)
+            .unwrap()
+            .clone()
+    };
+    let quiet = report();
+    assert_eq!(quiet["counts"]["excluded_trials"], 0);
+    assert_eq!(
+        other_cpu(&quiet, "candidate", "warm")["highest_measured_percent"],
+        25.0
+    );
+    let (output, comparable) = compare_with_thresholds(&case, id, &thresholds);
+    assert!(output.status.success(), "{comparable}");
+    assert_eq!(comparable["metrics"][0]["candidate_n"], 2);
+
+    let disturbed = trials
+        .iter()
+        .find(|trial| trial["instance_id"] == "candidate" && trial["engine_phase"] == "warm")
+        .unwrap();
+    sample(disturbed, Some(140.0));
+    let interrupted = report();
+    assert_eq!(interrupted["counts"]["excluded_trials"], 1);
+    assert_eq!(interrupted["counts"]["excluded_block_attempts"], 0);
+    let warm_cpu = other_cpu(&interrupted, "candidate", "warm");
+    assert_eq!(warm_cpu["above_limit"], 1);
+    assert_eq!(warm_cpu["unavailable"], 0);
+    assert_eq!(warm_cpu["highest_measured_percent"], 140.0);
+    let html = case
+        .cli()
+        .args(["report", id, "--format", "html"])
+        .output()
+        .unwrap();
+    assert!(html.status.success());
+    let html = String::from_utf8(html.stdout).unwrap();
+    assert!(html.contains("140.00") && html.contains("other CPU load exceeded the trial limit"));
+
+    let (output, result) = compare_engine(&case, id, &["--descriptive"]);
+    assert!(output.status.success(), "{result}");
+    let warm = result["metrics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["phase"] == "warm" && row["metric"] == "wall_time")
+        .unwrap();
+    assert_eq!(warm["candidate_n"], 1);
+    assert!(warm["relative_delta"].is_null() && warm["ratio_interval"].is_null());
+    assert!(warm["reason"].as_str().unwrap().contains("fewer than two"));
+    assert_eq!(
+        other_cpu(&result["candidate"], "candidate", "warm"),
+        warm_cpu
+    );
+
+    for trial in trials
+        .iter()
+        .filter(|trial| trial["instance_id"] == "candidate")
+    {
+        sample(trial, Some(140.0));
+    }
+    sample(disturbed, None);
+    let all_disturbed = report();
+    let warm_cpu = other_cpu(&all_disturbed, "candidate", "warm");
+    assert_eq!(warm_cpu["above_limit"], 1);
+    assert_eq!(warm_cpu["unavailable"], 1);
+    assert_eq!(warm_cpu["highest_measured_percent"], 140.0);
+    assert_eq!(all_disturbed["counts"]["excluded_block_attempts"], 0);
+    assert!(
+        all_disturbed["comparability"]
+            .to_string()
+            .contains("out of position balance")
+    );
+    let (output, comparison) = compare_with_thresholds(&case, id, &thresholds);
+    assert_eq!(output.status.code(), Some(10), "{comparison}");
+    assert_eq!(comparison["verdict"], "inconclusive");
+    assert_eq!(comparison["metrics"][0]["candidate_n"], 0);
+    assert!(comparison["metrics"][0]["relative_delta"].is_null());
+    assert_eq!(
+        comparison["images"][0]["candidate"]["png_hashes"],
+        serde_json::json!([])
+    );
+
+    let export = |selection: &[&str], destination: &str| {
+        json_output(
+            case.cli()
+                .args(["export", id, "--format", "evidence-bundle"])
+                .args(selection)
+                .arg("--output")
+                .arg(case.temp.path().join(destination)),
+        )
+    };
+    let (output, exported) = export(&["--all-eligible"], "eligible");
+    assert!(output.status.success(), "{exported}");
+    let exported_ids: Vec<_> = exported["bundles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|bundle| &bundle["trial_id"])
+        .collect();
+    let clean_ids: Vec<_> = trials
+        .iter()
+        .filter(|trial| trial["instance_id"] == "baseline" && trial["output"].is_object())
+        .map(|trial| &trial["trial_id"])
+        .collect();
+    assert_eq!(exported_ids, clean_ids);
+    for (trial, reason, destination) in [
+        (
+            disturbed,
+            "other CPU load measurement unavailable",
+            "unavailable",
+        ),
+        (
+            trials
+                .iter()
+                .find(|trial| {
+                    trial["instance_id"] == "candidate" && trial["engine_phase"] == "model_cold"
+                })
+                .unwrap(),
+            "other CPU load exceeded the trial limit",
+            "busy",
+        ),
+    ] {
+        let (output, refusal) = export(&["--trial", &trial["trial_id"].to_string()], destination);
+        assert_eq!(output.status.code(), Some(3), "{refusal}");
+        assert_eq!(refusal["detail"], reason);
+        assert!(!case.temp.path().join(destination).exists());
+    }
+}
+
+#[test]
+fn unset_other_cpu_limit_records_without_excluding_trials() {
+    let case = Case::new("v04", "v05", false);
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+    let id = run_id(&summary);
+    let run = case.show(id);
+    assert!(
+        run["host_policy"]
+            .get("maximum_other_cpu_percent")
+            .is_none()
+    );
+    let db = rusqlite::Connection::open(case.temp.path().join("bench-data/store/index.sqlite3"))
+        .unwrap();
+    assert_eq!(db.execute(
+        "UPDATE trials SET record = json_set(record, '$.metrics.other_cpu_percent.observation', json(?1))
+         WHERE run_id = ?2",
+        [r#"{"status":"measured","value":900}"#, id],
+    ).unwrap(), 12);
+    let (output, comparison) = compare_engine(&case, id, &["--descriptive"]);
+    assert!(output.status.success(), "{comparison}");
+    for side in ["baseline", "candidate"] {
+        for phase in comparison[side]["other_cpu"].as_array().unwrap() {
+            assert_eq!(phase["above_limit"], 0);
+            assert_eq!(phase["unavailable"], 0);
+            assert_eq!(phase["highest_measured_percent"], 900.0);
+        }
+    }
+    assert!(
+        comparison["metrics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|metric| metric["baseline_n"] == 2 && metric["candidate_n"] == 2)
     );
 }

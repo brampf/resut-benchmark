@@ -128,6 +128,10 @@ pub struct HostPolicy {
     /// CPU sampling window in milliseconds. Default is 250.
     #[schemars(range(min = 1, max = 1000))]
     pub(crate) active_competitor_window_ms: u32,
+    /// Exclude individual trials above this percent of one logical CPU.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0, max = 10000))]
+    pub(crate) maximum_other_cpu_percent: Option<f64>,
     pub(crate) on_recovery_failure: RecoveryFailure,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 250, max = 60000))]
@@ -147,6 +151,7 @@ impl Default for HostPolicy {
             active_competitor_min_cpu_percent: 10,
             active_competitor_window_ms: 250,
             on_recovery_failure: RecoveryFailure::Refuse,
+            maximum_other_cpu_percent: None,
             study_sample_interval_ms: None,
         }
     }
@@ -705,6 +710,15 @@ impl Suite {
         {
             return Err(Error::invalid(
                 "invalid observation study policy or alternate workload",
+            ));
+        }
+        if self
+            .host_policy
+            .maximum_other_cpu_percent
+            .is_some_and(|percent| !(0.0..=10_000.0).contains(&percent))
+        {
+            return Err(Error::invalid(
+                "maximum_other_cpu_percent must be between 0 and 10000",
             ));
         }
         if self.repetitions == 0

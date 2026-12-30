@@ -25,9 +25,28 @@ pub(super) fn block_footprint(run: &Run, provider: &ProviderIdentity) -> Footpri
                 .then_some((block, plan))
         })
     };
-    let mut lifetime = Samples::default();
+    // A lifetime maximum or a maximum over the block cannot be recomputed
+    // from just the clean trials without changing its coverage.
+    let excluded: std::collections::BTreeSet<_> = run
+        .record
+        .trials
+        .iter()
+        .filter(|trial| {
+            trial.instance_id == provider.instance_id
+                && trial.other_cpu_exclusion(&run.record).is_some()
+        })
+        .map(|trial| (trial.round, trial.position, trial.block_attempt))
+        .collect();
+    let mut clean: Vec<_> = blocks().collect();
+    let before = clean.len();
+    clean.retain(|(block, plan)| !excluded.contains(&(plan.round, plan.position, block.attempt)));
+    let excluded_count = before - clean.len();
+    let mut lifetime = Samples {
+        other_cpu_excluded: excluded_count,
+        ..Samples::default()
+    };
     if engine {
-        for (block, _) in blocks() {
+        for (block, _) in &clean {
             let observation = json!(block.lifetime_memory);
             lifetime.add(
                 observation
@@ -52,8 +71,11 @@ pub(super) fn block_footprint(run: &Run, provider: &ProviderIdentity) -> Footpri
         .iter()
         .map(|trial| (trial.trial_id, trial))
         .collect();
-    let mut peaks = Samples::default();
-    for (block, plan) in blocks() {
+    let mut peaks = Samples {
+        other_cpu_excluded: excluded_count,
+        ..Samples::default()
+    };
+    for (block, plan) in clean {
         let interval = engine.then_some(run.suite.suite.sample_interval_ms);
         peaks.add(generation_peak(block, plan, &trials, interval), true);
     }

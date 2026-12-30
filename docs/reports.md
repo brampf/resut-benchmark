@@ -1,6 +1,6 @@
 # Reports and comparisons
 
-## Report revision 1
+## Reports
 
 `resut-bench report RUN_ID --format json|html` reads the existing store with
 SQLite in read-only mode. It verifies the recorded suite and artifact hashes
@@ -27,10 +27,50 @@ Warmups, failures, settings mismatches, compromised host state, excluded
 block attempts, invalidated runs and unverified Engine phases stay in the
 raw evidence with exclusion labels. A statistic is withheld when measurement
 definitions differ. Eligible trials without a measured value count as missing
-and include their reason. No outlier filter is applied. Median and min–max
+and include their reason. The optional CPU policy uses independently measured
+host load to determine eligibility. Median and min–max
 appear for any nonempty group. IQR starts at four samples. p95 starts at 100
 samples, corresponding to five expected samples in the top five percent.
 Quantiles use linear interpolation between adjacent order statistics.
+
+## Other CPU load in revision 7
+
+Every committed revision 7 trial stores `metrics.other_cpu_percent` as a
+measured or unavailable observation, with its source, system scope, percent
+unit and subtraction method. A value of 100 means one logical CPU was fully
+occupied on average over the trial wall-time window. The measure includes
+kernel or driver work for the benchmark's own GPU jobs where macOS cannot
+attribute that work to an owned process.
+
+With `maximum_other_cpu_percent` set, a value strictly above it or a missing
+measured value excludes that trial. The trial, output and measurement remain
+in the run record with no change to the block's status. Report revision 2 adds
+`other_cpu` rows for each recorded instance and phase. The rows count each CPU
+exclusion reason and give the highest measured value, or null when none was
+measured. The counts and peak cover every recorded trial in the phase,
+including warmups and trials that already have a different exclusion. HTML
+shows the same rows and labels the affected trials. With the policy unset the
+exclusion counts are zero. Study revision 2 adds the same observation summary
+to each revision 7 run, with zero CPU exclusions regardless of the limit.
+
+Comparison revision 3 applies when either run is revision 7 or later. Each
+revision 7 side includes its own `other_cpu` rows. The comparison uses the
+eligible timing, memory and PNG evidence. Where CPU exclusions leave fewer
+than two eligible measured samples on a side, the row shows the remaining
+sample counts with a reason and no relative change or interval. Budgeted rows
+are inconclusive and the usual aggregate verdict rules apply. This also covers
+threshold-free and cross-precision estimates, and the G2 reference deltas in
+reports. Earlier comparisons keep their
+revision 1 or 2 layouts and behavior.
+
+For position balance, losing every otherwise eligible trial in a scheduled
+block removes that block from the usable balance calculation. The check also
+applies within each compared phase. An otherwise balanced multi-instance
+comparison whose usable blocks lose position balance reports the problem and
+withholds the affected relative results. A single excluded trial can still
+leave a block represented. Block-wide footprint evidence requires clean
+coverage across the entire block, since a lifetime maximum or a maximum over
+every generation can include a disturbed trial.
 
 <a name="qwen-image-21-turbo"></a>
 
@@ -139,8 +179,9 @@ errors return 2.
 
 When both selected instances are Resut Engine and both runs use run
 revision 6 or later, `compare` reports each side's Engine version and
-effective optimizations under `engine`. Comparisons involving an older run
-or a non-Engine instance use revision 1. Optimizations may differ across
+effective optimizations under `engine`. For records through revision 6,
+eligible Engine pairs use comparison revision 2 and other pairs use
+comparison revision 1. Optimizations may differ across
 sides. Inconsistent values among one side's eligible generation trials
 return `inconsistent_optimizations`.
 

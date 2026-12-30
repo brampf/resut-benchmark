@@ -480,6 +480,19 @@ after its deadline keeps `deadline_exceeded` and the actual elapsed time.
 For a failed exchange, elapsed time ends when the exchange fails, before
 forced teardown.
 
+Run revision 7 records other CPU load over each trial's wall-time window,
+as a percent of one logical CPU. The runner subtracts its own CPU time and
+that of owned provider processes from system busy time. Kernel and driver
+work for the benchmark's GPU jobs can count as other load because macOS
+cannot attribute it separately. The optional `maximum_other_cpu_percent`
+accepts 0–10,000. It excludes a trial from statistics and evidence selection
+if the measured load exceeds the limit or the reading is unavailable.
+The run continues. Leaving the field unset, as in the checked-in suites,
+records the metric without filtering. Observation studies always record it
+without filtering. Reports and comparisons show the counts by reason and
+highest reading for each instance and phase.
+[Report and comparison contracts](docs/reports.md#other-cpu-load-in-revision-7)
+
 A per-invocation trial records the child's maximum RSS and lifetime peak
 physical footprint in bytes. A resident trial records a sampled peak for
 each counter, the number of live samples and the target interval. A
@@ -508,6 +521,7 @@ on_recovery_failure = "refuse"
 # active_competing_process_names = ["name-checked-for-cpu-activity"]
 active_competitor_min_cpu_percent = 10
 active_competitor_window_ms = 250
+# maximum_other_cpu_percent is optional
 ```
 
 The runner records memory pressure, free memory, swap, thermal state and
@@ -605,7 +619,7 @@ RESUT_BENCH_HOST_COUNTERS=1 cargo test --locked -p resut-bench --test m3_measure
 
 - [Requirements](docs/requirements/Resut_Benchmark_Requirements.md)
 - [Suite schema](schemas/benchmark/v1/suite.schema.json)
-- [Run schema](schemas/benchmark/v6/run.schema.json)
+- [Run schema](schemas/benchmark/v7/run.schema.json)
 - [G2 validation report](docs/validation/G2-providers.md)
 - [Repository workflow](AGENTS.md)
 

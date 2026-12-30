@@ -10,15 +10,21 @@ use self::samples::Evidence;
 use crate::{
     bench_error::Result,
     record::{
-        Artifact, BlockResult, BlockStatus, OutputSource, ProviderIdentity, RunRecord, RunStatus,
+        Artifact, BlockResult, BlockStatus, OTHER_CPU_RUN_REVISION, OtherCpuExclusion,
+        OutputSource, ProviderIdentity, RunRecord, RunStatus,
     },
     store::Store,
     suite::{Block, LoadedSuite},
 };
 use resut_bench_adapters::{EngineModelSource, Status};
-use resut_bench_reporting::{CaseReport, Distribution, Identity, Report, Trial, write_html};
+use resut_bench_reporting::{
+    CaseReport, Distribution, Identity, OtherCpuSummary, Report, Trial, write_html,
+};
 use serde_json::{Value, json};
-use std::io::{self, Write};
+use std::{
+    collections::BTreeMap,
+    io::{self, Write},
+};
 
 const PRECISION_TRADE_OFF: &str = "Cross-precision trade-off · descriptive results only";
 
@@ -59,12 +65,17 @@ impl Run {
     }
 
     fn balanced(&self) -> bool {
+        self.balanced_using(|_| true)
+    }
+
+    fn balanced_using(&self, include: impl Fn(&BlockResult) -> bool) -> bool {
         let width = self.record.providers.len();
         if width < 2 {
             return false;
         }
         let usable_blocks: std::collections::BTreeSet<_> = self
             .eligible_blocks()
+            .filter(|block| include(block))
             .map(|block| block.block_index)
             .collect();
         let blocks_per_cycle = width * width;
@@ -89,6 +100,22 @@ impl Run {
                 .values()
                 .flatten()
                 .all(|count| *count == usable_blocks.len() / blocks_per_cycle)
+    }
+
+    fn cpu_unbalanced(
+        &self,
+        evidence: &Evidence,
+        phase: Option<resut_bench_reporting::Phase>,
+    ) -> bool {
+        let Some(blocks) = evidence.cpu_blocks.get(&phase) else {
+            return false;
+        };
+        blocks.values().any(|retained| !retained)
+            && self.balanced()
+            && !self.balanced_using(|attempt| {
+                let plan = &self.record.schedule[attempt.block_index];
+                blocks.get(&(plan.round, plan.position, attempt.attempt)) != Some(&false)
+            })
     }
 
     fn eligible_blocks(&self) -> impl Iterator<Item = &BlockResult> {
@@ -222,6 +249,10 @@ pub(crate) fn report(store: &Store, id: &str, html: bool, mut out: impl Write) -
         return Ok(());
     }
     let evidence = Evidence::collect(&run, true)?;
+    let cpu_unbalanced = evidence
+        .cpu_blocks
+        .keys()
+        .any(|phase| run.cpu_unbalanced(&evidence, *phase));
     let schedule = run.planned_schedule();
     let mut cases = evidence.cases;
     for instances in cases.values_mut() {
@@ -243,8 +274,12 @@ pub(crate) fn report(store: &Store, id: &str, html: bool, mut out: impl Write) -
     {
         comparability.push(STAGED_PROCESS_MEMORY.into());
     }
+    if cpu_unbalanced {
+        comparability.push(OTHER_CPU_UNBALANCED.into());
+    }
     let document = Report {
-        report_revision: 1,
+        report_revision: if run.record.run_revision >= OTHER_CPU_RUN_REVISION { 2 } else { 1 },
+        other_cpu: other_cpu_summary(&run.record, None),
         p95_min_samples: Distribution::P95_MIN_SAMPLES,
         threshold_commitment: serde_json::to_value(store.threshold_commitment(id)?)?,
         comparability,
@@ -322,6 +357,54 @@ pub(crate) fn report(store: &Store, id: &str, html: bool, mut out: impl Write) -
         writeln!(out)?;
     }
     Ok(())
+}
+
+const OTHER_CPU_UNBALANCED: &str =
+    "Other CPU load exclusions left the usable blocks out of position balance";
+
+pub(crate) fn other_cpu_summary(
+    run: &RunRecord,
+    instance: Option<&str>,
+) -> Option<Vec<OtherCpuSummary>> {
+    if run.run_revision < OTHER_CPU_RUN_REVISION {
+        return None;
+    }
+    let providers: BTreeMap<_, _> = run
+        .providers
+        .iter()
+        .map(|provider| (provider.instance_id.as_str(), provider))
+        .collect();
+    let mut groups = BTreeMap::new();
+    for trial in &run.trials {
+        if instance.is_some_and(|id| id != trial.instance_id) {
+            continue;
+        }
+        let Some(provider) = providers.get(trial.instance_id.as_str()) else {
+            continue;
+        };
+        let phase = samples::trial_phase(trial, provider);
+        let row = groups
+            .entry((trial.instance_id.as_str(), phase))
+            .or_insert_with(|| OtherCpuSummary {
+                instance_id: trial.instance_id.clone(),
+                phase,
+                above_limit: 0,
+                unavailable: 0,
+                highest_measured_percent: None,
+            });
+        match trial.other_cpu_exclusion(run) {
+            Some(OtherCpuExclusion::AboveLimit) => row.above_limit += 1,
+            Some(OtherCpuExclusion::Unavailable) => row.unavailable += 1,
+            None => {}
+        }
+        if let Some(percent) = trial.measured_other_cpu() {
+            row.highest_measured_percent = Some(
+                row.highest_measured_percent
+                    .map_or(percent, |max| max.max(percent)),
+            );
+        }
+    }
+    Some(groups.into_values().collect())
 }
 
 fn unavailable_trial_reason(trial: &crate::record::TrialRecord) -> &'static str {

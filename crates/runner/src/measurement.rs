@@ -87,6 +87,7 @@ pub(crate) enum Source {
     IopmThermalWarningLevel,
     LibprocProcessNames,
     ProcPidRusageCpuTime,
+    HostCpuLoadInfoAndProcPidRusage,
     EngineResult,
 }
 
@@ -109,6 +110,7 @@ pub(crate) enum Method {
     },
     Snapshot,
     NameMatch,
+    BusyCpuTimeMinusOwned,
     CpuTimeDelta {
         target_window_ms: u32,
     },
@@ -161,6 +163,9 @@ impl ProcessMemory {
 #[serde(deny_unknown_fields)]
 pub(crate) struct TrialMetrics {
     wall_time: Metric<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(required, !default, !skip_serializing_if)]
+    pub(crate) other_cpu_percent: Option<Metric<f64>>,
     memory: ProcessMemory,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cli_memory: Option<ProcessMemory>,
@@ -227,7 +232,7 @@ impl TrialMetrics {
             sample_count,
             target_interval_ms,
         };
-        let (elapsed, memory) = match measurements {
+        let (elapsed, memory, other_cpu) = match measurements {
             Some(measurements) => {
                 let memory = match measurements.memory {
                     TrialMemory::HighWater(counters) => ProcessMemory::high_water(counters),
@@ -236,7 +241,11 @@ impl TrialMetrics {
                         method(samples.sample_count, samples.interval.as_millis() as u32),
                     ),
                 };
-                (Ok(nanos(measurements.wall_time)), memory)
+                (
+                    Ok(nanos(measurements.wall_time)),
+                    memory,
+                    measurements.other_cpu_percent,
+                )
             }
             None => {
                 let reason = "generation did not start";
@@ -245,7 +254,11 @@ impl TrialMetrics {
                     Mode::PerInvocation => Method::HighWater,
                     Mode::Resident => method(0, interval_ms),
                 };
-                (Err(reason.into()), ProcessMemory::new(counters, method))
+                (
+                    Err(reason.into()),
+                    ProcessMemory::new(counters, method),
+                    Err(reason.into()),
+                )
             }
         };
         Self {
@@ -256,6 +269,7 @@ impl TrialMetrics {
                 Scope::Generation,
                 Method::Elapsed,
             ),
+            other_cpu_percent: Some(Metric::other_cpu(other_cpu)),
             memory,
             cli_memory: None,
             engine: Vec::new(),
@@ -298,6 +312,18 @@ impl TrialMetrics {
             })
             .collect();
         self
+    }
+}
+
+impl Metric<f64> {
+    pub(crate) fn other_cpu(result: Result<f64, String>) -> Self {
+        Self::from_result(
+            result,
+            Unit::Percent,
+            Source::HostCpuLoadInfoAndProcPidRusage,
+            Scope::System,
+            Method::BusyCpuTimeMinusOwned,
+        )
     }
 }
 

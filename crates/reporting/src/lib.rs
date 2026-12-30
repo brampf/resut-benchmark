@@ -72,12 +72,23 @@ pub struct Report {
     pub identities: Vec<Identity>,
     pub counts: BTreeMap<&'static str, usize>,
     pub summaries: Vec<Summary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other_cpu: Option<Vec<OtherCpuSummary>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub g2_comparison: Vec<G2Comparison>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub g2_comparison_context: Option<&'static str>,
     pub cases: Vec<CaseReport>,
     pub run: Value,
+}
+
+#[derive(Debug, Serialize)]
+pub struct OtherCpuSummary {
+    pub instance_id: String,
+    pub phase: Phase,
+    pub above_limit: usize,
+    pub unavailable: usize,
+    pub highest_measured_percent: Option<f64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -114,6 +125,8 @@ pub struct Summary {
     pub measurement: Option<Value>,
     pub eligible: usize,
     pub excluded: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other_cpu_excluded: Option<usize>,
     pub missing: BTreeMap<String, usize>,
     pub distribution: Distribution,
 }

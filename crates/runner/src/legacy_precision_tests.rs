@@ -79,18 +79,20 @@ fn save_legacy_run(root: &Path, source: String, thresholds: &Path) -> String {
                 settings.insert("profile".into(), json!("optimized"));
             }
             let started = run.created_at_unix_ms + u64::from(slot.trial_id);
-            let metrics = TrialMetrics::new(
+            let mut metrics = TrialMetrics::new(
                 Some(GenerationMeasurements {
                     wall_time: Duration::from_millis(match engine_phase {
                         Some(EnginePhase::ModelCold) => 400,
                         Some(_) => 100,
                         None => 200,
                     }),
+                    other_cpu_percent: Ok(0.0),
                     memory: TrialMemory::HighWater(memory()),
                 }),
                 provider.mode,
                 suite.sample_interval_ms,
             );
+            metrics.other_cpu_percent = None;
             let mut trial = TrialRecord {
                 trial_id: slot.trial_id,
                 instance_id: provider.instance_id.clone(),

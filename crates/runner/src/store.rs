@@ -690,7 +690,7 @@ fn check_db_revision(revision: u32) -> Result<()> {
 }
 
 fn check_run_revision(revision: u32) -> Result<()> {
-    if !matches!(revision, 2 | 3 | 4 | 5 | RUN_REVISION) {
+    if !matches!(revision, 2..=RUN_REVISION) {
         return Err(Error::new("unsupported_run_revision", revision.to_string()));
     }
     Ok(())

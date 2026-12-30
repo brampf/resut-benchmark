@@ -172,6 +172,16 @@
           "type": "boolean",
           "default": false
         },
+        "maximum_other_cpu_percent": {
+          "description": "Exclude individual trials above this percent of one logical CPU.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "maximum": 10000,
+          "minimum": 0
+        },
         "maximum_swap_increase_bytes": {
           "type": "integer",
           "format": "uint64",

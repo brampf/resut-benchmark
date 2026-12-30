@@ -4,7 +4,8 @@ use crate::{
     suite::{AdapterKind, Block, Category, HostPolicy, RecoveryFailure, TrialKind},
 };
 
-pub(crate) const RUN_REVISION: u32 = 6;
+pub(crate) const RUN_REVISION: u32 = 7;
+pub(crate) const OTHER_CPU_RUN_REVISION: u32 = 7;
 use resut_bench_adapters::{
     DaemonIdentification, EngineModelSource, MeasurementLease, Mode, Phase, Status,
 };
@@ -75,7 +76,7 @@ pub(crate) enum RunStatus {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunRecord {
-    #[schemars(range(min = 6, max = 6))]
+    #[schemars(range(min = 7, max = 7))]
     pub(crate) run_revision: u32,
     #[schemars(regex(pattern = "^[a-f0-9]{32}$"))]
     pub(crate) run_id: String,
@@ -133,6 +134,42 @@ pub struct TrialFailure {
     pub(crate) phase: Option<Phase>,
     pub(crate) status: Status,
     pub(crate) detail: String,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum OtherCpuExclusion {
+    AboveLimit,
+    Unavailable,
+}
+
+impl OtherCpuExclusion {
+    pub(crate) fn reason(self) -> &'static str {
+        match self {
+            Self::AboveLimit => "other CPU load exceeded the trial limit",
+            Self::Unavailable => "other CPU load measurement unavailable",
+        }
+    }
+}
+
+impl TrialRecord {
+    pub(crate) fn measured_other_cpu(&self) -> Option<f64> {
+        match self.metrics.other_cpu_percent.as_ref()?.observation {
+            crate::measurement::Observation::Measured { value } if value.is_finite() => Some(value),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn other_cpu_exclusion(&self, run: &RunRecord) -> Option<OtherCpuExclusion> {
+        if run.run_revision < OTHER_CPU_RUN_REVISION || run.host_policy.study() {
+            return None;
+        }
+        let limit = run.host_policy.maximum_other_cpu_percent?;
+        match self.measured_other_cpu() {
+            Some(percent) if percent > limit => Some(OtherCpuExclusion::AboveLimit),
+            Some(_) => None,
+            None => Some(OtherCpuExclusion::Unavailable),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]

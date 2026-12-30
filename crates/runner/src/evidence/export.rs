@@ -37,6 +37,9 @@ pub(crate) fn export(
                 .iter()
                 .find(|trial| trial.trial_id == id)
                 .ok_or_else(|| Error::new("trial_not_found", id.to_string()))?;
+            if let Some(exclusion) = trial.other_cpu_exclusion(&run) {
+                return Err(unsupported(exclusion.reason()));
+            }
             if !eligible(trial) {
                 return Err(unsupported(
                     "trial lacks a supported producer or verified generation",
@@ -45,7 +48,11 @@ pub(crate) fn export(
             vec![trial]
         }
         Selection::AllEligible => {
-            let candidates: Vec<_> = run.trials.iter().filter(|trial| eligible(trial)).collect();
+            let candidates: Vec<_> = run
+                .trials
+                .iter()
+                .filter(|trial| eligible(trial) && trial.other_cpu_exclusion(&run).is_none())
+                .collect();
             if candidates.is_empty() {
                 return Err(unsupported("run contains no eligible generation trials"));
             }

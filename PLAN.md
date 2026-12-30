@@ -1603,12 +1603,53 @@ the decision.
 - **Known limits.** The live comparisons cover one prompt and one seed per
   model.
 
+### M18 — Notice other CPU load during timed trials
+
+- **Status** `review`. The checked implementation is in the milestone
+  worktree. The Git index update was refused by the sandbox and the approval
+  request failed, so a candidate commit is pending. The implementation
+  patch in ignored build output has SHA-256 `089c6d61a850fa9fcf5cef3efd4f4a3a909e45067dd403564ec952a5e6a89a5f`.
+- **Approval and role.** The decision owner requested M18 on 2026-12-30.
+  Codex implemented and tested it on `m/M18-cpu-load` from M17 candidate
+  `35c8e82`. Claude owns independent review, quiet-run calibration and
+  the live check on the reference Mac.
+- **Scope.** BEN-001/006/008/009/010/011/012, DAT-001/002/003/005 and
+  REL-002/003. Run revision 7 records other CPU load over each trial's
+  elapsed interval. An optional limit excludes individual trials above it
+  or without a measured reading. Reports expose both reasons and the peak
+  by phase and instance. Comparisons with too few clean samples or lost
+  position balance withhold the affected relative results. Studies record
+  without filtering. No checked-in suite has the new limit.
+- **Sandbox checks.** Formatting and all-target Clippy passed. The full
+  locked workspace suite passed 115 tests with 15 ignored harnesses and
+  live checks. All 12 checked-in suites and both suite fixtures validated.
+  The normal, build and dev dependency tree contained no Engine crate.
+  The native test verified CPU tick advance and runner and reaped-child
+  attribution. A supervised mock run completed four blocks across both
+  provider modes and recorded six measured and four unavailable CPU samples.
+  No GPU or real provider ran.
+- **Offline replay.** Against a binary built from `35c8e82`, 154 run records,
+  154 JSON reports, 100 HTML reports and 54 HTML refusals matched byte for
+  byte. All 290 comparison invocations matched, including structured
+  refusals. The 64 copied stores retained their hashes. Both binaries
+  refused the same two revision 1 stores.
+- **Pending.** Claude reviews the candidate, measures quiet runs to propose
+  the limit and runs the live check. Cached macOS counters can make
+  readings unavailable, especially in short trials. The observed tick
+  resolution and boundary skew also matter on short intervals. Work that
+  macOS attributes to kernel or driver processes for benchmark GPU jobs
+  contributes to other CPU load.
+
 ### Next action
 
 The decision owner decides on the M17 merge and the proposed FLUX 3 budgets.
 After approval, commit the threshold file before the next FLUX 3 run that
 needs a verdict. Add later Engine versions to
 [Improvements by Engine version](docs/improvements.md).
+
+Claude reviews M18, calibrates the limit from quiet reference-Mac runs and
+runs the live check. The checked implementation still needs its local
+candidate commit once Git can write the linked index.
 
 Engine 8-bit comparisons use the stored M12 results. Any real Z-Image
 benchmark run requires the decision owner's direct confirmation in the

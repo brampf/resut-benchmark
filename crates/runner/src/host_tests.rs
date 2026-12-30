@@ -321,6 +321,7 @@ fn unavailable_host_and_memory_observations_keep_their_reason() {
     let metric = json!(TrialMetrics::new(
         Some(resut_bench_adapters::GenerationMeasurements {
             wall_time: Duration::from_millis(20),
+            other_cpu_percent: Ok(0.0),
             memory: resut_bench_adapters::TrialMemory::HighWater(MemoryCounters {
                 rss_bytes: Ok(17),
                 footprint_bytes: Err("kernel withheld footprint".into()),
@@ -539,6 +540,7 @@ precision = "mock"
 on_recovery_failure = "record"
 recovery_timeout_ms = 25
 study_sample_interval_ms = 250
+maximum_other_cpu_percent = 0.0
 [[providers]]
 id = "test"
 adapter = "mock"
@@ -567,7 +569,7 @@ scenario = {scenario:?}
     assert_eq!(summary.study_label, Some(STUDY_LABEL));
     let run = store.show(&summary.run_id).unwrap();
     let schema = serde_json::from_str(include_str!(
-        "../../../schemas/benchmark/v6/run.schema.json"
+        "../../../schemas/benchmark/v7/run.schema.json"
     ))
     .unwrap();
     jsonschema::validator_for(&schema)
@@ -577,6 +579,10 @@ scenario = {scenario:?}
     assert_eq!(run.study_label.as_deref(), Some(STUDY_LABEL));
     assert_eq!(run.finished_blocks, 3);
     assert_eq!(run.trials.len(), 3);
+    for trial in &run.trials {
+        assert!(trial.metrics.other_cpu_percent.is_some());
+        assert!(trial.other_cpu_exclusion(&run).is_none());
+    }
     assert!(
         run.block_results
             .iter()

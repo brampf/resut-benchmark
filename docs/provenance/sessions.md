@@ -1,5 +1,24 @@
 # Session provenance
 
+## 2026-12-30 — M18 implementation
+
+- Role was Codex implementer/tester (IMPLEMENTATION). The decision owner
+  requested M18 on 2026-12-30. Sandbox work used `m/M18-cpu-load` from M17
+  commit `35c8e82`. Workflow inputs were `brampf-develop-project`,
+  `brampf-develop-rust` and `brampf-toolchain-cargo`.
+- Project inputs included the instructions, requirements, plan, README,
+  changelog, report and export contracts, ADR 0001, adapter lifecycle and
+  process code, runner, reporting, schemas, tests and retained stores
+  copied for offline replay. Public platform inputs included the Mach and
+  libproc declarations exposed by the locked libc dependency and the
+  macOS tick rate and counter observations. A public search surfaced an
+  excerpts of the operating system's host-statistics counter units and cache
+  behavior.
+- No research handoff or fixture was consumed. No handoff hashes apply.
+  No research workspace, Engine implementation source, provider source
+  or model store was opened. Verification used SDK interfaces, Benchmark
+  stand-ins, injected observations and offline copies of retained records.
+
 ## 2026-12-30 — M17 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). The decision owner

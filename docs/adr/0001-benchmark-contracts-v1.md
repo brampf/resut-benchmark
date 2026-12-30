@@ -42,10 +42,11 @@ warmup trials carry the warmup exclusion flag.
 
 ## Records and resume
 
-The [run JSON Schema](../../schemas/benchmark/v6/run.schema.json) identifies
-`run_revision = 6`. The new closed enum values identify first and follow-up
-jobs in the schedule and trial phase. Engine observations can now carry
-nanoseconds and counts alongside byte measurements. Readers retain
+The [run JSON Schema](../../schemas/benchmark/v7/run.schema.json) identifies
+`run_revision = 7`. It adds a required other-CPU observation to every trial
+and an optional host-policy limit. Readers retain
+[revision 6](../../schemas/benchmark/v6/run.schema.json) with first and follow-up
+jobs and Engine nanosecond and count observations, as well as
 [revision 5](../../schemas/benchmark/v5/run.schema.json) and its Engine
 measurement lease outcomes,
 [revision 4 records](../../schemas/benchmark/v4/run.schema.json),
@@ -115,6 +116,25 @@ continue to use descriptive estimates. No package version bump or store
 migration is required.
 [Comparison contract](../reports.md#engine-comparisons-in-revision-2)
 
+## M18 compatibility
+
+Suite revision 1 admits the optional `maximum_other_cpu_percent` field.
+An omitted field serializes as absent and existing suite bytes and digests
+continue to work. A suite that uses the field requires an M18 reader because
+older revision 1 readers reject unknown keys. Run revision 7 requires a new
+trial metric. Store revision 3 keeps the same tables and objects. Resume
+retains the original policy and verifies the suite bytes as before. The
+threshold commitment still predates the first recorded non-warmup trial,
+including one later excluded for other CPU load.
+
+Run revision 7 selects report revision 2. A comparison involving run revision
+7 selects comparison revision 3 and retains the Engine-specific additions
+when both sides qualify for them. A study report containing revision 7
+records uses study revision 2. Earlier runs retain their report and
+comparison layouts. Bundle revision 2 and its measurement vocabulary stay
+in force. The optional suite extension and versioned new outputs require
+neither a package version bump nor a store migration.
+
 ## Metrics and host controls
 
 Each generation records an elapsed observation from the monotonic host
@@ -137,6 +157,35 @@ macOS scheduling can shift the actual timestamps or miss short peaks.
 The same lifetime counters are collected on resident teardown and stored
 on the block attempt. A metric records measured, estimated or unavailable
 status. Unavailable data includes a null value and a reason.
+
+For every timed trial, including Engine process-cold startup, the adapter
+reads `host_statistics(HOST_CPU_LOAD_INFO)` immediately outside the wall-time
+interval. It takes wrapping 32-bit deltas of user, system and nice ticks and
+converts them using `sysconf(_SC_CLK_TCK)`. From this total it subtracts
+`proc_pid_rusage` user and system time for the run worker, its reaped children,
+its CLI supervisor and live owned provider processes. Each sampled process contributes its
+reaped-child time as well. The Mach timebase converts these counters to
+seconds. An identified provider process born within the interval contributes
+its time since birth. The existing Engine startup identification supplies
+the detached daemon where applicable. CPU sampling uses owned identities
+and their direct-child queries, with no new system-wide process census,
+polling thread or unrelated process names.
+
+These reads are sequential and include boundary skew and tick rounding,
+which matter most on short trials. The runner clamps negative residuals
+within the aggregate tick-resolution bound to zero. macOS can return cached
+host snapshots without timestamps. The runner treats identical snapshots and
+total tick counts inconsistent with elapsed time as unavailable. Idle ticks
+serve only this consistency check. [Apple XNU host statistics](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/kern/host.c)
+
+Missing readings,
+unverifiable ownership and inconsistent deltas produce an unavailable
+metric with a reason. Work attributed to kernel or driver processes for the
+benchmark's GPU jobs stays in the residual when macOS cannot separate it.
+The optional limit accepts 0–10,000 percent of one logical CPU. A measured
+value above the limit or an unavailable reading excludes the trial from
+statistical and export eligibility. The run continues and study runs always
+use the record-only behavior.
 
 The immutable suite defines the sample interval and recovery policy. Older
 revision 1 suites can omit these fields and use the explicit M3 defaults

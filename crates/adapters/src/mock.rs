@@ -1,5 +1,6 @@
 use crate::{
     Fault, Mode, Outcome, Phase, PhaseContext, PhaseData, Provider, Status,
+    cpu::{Load, TrialTimer},
     measurement::{GenerationMeasurements, MemoryCounters, Sampler, TrialMemory},
     process::{DIAGNOSTIC_LIMIT, OwnedProcess, Process},
 };
@@ -30,8 +31,9 @@ pub struct MockProvider {
     sample_interval: Option<Duration>,
     generation: Option<GenerationMeasurements>,
     generation_memory: Option<TrialMemory>,
-    generation_started_at: Option<Instant>,
-    failed_exchange_at: Option<Instant>,
+    generation_timer: Option<TrialTimer>,
+    failed_exchange_timing: Option<(Duration, Load)>,
+    reaped_cpu: Result<(), String>,
     block_high_water: Option<MemoryCounters>,
     unverified_owned: BTreeSet<OwnedProcess>,
 }
@@ -56,8 +58,9 @@ impl MockProvider {
             sample_interval: None,
             generation: None,
             generation_memory: None,
-            generation_started_at: None,
-            failed_exchange_at: None,
+            generation_timer: None,
+            failed_exchange_timing: None,
+            reaped_cpu: Ok(()),
             block_high_water: None,
             unverified_owned: BTreeSet::new(),
         }
@@ -124,15 +127,23 @@ impl MockProvider {
         let measure = phase == Phase::Generate && self.sample_interval.is_some();
         let mut command = self.command(phase.name());
         if measure {
-            self.generation_started_at = Some(Instant::now());
+            self.generation_timer = Some(TrialTimer::start(Ok(Vec::new())));
         }
         let mut process = Process::spawn(&mut command, false, measure)?;
         let response = process.exchange(&[], true, context, None);
         if measure && response.is_err() {
-            self.failed_exchange_at = Some(Instant::now());
+            self.failed_exchange_timing = self
+                .generation_timer
+                .take()
+                .map(|timer| timer.finish(|| process.cpu_processes()));
         }
         let teardown = self.terminate(&mut process);
         if measure {
+            self.reaped_cpu = if teardown.is_ok() {
+                process.reaped_cpu_complete()
+            } else {
+                Err("provider teardown left unverified owned processes".into())
+            };
             self.generation_memory = process.take_high_water().map(TrialMemory::HighWater);
         }
         teardown?;
@@ -177,7 +188,7 @@ impl MockProvider {
             .filter(|_| phase == Phase::Generate)
             .map(Sampler::new);
         if sampler.is_some() {
-            self.generation_started_at = Some(Instant::now());
+            self.generation_timer = Some(TrialTimer::start(process.cpu_processes()));
         }
         let bytes = process.exchange(
             request.as_bytes(),
@@ -305,10 +316,18 @@ impl MockProvider {
         outcome: Result<Outcome, Fault>,
         context: PhaseContext<'_>,
     ) -> Result<Outcome, Fault> {
-        if let Some(start) = self.generation_started_at.take() {
-            let wall_time = self.failed_exchange_at.take().unwrap_or_else(Instant::now) - start;
+        let timing = self.failed_exchange_timing.take().or_else(|| {
+            self.generation_timer.take().map(|timer| {
+                timer.finish(|| match &self.resident {
+                    Some(process) => process.cpu_processes(),
+                    None => self.reaped_cpu.clone().map(|()| Vec::new()),
+                })
+            })
+        });
+        if let Some((wall_time, other_cpu_percent)) = timing {
             self.generation = Some(GenerationMeasurements {
                 wall_time,
+                other_cpu_percent,
                 memory: self
                     .generation_memory
                     .take()
@@ -481,7 +500,7 @@ mod tests {
         let mut provider =
             MockProvider::new(PathBuf::new(), PathBuf::new(), None, Mode::PerInvocation);
         provider.enable_measurements(Duration::from_millis(10));
-        provider.generation_started_at = Some(start);
+        provider.failed_exchange_timing = Some((start.elapsed(), Ok(0.0)));
         let result = provider.finish_generation(
             Ok(Outcome::Supported(PhaseData::Generated {
                 bytes: 21,

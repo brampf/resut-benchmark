@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Record CPU load outside the runner and owned providers for every timed trial
+  in run revision 7. An optional host-policy limit excludes individual trials
+  with excess load or unavailable readings. Reports and comparisons show the
+  counts and peaks and withhold conclusions when too few clean samples remain.
+
 - Add comparison revision 2 for Engine pairs with run revision 6 or later.
   Report versions, effective optimizations and descriptive PNG differences.
   Support threshold-free comparisons of recorded generation phases.
