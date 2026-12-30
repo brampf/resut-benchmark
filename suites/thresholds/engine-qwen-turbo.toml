@@ -1,6 +1,6 @@
 thresholds_revision = 1
 
-# PROPOSED budgets, not frozen. The decision owner has not approved them.
+# Frozen budgets, approved by the decision owner on 2026-12-30.
 #
 # Source: A/A run 474006d19d5c2e7a197ad9c2c24354e0 with one Engine 0.5.0 build
 # on both sides, reference Mac, 640 x 640, ABBA, 4 process starts, 4 first jobs

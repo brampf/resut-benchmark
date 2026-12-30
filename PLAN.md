@@ -1453,8 +1453,8 @@ the decision.
 
 ### M16 — Measure Qwen-Image-2.1-Turbo
 
-- **Status:** accepted by Claude on 2026-12-30. The merge and the proposed
-  thresholds await the decision owner.
+- **Status:** done. Accepted by Claude on 2026-12-30. The decision owner
+  approved the thresholds and the merge into `main` the same day.
 - **Approval and role.** The decision owner approved M16 on 2026-12-29
   (“Ja, einbauen”). Codex implemented in the sandbox on
   `m/M16-qwen-turbo`.
@@ -1505,12 +1505,14 @@ the decision.
   | First job (4 per run) | 14.48–15.19 s | 14.41–15.34 s | 15.32 GB |
   | Follow-up job (16 per run) | 14.01–14.98 s | 14.11–15.08 s | 15.67–15.72 GB |
 
-- **Proposed thresholds.** Derived from run 1 before run 2 started
+- **Thresholds.** Derived from run 1 before run 2 started
   ([budgets and method](suites/thresholds/engine-qwen-turbo.toml)). Run 2
   committed them and `compare` returned `within_budget`. Its evidence
   bundles exported and verified. The first block of each run was up to
   about 1 s faster than later ones, mostly in the later denoising steps.
   This is consistent with the machine warming up, which was not tested.
+  Approval changed only the status comment in the file. Run 2 committed
+  the bytes in `9941af7`, so use that version to compare it again.
 - **Known limits.** No GPU, Engine binaries, real providers, model stores
   or Hugging Face cache were used in implementation. The live suite copy
   counted an unrelated idle Engine daemon as a competitor by CPU activity
@@ -1521,8 +1523,7 @@ the decision.
 
 ### Next action
 
-The decision owner decides on merging M16 and on the proposed Turbo
-thresholds. M1–M15 are done. A small follow-up is open: record the Engine's
+No milestone is open. M1–M16 are done. A small follow-up is open: record the Engine's
 `mlx_cache_bytes`, which the adapter misses for every model. Engine 8-bit
 comparisons use the stored M12 results. Any real Z-Image benchmark run
 requires the decision owner's direct confirmation in the reviewer session.
