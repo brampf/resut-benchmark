@@ -1527,11 +1527,92 @@ the decision.
   Claude reviewed the fix and ran FLUX.2 Klein at 512 × 512 with Engine
   0.4.0 and 0.5.0. Both reported 348,717,200 bytes in every job phase.
 
+### M17 — FLUX 3 across Engine versions
+
+- **Status:** done, 2026-12-30. The decision owner approved the merge and
+  the FLUX 3 budgets.
+- **Approval and role.** The decision owner approved M17 on 2026-12-30
+  (“Yes, add FLUX 3”). Codex implemented in the sandbox on
+  `m/M17-flux3-versions`. Claude owns independent review and the live tier.
+- **Candidate:** `e84cd0c9bae2c2af3b8f90bf1ff32896531f317b`.
+- **Outcome.** Engine-only BF16 FLUX 3 support for 0.4.x and 0.5.x.
+  The 1024 × 1024 comparison and 512 × 512 smoke suites use the same pinned
+  workload at 16 steps in ABBA order. Comparisons show first-job and
+  follow-up timing, effective optimizations and descriptive PNG evidence.
+  Process memory remains visible, with MLX peak for cross-version memory
+  comparison of models that read weights per job on Engine 0.4.x and 0.5.x.
+  [Version suite](suites/engine-flux3-versions.toml) ·
+  [Smoke suite](suites/engine-flux3-smoke.toml) ·
+  [Comparison contract](docs/reports.md#engine-comparisons-in-revision-2) ·
+  [Session provenance](docs/provenance/sessions.md#2026-12-30--m17-implementation)
+- **Review follow-up.** Claude repeated formatting, Clippy, workspace tests
+  (109 passed at default parallelism) and suite validation on `eb6e07a`.
+  The blocking finding was the FLUX 3-only comparison scope. Claude, as
+  reviewer, extended comparison revision 2 to every Engine pair on run
+  revision 6 or later. Each side reports effective optimizations and PNG evidence from
+  eligible generation trials. Threshold-free comparisons use the selected
+  instances' recorded generation phases. Revision 1 remains the output
+  for older runs and comparisons involving a non-Engine provider.
+- **Checks (sandboxed stand-in tier, Rust 1.99.1).** `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings` and
+  `cargo test --locked --workspace` passed (110 passed, 0 failed, 15 ignored
+  at default test parallelism). `cargo tree --locked --workspace --edges
+  normal,build,dev` showed no Engine crate. All 12 checked-in suites
+  and both mock suite fixtures validated. A resident FLUX.2 Klein
+  0.4.0-versus-0.5.0 stand-in comparison covered differing and equal PNGs,
+  model-cold and warm generation, both comparison modes and a revision 5
+  replay with a threshold-free refusal. The existing measurement-lease
+  cleanup test passed on this candidate at default parallelism.
+- **Checks (sandboxed read-only replay).** Against main at `48f5d8c` on
+  copies of 29 retained stores, 74 run records, 74 JSON reports, 47 HTML
+  reports, 27 HTML refusals, 63 comparison outputs and the revision 1
+  store refusal matched byte for byte, including exit statuses.
+  The sole changed comparison was M16 run
+  `f006805889113cad2a3282546a6f2f28` (`baseline` versus `candidate`).
+  Its revision changed from 1 to 2 and it adds `engine` on each side plus
+  `images` and `image_review`. Every existing field, including metrics,
+  estimates and the `within_budget` verdict, matched. The other M16
+  thresholded comparison still returned `thresholds_not_recorded`.
+  Both M16 runs produced descriptive first-job and follow-up comparisons
+  with matching PNGs. All 500 copied files kept their hashes.
+- **Review and live tier (Claude, 2026-12-30).** Formatting, Clippy, the
+  workspace tests (110 passed, 0 failed, 15 ignored) and all suites passed
+  again on `70cb4bd`, whose code equals the candidate. Engine 0.4.0 against
+  0.5.0 on the reference Mac, ABBA, no failed trials:
+  FLUX 3 at 1024 × 1024 (`c7e882627be4a5c5860e6811e3206b0b`), FLUX.2 Klein
+  (`adc070bf3e18ab4f5e931e31b5a4fa9d`) and Z-Image
+  (`d4f110142e4797640758976170835933`) at 512 × 512. The decision owner
+  confirmed the Z-Image run directly in the reviewer session. The FLUX 3
+  smoke suite also completed (`637cb5f8dd61057715d040e121f590ec`), with its
+  timings unused. An independent decoder gave the same FLUX 3 image
+  differences as `compare`.
+  [Improvements by Engine version](docs/improvements.md)
+- **Local suite changes.** The live suites used local build paths. For FLUX 3
+  and FLUX.2 Klein, another `resutd` counted as a competitor only while active.
+  Z-Image kept its full safety policy.
+- **Invalidated timings.** FLUX 3 run `4c2f0ba6f7852708ece06cab423b05fc` and
+  FLUX.2 Klein run `9686d001a4c599d5000577c05d06db3b` overlapped another
+  build on the same Mac. They were judged by time stamps, retained and
+  repeated. The host policy screens named competitors only, so it did not
+  detect the build.
+- **Approved budgets.** For later FLUX 3 comparisons at
+  1024 × 1024: 10% on first-job and follow-up wall time, 5% on MLX peak.
+  Within one version and job phase, the times differed by up to 4.9% and the MLX peak by
+  up to 0.7%. No run has compared identical FLUX 3 builds. The decision owner
+  approved the values on 2026-12-30.
+  [Threshold file](suites/thresholds/engine-flux3.toml)
+- **Known limits.** The live comparisons cover one prompt and one seed per
+  model.
+
 ### Next action
 
-No milestone is open. M1–M16 are done. Engine 8-bit comparisons use the
-stored M12 results. Any real Z-Image benchmark run
-requires the decision owner's direct confirmation in the reviewer session.
+Use `suites/thresholds/engine-flux3.toml` for the next FLUX 3 run that needs
+a verdict. Add later Engine versions to
+[Improvements by Engine version](docs/improvements.md).
+
+Engine 8-bit comparisons use the stored M12 results. Any real Z-Image
+benchmark run requires the decision owner's direct confirmation in the
+reviewer session.
 
 The G8a build-versus-build run ran on 2026-12-08 with the
 user's direct confirmation (real tier, ABBA, keep-awake, GPU lock, measurement

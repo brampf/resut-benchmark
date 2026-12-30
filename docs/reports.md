@@ -32,7 +32,9 @@ appear for any nonempty group. IQR starts at four samples. p95 starts at 100
 samples, corresponding to five expected samples in the top five percent.
 Quantiles use linear interpolation between adjacent order statistics.
 
-## Qwen-Image-2.1-Turbo
+<a name="qwen-image-21-turbo"></a>
+
+## Qwen-Image-2.1-Turbo and FLUX 3 Image Klein
 
 Run revision 6 adds `first_job` and `follow_up_job`. The former is the
 first job after daemon start. Both totals include reading weights. A
@@ -41,18 +43,19 @@ separate observation. The JSON and HTML reports group these cases by
 instance and phase.
 
 The stage rows are descriptive. They summarize text encoding, the first
-denoising step, each job's mean of denoising steps 2 through 8 rounded to
-the nearest nanosecond, decoding and the Engine's `run` duration. Weight
-reads occur at the start of text encoding, the first denoising step and
-decoding, and the Engine does not time the reads separately. The later
-step mean requires all seven measured observations from the same
-measurement definition. Missing stages are unavailable. Raw observations
-retain the original Engine source, stage and measurement method.
+denoising step, the later-step mean rounded to the nearest nanosecond,
+decoding and the Engine's `run` duration. The later-step mean uses steps
+2–8 for Turbo and 2–16 for FLUX 3. It requires a measured observation for
+each step with the same measurement definition. Text encoding, the first
+denoising step and decoding include the cost of accessing that stage's
+weights. The Engine times the whole stage. Missing stages are unavailable.
+Raw observations retain the original Engine source, stage and measurement
+method.
 
 A measured zero for `mlx_active_bytes` is a valid end-of-job observation.
-Turbo's allocator job peak and sampled daemon memory are reported
+The allocator job peak and sampled daemon memory are reported
 separately. The model-load peak and admission estimate are omitted for
-Turbo because neither measures peak memory during the staged reads.
+these models because neither measures peak memory during the staged reads.
 Revision 1 threshold files accept `[budgets.first_job]` and
 `[budgets.follow_up_job]` for total wall time and comparable peak memory
 metrics. Stage timings and end-of-job counters are descriptive only.
@@ -131,6 +134,46 @@ The aggregate exit status uses the precedence regressed, inconclusive,
 improved, then within budget. Inspect individual metrics for mixed changes.
 Rejected comparisons return a structured error with exit 1. CLI syntax
 errors return 2.
+
+## Engine comparisons in revision 2
+
+When both selected instances are Resut Engine and both runs use run
+revision 6 or later, `compare` reports each side's Engine version and
+effective optimizations under `engine`. Comparisons involving an older run
+or a non-Engine instance use revision 1. Optimizations may differ across
+sides. Inconsistent values among one side's eligible generation trials
+return `inconsistent_optimizations`.
+
+Every prompt and seed case shows the eligible PNG hashes, whether each side
+produced a single hash and whether the two sides match. The evidence covers
+model-cold and warm generation for resident models and first-job and
+follow-up generation for models that read weights per job. A match requires
+one shared hash across both sides. When hashes differ, the comparison
+decodes a differing pair and reports maximum and mean
+absolute 8-bit sRGB channel differences and peak signal-to-noise ratio
+(PSNR, dB). When a side varies, all its hashes are listed and the result
+identifies the deterministic pair used for the channel statistics. A
+`null` match indicates missing evidence. A `null` PSNR for a decoded pair
+indicates identical pixels despite different PNG bytes. If image sizes
+differ in an overridden comparison, the output reports the hash mismatch
+and why channel differences are unavailable. These measurements are
+descriptive. A person must inspect the images to assess quality. Use the
+HTML report to see each trial's image.
+
+Use `--descriptive` for an initial Engine comparison without a threshold
+commitment. It reports total wall time, MLX peak, daemon RSS and daemon
+physical footprint for the generation phases recorded by the selected
+instances. Use the report for full per-phase distributions, including
+min–max. For a budgeted comparison, use `--thresholds FILE` and commit the
+same file before the candidate run. Image evidence has no effect on a
+performance verdict. Stored cross-precision trade-offs keep descriptive
+estimates and their trade-off label.
+
+Daemon RSS and physical footprint stay visible. Engine 0.4.x maps file
+pages and Engine 0.5.x reads into buffers, so process memory for models
+that read weights per job is not comparable across these series. For those
+models, comparisons between 0.4.x and 0.5.x withhold daemon memory ratios
+and mark any such budget inconclusive. Use MLX peak for those pairs.
 
 ## 8-bit and cross-precision comparisons
 

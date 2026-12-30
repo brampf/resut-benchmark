@@ -124,6 +124,7 @@ impl Evidence {
     pub fn collect(run: &Run, include_trial_views: bool) -> Result<Self> {
         let mut evidence = Self::default();
         let workload = &run.suite.suite.workload;
+        let staged = resut_bench_adapters::staged_model(&workload.model);
         let planned = run.planned_schedule();
         let case_for = |slot: &crate::suite::TrialSlot| -> Result<Case> {
             if slot.kind == TrialKind::ProcessCold {
@@ -262,9 +263,13 @@ impl Evidence {
                     .or_default()
                     .push(trial_view(trial, phase, exclusions));
             }
-            for (metric, observation) in
-                trial_metrics(trial, phase, provider.adapter, provider.mode)
-            {
+            for (metric, observation) in trial_metrics(
+                trial,
+                phase,
+                provider.adapter,
+                provider.mode,
+                staged.map(|model| model.steps),
+            ) {
                 evidence
                     .groups
                     .entry((
@@ -336,7 +341,7 @@ fn expected_metrics(phase: Phase, adapter: AdapterKind, mode: Mode) -> Vec<(Metr
                 metrics.extend([
                     (TextEncoding, "text_encoder"),
                     (FirstDenoisingStep, "denoising_step_01"),
-                    (LaterDenoisingStepMean, "denoising_step_02..08"),
+                    (LaterDenoisingStepMean, ""),
                     (Decoding, "vae"),
                     (EngineRunTime, "run"),
                 ]);
@@ -356,13 +361,17 @@ fn trial_metrics(
     phase: Phase,
     adapter: AdapterKind,
     mode: Mode,
+    steps: Option<u32>,
 ) -> Vec<(Metric, Option<Value>)> {
     let metrics = json!(trial.metrics);
     expected_metrics(phase, adapter, mode)
         .into_iter()
         .map(|(metric, pointer)| {
             if matches!(metric, Metric::LaterDenoisingStepMean) {
-                return (metric, later_denoising_mean(&metrics));
+                return (
+                    metric,
+                    steps.and_then(|steps| later_denoising_mean(&metrics, steps)),
+                );
             }
             let value = if pointer.starts_with('/') {
                 metrics.pointer(pointer).and_then(non_null).cloned()
@@ -385,11 +394,11 @@ fn trial_metrics(
         .collect()
 }
 
-fn later_denoising_mean(metrics: &Value) -> Option<Value> {
-    let count = u128::from(resut_bench_adapters::QWEN_TURBO_STEPS - 1);
+fn later_denoising_mean(metrics: &Value, steps: u32) -> Option<Value> {
+    let count = u128::from(steps - 1);
     let mut definition = None;
     let mut sum = 0u128;
-    for step in 2..=resut_bench_adapters::QWEN_TURBO_STEPS {
+    for step in 2..=steps {
         let stage = format!("denoising_step_{step:02}");
         let mut rows = metrics["engine"]
             .as_array()?
@@ -401,7 +410,7 @@ fn later_denoising_mean(metrics: &Value) -> Option<Value> {
         }
         sum += u128::from(measured_number(&row["observation"]["value"])?);
         row["observation"]["value"] = Value::Null;
-        row["stage"] = json!("denoising_step_02..08");
+        row["stage"] = json!(format!("denoising_step_02..{steps:02}"));
         if definition.get_or_insert_with(|| row.clone()) != &row {
             return None;
         }

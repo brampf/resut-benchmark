@@ -5,6 +5,7 @@ mod klein_pins;
 mod measurement;
 mod mock;
 mod png;
+pub use png::decode_png_rgbx;
 mod process;
 
 pub use measurement::{GenerationMeasurements, MemoryCounters, TrialMemory};
@@ -184,8 +185,7 @@ pub trait Provider {
 }
 pub use engine::{
     DaemonIdentification, EngineModelSource, EngineProvider, MAX_ENGINE_PNG_BYTES,
-    MeasurementLease, QWEN_TURBO_MODEL, QWEN_TURBO_REVISION, QWEN_TURBO_STEPS,
-    reads_weights_per_job,
+    MeasurementLease, STAGED_MODELS, reads_weights_per_job, staged_model,
 };
 pub use klein::{
     ExternalModel, KLEIN_MODEL, KLEIN_REVISION, KleinKind, KleinPaths, KleinPins, KleinProvider,

@@ -3,7 +3,8 @@
 The adapter supports Engine 0.1.x through 0.5.x with discovery revision 1,
 CLI machine revision 1 (inclusive range 1–1), and revision 1 requests,
 results and IPC reply documents. The pinned Qwen Turbo workload requires
-Engine 0.5.x and uses the same interfaces. The published revision 1 schemas
+Engine 0.5.x. The pinned FLUX 3 workload uses the same interfaces on
+Engine 0.4.x and 0.5.x. The published revision 1 schemas
 from Engine tag `v0.5.0` are copied into
 [`schemas/engine/v1/`](../../schemas/engine/v1/). The
 [source revision](../../schemas/engine/v1/SOURCE_COMMIT) and
@@ -43,7 +44,8 @@ provider discovery. 8-bit comparisons require stored runs.
 - Each suite instance specifies an executable named `resut` and its sibling
   `settings.daemon` named `resutd`. The suite also
   specifies the workload profile and the cooperating lock path.
-  Klein and Z-Image specify guidance. Qwen Turbo omits it. Relative Engine and lock paths resolve from the original suite
+  FLUX.2 Klein and Z-Image specify guidance. Qwen Turbo and FLUX 3 omit it.
+  Relative Engine and lock paths resolve from the original suite
   directory. Omit `settings.model_store` for BF16 on Engine 0.3 or later.
   Each probe and measured block starts with an empty private store and
   uses `HF_HUB_CACHE`, `HF_HOME/hub` or `~/.cache/huggingface/hub`, in that
@@ -137,7 +139,7 @@ area. The request omits guidance. The raw effective settings retain the
 Engine's reported value. Zero matches the guidance-free request. A nonzero
 value fails the settings check. The precision label requires BF16 stored
 weights for `text_encoder`, `denoiser`, `scheduler` and `vae`. The
-`pixels` post-processing entry is omitted only from this label check.
+optional `pixels` post-processing entry is omitted from this label check.
 Unknown, duplicate or missing required components fail the settings check.
 
 The inventory must report `available` before the first job and
@@ -152,6 +154,27 @@ setup. Stage timings retain that original label in raw evidence.
 These semantics use Engine v0.5.0 ADRs 0036 and 0037, the P7 validation and
 release notes, and two captured jobs.
 [Session inputs](../provenance/sessions.md#2026-12-29--m16-implementation)
+
+## FLUX 3 Image Klein
+
+The Engine-only benchmark workload pins `black-forest-labs/flux-3-image-klein`
+at `3b767ff9b5261d71645e2ec49d87d298d955238d`, BF16, `reference`,
+`flux3_flow_map` and exactly 16 steps. Omit guidance. The raw settings retain
+the reported zero. The BF16 label requires BF16 stored text encoder and
+denoiser weights and FP32 scheduler, VAE and pixels entries. The raw
+precision list preserves the reported arithmetic and accumulator types.
+The live capabilities bound each side to 256–2560 in multiples of 16 and
+the area to 4,194,304 pixels on the observed releases.
+
+The first-job and follow-up handle checks are the same as for Turbo. Each
+job reads weights per stage. Engine 0.4.x maps file pages and Engine 0.5.x
+reads directly into buffers. The latter can report
+`accelerated_fp32_products: true` in effective optimizations. Process RSS
+and physical footprint use different accounting across these versions.
+Use the MLX allocator job peak for the cross-version memory comparison.
+The reports retain the process observations.
+[Setup and suites](../../README.md#compare-flux-3-image-klein-across-engine-versions) ·
+[Session inputs](../provenance/sessions.md#2026-12-30--m17-implementation)
 
 ## Measurements and interruption
 
@@ -191,17 +214,17 @@ collection. A census with zero or multiple new identities leaves both
 daemon measurements unavailable with the count as the reason. Termination
 still uses `resut stop`, owned-tree verification and a final census.
 
-For Klein and Z-Image, the `engine` measurement list retains allocator observations, including
+For FLUX.2 Klein and Z-Image, the `engine` measurement list retains allocator observations, including
 `mlx_peak_bytes`, `mlx_model_load_peak_bytes`, end-of-job active and cached
 bytes, and the admission estimate when supplied. Each carries source
 `engine_result`, scope, and the reported Engine source, stage and observation.
 Estimates retain their reported reason and method. The OS counters cover
 process memory, while the allocator reports its own tracked allocations.
-Turbo also retains `stage_duration_ns` with its Engine source and stage
+Turbo and FLUX 3 also retain `stage_duration_ns` with its Engine source and stage
 and records a reported `model_cache_hit` count. End-of-job
 `mlx_active_bytes` includes measured zero. The first job's zero
 `mlx_model_load_peak_bytes` pertains to handle setup, and the admission
-estimate is a conservative budget charge. The Turbo projection omits both
+estimate is a conservative budget charge. The projection for these two models omits both
 from its memory evidence.
 [Turbo report metrics](../reports.md#qwen-image-21-turbo)
 

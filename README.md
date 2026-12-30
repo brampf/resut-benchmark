@@ -67,8 +67,8 @@ The normal data root is
 `~/Library/Application Support/de.brampf.resut.benchmark/`. The absolute
 `RESUT_BENCH_DATA_ROOT` override isolates examples and tests. The store
 refuses writes beyond its quota and retains committed evidence. New run
-records use revision 4, and the runner also reads revisions 2 and 3. The SQLite
-store remains at revision 3.
+records use revision 6, and the runner also reads revisions 2 through 5. The
+SQLite store uses revision 3.
 [Compatibility, storage limits and exit codes](docs/adr/0001-benchmark-contracts-v1.md)
 
 ## Workload precision
@@ -308,6 +308,51 @@ stage timing and memory by phase. The run took about six minutes on the
 reference Mac. The frozen budgets allow 10% on job time, since identical
 builds differed by up to 7% there. [Report
 details](docs/reports.md#qwen-image-21-turbo)
+
+## Compare Engine versions
+
+When both selected Engine instances have run revision 6 or later,
+comparisons show the Engine versions, effective optimizations, PNG
+repeatability and descriptive channel differences. Use `--descriptive`
+to compare recorded generation phases before choosing performance budgets.
+Inspect the PNGs in the HTML report before recording the image result.
+[Engine comparison contract](docs/reports.md#engine-comparisons-in-revision-2)
+
+### Compare FLUX 3 Image Klein across Engine versions
+
+Review the [FLUX Kommunity License v1.0](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/LICENSE.md)
+and obtain access at the [publisher's gate](https://huggingface.co/black-forest-labs/flux-3-image-klein).
+Use an authenticated Hugging Face client to download the complete pinned snapshot.
+
+```sh
+hf download black-forest-labs/flux-3-image-klein --revision 3b767ff9b5261d71645e2ec49d87d298d955238d
+```
+
+[Prepare the Engine build pairs and shared GPU lock](#pair-two-resut-engine-builds).
+Place the Engine 0.4.0 pair under `build/engines/baseline/` and the 0.5.0
+pair under `build/engines/candidate/`. The 512 × 512 smoke suite runs one
+follow-up per block. The 1024 × 1024 version suite runs two. Both use ABBA
+order, 16 steps, the same prompt and seed, a 600-second generation deadline
+and a 50% minimum free-memory screen.
+
+```sh
+suite=suites/engine-flux3-versions.toml
+"$bench" validate --suite "$suite"
+export RESUT_BENCH_DATA_ROOT="$PWD/build/engine-flux3-data"
+RESUT_BENCH_REAL=1 "$bench" run --suite "$suite"
+"$bench" report "$run_id" --format html > build/flux3-report.html
+"$bench" compare --run "$run_id" --baseline-instance baseline \
+  --candidate-instance candidate --descriptive
+```
+
+Set `run_id` to the ID returned by `run`. Run the real tier in the reference
+reviewer session. Inspect the images in the HTML report and use MLX peak
+for the cross-version memory comparison. For a verdict, pass
+`--thresholds suites/thresholds/engine-flux3.toml` to a new `run` and to
+`compare` instead of `--descriptive`. The frozen budgets allow 10% on job
+time and 5% on MLX peak.
+[Comparison details](docs/reports.md#engine-comparisons-in-revision-2) ·
+[Improvements by Engine version](docs/improvements.md)
 
 ## Z-Image recovery observation study
 

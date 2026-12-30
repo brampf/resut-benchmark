@@ -14,6 +14,7 @@ const BENCH: &str = env!("CARGO_BIN_EXE_resut-bench");
 const SUITE: &str = include_str!("../../../suites/engine-klein-builds.toml");
 const CASES: [&str; 2] = ["baseline", "candidate"];
 
+const FLUX3_SMOKE: &str = include_str!("../../../suites/engine-flux3-smoke.toml");
 const QWEN_SUITE: &str = include_str!("../../../suites/engine-qwen-turbo-builds.toml");
 
 struct Case {
@@ -28,6 +29,12 @@ impl Case {
 
     fn qwen(baseline: &str, candidate: &str) -> Self {
         let case = Self::with_suite(QWEN_SUITE, baseline, candidate, false);
+        case.use_cache(2);
+        case
+    }
+
+    fn flux3(baseline: &str, candidate: &str) -> Self {
+        let case = Self::with_suite(FLUX3_SMOKE, baseline, candidate, false);
         case.use_cache(2);
         case
     }
@@ -73,6 +80,11 @@ impl Case {
                 "minimum_free_memory_percent = 40",
                 "minimum_free_memory_percent = 0",
             )
+            .replace(
+                "minimum_free_memory_percent = 50",
+                "minimum_free_memory_percent = 0",
+            )
+            .replace("generate = 600000", "generate = 7000")
             .replace("recovery_timeout_ms = 30000", "recovery_timeout_ms = 0")
             .replace("recovery_timeout_ms = 5000", "recovery_timeout_ms = 0")
             .replace("sample_interval_ms = 10", "sample_interval_ms = 5")
@@ -1306,7 +1318,7 @@ fn checked_in_suite_resolves_paths_and_schedules_two_rounds() {
 
 #[test]
 fn qwen_turbo_completes_abba_with_reports_comparison_and_export() {
-    // The second build omits its optional handle marker and two stages.
+    // The second build omits its optional pixels entry, handle marker and two stages.
     let case = Case::qwen("qwen_ok", "qwen_missing_observations");
     let thresholds = fixture_thresholds(&case);
     fs::write(
@@ -1471,6 +1483,13 @@ mlx_peak_bytes = 0.99
 
     let (output, comparison) = compare_with_thresholds(&case, id, &thresholds);
     assert!(output.status.success(), "{comparison}");
+    assert_eq!(comparison["comparison_revision"], 2);
+    assert_eq!(comparison["images"][0]["matching_png"], true);
+    assert_eq!(
+        comparison["baseline"]["engine"]["optimizations"],
+        serde_json::json!({})
+    );
+    assert!(comparison.get("process_memory_note").is_none());
     assert_eq!(comparison["verdict"], "within_budget");
     let rows = comparison["metrics"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
@@ -1773,4 +1792,412 @@ fn qwen_stage_budgets_are_descriptive_only() {
     assert!(!output.status.success(), "{error}");
     assert_eq!(error["status"], "invalid_thresholds");
     assert!(case.log(0).is_empty());
+}
+
+fn compare_engine(case: &Case, id: &str, options: &[&str]) -> (Output, Value) {
+    json_output(
+        case.cli()
+            .args([
+                "compare",
+                "--run",
+                id,
+                "--baseline-instance",
+                "baseline",
+                "--candidate-instance",
+                "candidate",
+            ])
+            .args(options),
+    )
+}
+
+#[test]
+fn resident_engine_comparison_covers_both_generation_phases_and_legacy_replay() {
+    for candidate in ["v05_variable_image", "v05"] {
+        let case = Case::new("v04", candidate, false);
+        let thresholds = fixture_thresholds(&case);
+        fs::write(&thresholds, "thresholds_revision = 1\n[budgets.model_cold]\nmlx_peak_bytes = 0.05\n[budgets.warm]\nmlx_peak_bytes = 0.05\n").unwrap();
+        let (output, summary) = run_with_thresholds(&case, &thresholds);
+        assert!(output.status.success(), "{summary}, {}", case.log(0));
+        let id = run_id(&summary);
+        let differing = candidate == "v05_variable_image";
+        let (output, mut comparison) = compare_with_thresholds(&case, id, &thresholds);
+        assert!(output.status.success(), "{comparison}");
+        assert_eq!(comparison["comparison_revision"], 2);
+        assert_eq!(comparison["verdict"], "within_budget");
+        assert_eq!(
+            comparison["baseline"]["engine"],
+            serde_json::json!({
+                "version": "0.4.0", "optimizations": {},
+            })
+        );
+        let optimizations = if differing {
+            serde_json::json!({"fixture_optimization": true})
+        } else {
+            serde_json::json!({})
+        };
+        assert_eq!(
+            comparison["candidate"]["engine"],
+            serde_json::json!({
+                "version": "0.5.0", "optimizations": optimizations,
+            })
+        );
+        let image = &comparison["images"][0];
+        assert_eq!(image["baseline"]["one_png_hash"], true);
+        assert_eq!(image["candidate"]["one_png_hash"], !differing);
+        assert_eq!(image["matching_png"], !differing);
+        assert_eq!(image.get("difference").is_some(), differing);
+        if differing {
+            // Only model-cold emits the alternate PNG. Both phases contribute.
+            assert_eq!(
+                image["candidate"]["png_hashes"].as_array().unwrap().len(),
+                2
+            );
+            assert!(
+                image["difference"]["max_absolute_channel_difference"]
+                    .as_u64()
+                    .unwrap()
+                    > 0
+            );
+        }
+
+        let (output, descriptive) = compare_engine(&case, id, &["--descriptive"]);
+        assert!(output.status.success(), "{descriptive}");
+        assert!(descriptive.get("verdict").is_none());
+        assert!(descriptive.get("process_memory_note").is_none());
+        assert_eq!(descriptive["images"], comparison["images"]);
+        let rows = descriptive["metrics"].as_array().unwrap();
+        assert_eq!(rows.len(), 8);
+        for phase in ["model_cold", "warm"] {
+            for metric in [
+                "wall_time",
+                "mlx_peak_bytes",
+                "daemon_rss",
+                "daemon_physical_footprint",
+            ] {
+                let row = rows
+                    .iter()
+                    .find(|row| row["phase"] == phase && row["metric"] == metric)
+                    .unwrap();
+                assert_eq!(row["baseline_n"], 2);
+                assert_eq!(row["candidate_n"], 2);
+                assert!(row["ratio_interval"].is_array(), "{row}");
+            }
+        }
+
+        if differing {
+            // These resident records use the same trial layout in revision 5.
+            let db =
+                rusqlite::Connection::open(case.temp.path().join("bench-data/store/index.sqlite3"))
+                    .unwrap();
+            assert_eq!(db.execute(
+                "UPDATE runs SET metadata = json_set(metadata, '$.run_revision', 5) WHERE id = ?1",
+                [id],
+            ).unwrap(), 1);
+            let (output, older) = compare_with_thresholds(&case, id, &thresholds);
+            assert!(output.status.success(), "{older}");
+            comparison["comparison_revision"] = serde_json::json!(1);
+            for field in ["images", "image_review"] {
+                comparison.as_object_mut().unwrap().remove(field);
+            }
+            for side in ["baseline", "candidate"] {
+                comparison[side].as_object_mut().unwrap().remove("engine");
+            }
+            assert_eq!(older, comparison);
+            let (output, refusal) = compare_engine(&case, id, &["--descriptive"]);
+            assert_eq!(output.status.code(), Some(1));
+            assert_eq!(refusal["status"], "invalid_comparison");
+            assert!(
+                refusal["detail"]
+                    .as_str()
+                    .unwrap()
+                    .contains("run revision 6 or later")
+            );
+        }
+    }
+}
+
+#[test]
+fn flux3_compares_versions_images_and_job_phases() {
+    let case = Case::flux3("flux3_baseline", "flux3_candidate");
+    let thresholds = fixture_thresholds(&case);
+    fs::write(&thresholds, "thresholds_revision = 1\n[budgets.first_job]\nmlx_peak_bytes = 0.1\n[budgets.follow_up_job]\nmlx_peak_bytes = 0.1\n").unwrap();
+    let (output, summary) = run_with_thresholds(&case, &thresholds);
+    assert!(output.status.success(), "{summary}, {}", case.log(0));
+    let id = run_id(&summary);
+    let run = case.show(id);
+    assert_eq!(run["run_revision"], 6);
+    let order: Vec<_> = run["schedule"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|block| block["instance_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(order, ["baseline", "candidate", "candidate", "baseline"]);
+    let trials = run["trials"].as_array().unwrap();
+    assert_eq!(trials.len(), 12);
+    for trial in trials
+        .iter()
+        .filter(|trial| trial["engine_phase"] != "process_cold")
+    {
+        assert_eq!(trial["status"], "ok");
+        assert_eq!(trial["effective_settings"]["precision"], "bf16");
+        assert!(trial["effective_settings"].get("guidance").is_none());
+        let metrics = trial["metrics"]["engine"].as_array().unwrap();
+        let value = |name| {
+            metrics.iter().find(|row| row["metric"] == name).unwrap()["observation"]["value"]
+                .clone()
+        };
+        assert_eq!(value("mlx_active_bytes").as_f64(), Some(0.0));
+        assert_eq!(
+            value("model_cache_hit").as_u64(),
+            Some(u64::from(trial["engine_phase"] == "follow_up_job"))
+        );
+    }
+    let (output, report) = json_output(case.cli().args(["report", id, "--format", "json"]));
+    assert!(output.status.success(), "{report}");
+    assert!(
+        report["comparability"]
+            .to_string()
+            .contains("mean of steps 2 through 16")
+    );
+    assert!(
+        report["comparability"]
+            .to_string()
+            .contains("maps file pages")
+    );
+    let summaries = report["summaries"].as_array().unwrap();
+    let later: Vec<_> = summaries
+        .iter()
+        .filter(|row| row["metric"] == "later_denoising_step_mean")
+        .collect();
+    assert_eq!(later.len(), 4);
+    for row in later {
+        assert_eq!(row["measurement"]["stage"], "denoising_step_02..16");
+        assert_eq!(row["distribution"]["median"].as_f64(), Some(90.0));
+    }
+
+    let (output, comparison) =
+        compare_engine(&case, id, &["--thresholds", thresholds.to_str().unwrap()]);
+    assert!(output.status.success(), "{comparison}");
+    assert_eq!(comparison["comparison_revision"], 2);
+    assert_eq!(comparison["verdict"], "within_budget");
+    assert_eq!(
+        comparison["baseline"]["engine"],
+        serde_json::json!({"version": "0.4.0", "optimizations": {}})
+    );
+    assert_eq!(
+        comparison["candidate"]["engine"],
+        serde_json::json!({
+            "version": "0.5.0", "optimizations": {"accelerated_fp32_products": true},
+        })
+    );
+    assert_eq!(comparison["metrics"].as_array().unwrap().len(), 2);
+    for row in comparison["metrics"].as_array().unwrap() {
+        assert_eq!(row["baseline_n"], 2);
+        assert_eq!(row["candidate_n"], 2);
+    }
+
+    let images = &comparison["images"][0];
+    assert_eq!(images["case"]["seed"], 42);
+    assert_eq!(images["baseline"]["one_png_hash"], true);
+    assert_eq!(images["candidate"]["one_png_hash"], true);
+    assert_eq!(images["matching_png"], false);
+    let diff = &images["difference"];
+    assert_eq!(diff["max_absolute_channel_difference"], 3);
+    assert_eq!(
+        diff["mean_absolute_channel_difference"].as_f64(),
+        Some(4.0 / 3.0)
+    );
+    let psnr = diff["psnr_db"].as_f64().unwrap();
+    assert!((psnr - 42.901).abs() < 0.002, "{psnr}");
+    assert!(
+        comparison["image_review"]
+            .as_str()
+            .unwrap()
+            .contains("must inspect")
+    );
+
+    let bundle = case.temp.path().join("flux3-bundle");
+    let (output, result) = json_output(
+        case.cli()
+            .args([
+                "export",
+                id,
+                "--format",
+                "evidence-bundle",
+                "--trial",
+                "2",
+                "--output",
+            ])
+            .arg(&bundle),
+    );
+    assert!(output.status.success(), "{result}");
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(bundle.join("bundle.json")).unwrap()).unwrap();
+    assert!(
+        manifest["measurements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["metric"] == "stage_duration_ns" && row["stage"] == "denoising_step_16")
+    );
+    let (output, result) = json_output(case.cli().arg("verify-bundle").arg(&bundle));
+    assert!(output.status.success(), "{result}");
+
+    let (output, descriptive) = compare_engine(&case, id, &["--descriptive"]);
+    assert!(output.status.success(), "{descriptive}");
+    assert!(descriptive.get("verdict").is_none());
+    assert!(descriptive.get("commitment").is_none());
+    assert_eq!(descriptive["images"], comparison["images"]);
+    let memory: Vec<_> = descriptive["metrics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| {
+            matches!(
+                row["metric"].as_str(),
+                Some("daemon_rss" | "daemon_physical_footprint")
+            )
+        })
+        .collect();
+    assert_eq!(memory.len(), 4);
+    for row in memory {
+        assert!(
+            row["reason"]
+                .as_str()
+                .unwrap()
+                .contains("Use the MLX allocator peak")
+        );
+        assert!(row["baseline_median"].is_number() && row["candidate_median"].is_number());
+        assert!(row["relative_delta"].is_null() && row["ratio_interval"].is_null());
+    }
+}
+
+#[test]
+fn flux3_compares_identical_images_without_thresholds() {
+    let case = Case::flux3("flux3_baseline", "flux3_identical");
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+    let id = run_id(&summary);
+    let (output, comparison) = compare_engine(&case, id, &["--descriptive"]);
+    assert!(output.status.success(), "{comparison}");
+    assert_eq!(comparison["images"][0]["matching_png"], true);
+    assert!(comparison["images"][0].get("difference").is_none());
+    let thresholds = fixture_thresholds(&case);
+    let (output, error) =
+        compare_engine(&case, id, &["--thresholds", thresholds.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(error["status"], "thresholds_not_recorded");
+}
+
+#[test]
+fn flux3_compare_lists_all_hashes_when_one_side_varies() {
+    let case = Case::flux3("flux3_baseline", "flux3_variable");
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+    let (output, comparison) = compare_engine(&case, run_id(&summary), &["--descriptive"]);
+    assert!(output.status.success(), "{comparison}");
+    let images = &comparison["images"][0];
+    assert_eq!(images["baseline"]["one_png_hash"], true);
+    assert_eq!(images["candidate"]["one_png_hash"], false);
+    assert_eq!(
+        images["candidate"]["png_hashes"].as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(images["matching_png"], false);
+    let diff = &images["difference"];
+    assert_eq!(diff["baseline_sha256"], images["baseline"]["png_hashes"][0]);
+    assert_ne!(diff["baseline_sha256"], diff["candidate_sha256"]);
+    assert_eq!(diff["max_absolute_channel_difference"], 3);
+}
+
+#[test]
+fn flux3_compare_refuses_inconsistent_effective_optimizations() {
+    let case = Case::flux3("flux3_baseline", "flux3_inconsistent");
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+    let (output, error) = compare_engine(&case, run_id(&summary), &["--descriptive"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(error["status"], "inconsistent_optimizations");
+    assert!(error["detail"].as_str().unwrap().contains("candidate"));
+}
+
+#[test]
+fn flux3_rejects_unverified_versions_and_nonconforming_suites() {
+    let old = Case::flux3("flux3_old", "flux3_candidate");
+    let (output, error) = old.run();
+    assert_eq!(output.status.code(), Some(3), "{error}");
+    assert_eq!(error["status"], "incompatible_version");
+    assert!(
+        error["detail"]
+            .as_str()
+            .unwrap()
+            .contains("flux-3-image-klein requires Engine 0.4.x")
+    );
+    assert!(!old.log(0).contains("start ") && !old.log(1).contains("start "));
+
+    let case = Case::flux3("flux3_baseline", "flux3_candidate");
+    let valid = fs::read_to_string(&case.suite).unwrap();
+    for (from, to, detail) in [
+        (
+            "steps = 16",
+            "steps = 16\nguidance = 0.0",
+            "omitted guidance",
+        ),
+        ("steps = 16", "steps = 15", "16 steps"),
+        ("bf16", "u8", "BF16"),
+        ("reference", "optimized", "profile reference"),
+        (
+            "flux3_flow_map",
+            "provider_default",
+            "scheduler flux3_flow_map",
+        ),
+        ("flux-3-image-klein", "flux-3-image-kleinn", "revision"),
+        (
+            "3b767ff9b5261d71645e2ec49d87d298d955238d",
+            "wrong",
+            "revision",
+        ),
+        ("resut-engine", "mflux", "Engine-only"),
+        ("resut-engine", "diffusers", "Engine-only"),
+        (
+            "on_recovery_failure = \"refuse\"",
+            "on_recovery_failure = \"record\"\nstudy_sample_interval_ms = 250",
+            "Engine-only",
+        ),
+    ] {
+        fs::write(&case.suite, valid.replacen(from, to, 1)).unwrap();
+        let (output, error) = case.run();
+        assert_eq!(output.status.code(), Some(2), "{error}");
+        assert!(
+            error["detail"].as_str().unwrap().contains(detail),
+            "{error}"
+        );
+    }
+    assert!(case.log(0).is_empty() && case.log(1).is_empty());
+}
+
+#[test]
+fn flux3_checks_geometry_and_preserves_unexpected_precision_components() {
+    let case = Case::flux3("flux3_baseline", "flux3_candidate");
+    let suite = fs::read_to_string(&case.suite).unwrap();
+    fs::write(&case.suite, suite.replace("width = 512", "width = 513")).unwrap();
+    let (output, summary) = case.run();
+    assert_eq!(output.status.code(), Some(3), "{summary}");
+    assert!(!case.log(0).contains("generate "));
+
+    let case = Case::flux3("flux3_wrong_weights", "flux3_candidate");
+    let (output, summary) = case.run();
+    assert_eq!(output.status.code(), Some(1), "{summary}");
+    let run = case.show(run_id(&summary));
+    let failed = run["trials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|trial| trial["status"] == "settings_mismatch")
+        .unwrap();
+    assert_eq!(
+        failed["effective_settings"]["precision"][3]["weights"],
+        "bf16"
+    );
 }

@@ -20,6 +20,11 @@ const Z_MODEL: &str = resut_bench_adapters::Z_IMAGE_MODEL;
 const Z_REVISION: &str = resut_bench_adapters::Z_IMAGE_REVISION;
 const PNG: &[u8] = include_bytes!("../../../../tests/fixtures/engine/solid-512.png");
 
+const QWEN_MODEL: &str = "Qwen/Qwen-Image-2.1-Turbo";
+const QWEN_REVISION: &str = "fc13ba1986fcb905854dc8de2f52eee395f49b5b";
+const FLUX3_MODEL: &str = "black-forest-labs/flux-3-image-klein";
+const FLUX3_REVISION: &str = "3b767ff9b5261d71645e2ec49d87d298d955238d";
+
 fn qwen_document(field: &str) -> Value {
     let capture: Value = serde_json::from_str(include_str!(
         "../../../../tests/fixtures/engine/qwen-turbo.json"
@@ -30,6 +35,9 @@ fn qwen_document(field: &str) -> Value {
 
 fn version(scenario: &str) -> &str {
     match scenario {
+        "flux3_old" => "0.3.0",
+        "flux3_baseline" => "0.4.0",
+        scenario if scenario.starts_with("flux3_") => "0.5.0",
         "qwen_old" => "0.4.0",
         "qwen_future" => "0.6.0",
         scenario if scenario.starts_with("qwen_") => "0.5.0",
@@ -42,7 +50,7 @@ fn version(scenario: &str) -> &str {
         | "receipts"
         | "receipts_slow_generate"
         | "slow_explicit_probe" => "0.4.0",
-        "v05" | "v05_retired" | "v05_retired_only" => "0.5.0",
+        "v05" | "v05_retired" | "v05_retired_only" | "v05_variable_image" => "0.5.0",
         "new_version" => "0.6.0",
         "wide_minor" => "0.50.0",
         "new_major" => "1.5.0",
@@ -119,30 +127,104 @@ fn ipc(reply: Value) -> Value {
     document
 }
 
-fn fixture_png(scenario: &str) -> (&'static [u8], u32) {
+fn fixture_png(scenario: &str, first: bool) -> (&'static [u8], u32) {
     if scenario.starts_with("qwen_") {
         (
             include_bytes!("../../../../tests/fixtures/engine/solid-640.png"),
             640,
+        )
+    } else if scenario.starts_with("flux3_") {
+        let png: &[u8] = if matches!(scenario, "flux3_baseline" | "flux3_identical")
+            || (scenario == "flux3_variable" && first)
+        {
+            include_bytes!("../../../../tests/fixtures/engine/flux3-baseline.png")
+        } else {
+            include_bytes!("../../../../tests/fixtures/engine/flux3-candidate.png")
+        };
+        (png, 512)
+    } else if scenario == "v05_variable_image" && first {
+        (
+            include_bytes!("../../../../tests/fixtures/engine/flux3-candidate.png"),
+            512,
         )
     } else {
         (PNG, 512)
     }
 }
 
-fn artifact(scenario: &str) -> Value {
-    let (png, size) = fixture_png(scenario);
+fn artifact(scenario: &str, first: bool) -> Value {
+    let (png, size) = fixture_png(scenario, first);
     json!({
         "id": "image-fixture", "media_type": "image/png", "size_bytes": png.len(),
         "sha256": digest(png), "image": {"width": size, "height": size}
     })
 }
 
+fn flux3_result(request: &Value, scenario: &str, first: bool) -> (Value, Value) {
+    let weights = ["bf16", "bf16", "f32", "f32", "f32"];
+    let mut precision: Vec<_> = ["text_encoder", "denoiser", "scheduler", "vae", "pixels"]
+        .into_iter().zip(weights)
+        .map(|(component, weights)| json!({
+            "component": component, "weights": weights, "arithmetic": "f32", "accumulator": "f32",
+        }))
+        .collect();
+    if scenario == "flux3_wrong_weights" {
+        precision[3]["weights"] = json!("bf16");
+    }
+    let accelerated = scenario != "flux3_baseline" && !(scenario == "flux3_inconsistent" && first);
+    let optimizations = if accelerated {
+        json!({"accelerated_fp32_products": true})
+    } else {
+        json!({})
+    };
+    let settings = json!({
+        "model": FLUX3_MODEL, "revision": FLUX3_REVISION,
+        "width": request["width"], "height": request["height"], "seed": request["seed"],
+        "profile": "reference", "steps": 16, "guidance": 0.0, "scheduler": "flux3_flow_map",
+        "hardware_path": "apple_metal_mlx", "precision": precision, "optimizations": optimizations,
+    });
+    let stage = |stage: &str, value, source: &str| {
+        json!({
+            "metric": "stage_duration_ns", "unit": "nanoseconds", "stage": stage, "source": source,
+            "observation": {"availability": "measured", "value": value,
+                            "method": {"aggregation": "duration", "clock": "host_monotonic"}},
+        })
+    };
+    let mut measurements = vec![
+        json!({
+            "metric": "mlx_active_bytes", "unit": "bytes", "source": "mlx_allocator",
+            "observation": {"availability": "measured", "value": 0.0,
+                            "method": {"aggregation": "instant", "clock": "host_monotonic"}},
+        }),
+        json!({
+            "metric": "mlx_peak_bytes", "unit": "bytes", "source": "mlx_allocator",
+            "observation": {"availability": "measured", "value": 2000.0,
+                            "method": {"aggregation": "high_water", "clock": "host_monotonic"}},
+        }),
+        json!({
+            "metric": "model_cache_hit", "unit": "count", "source": "resut_daemon", "stage": "model_load",
+            "observation": {"availability": "measured", "value": u8::from(!first),
+                            "method": {"aggregation": "instant", "clock": "none"}},
+        }),
+        stage("text_encoder", 100, "resut_pipeline"),
+        stage("vae", 100, "resut_pipeline"),
+        stage("run", 2000, "resut_daemon"),
+    ];
+    measurements.extend((1..=16).map(|step| {
+        stage(
+            &format!("denoising_step_{step:02}"),
+            step * 10,
+            "resut_pipeline",
+        )
+    }));
+    (settings, json!(measurements))
+}
+
 fn result(request: Value, daemon: &Path, scenario: &str, first: bool) -> Value {
     let mut document = example("generation-result", "succeeded");
     document["engine"] = build(daemon);
     let outcome = &mut document["outcome"];
-    outcome["outputs"] = json!([artifact(scenario)]);
+    outcome["outputs"] = json!([artifact(scenario, first)]);
     if scenario.starts_with("qwen_") {
         let captured = qwen_document(if first {
             "first_result"
@@ -156,6 +238,9 @@ fn result(request: Value, daemon: &Path, scenario: &str, first: bool) -> Value {
             "qwen_nonzero_guidance" => settings["guidance"] = json!(1.0),
             "qwen_mixed_weights" => settings["precision"][3]["weights"] = json!("f32"),
             "qwen_unknown_component" => settings["precision"][4]["component"] = json!("extra"),
+            "qwen_missing_observations" => {
+                settings["precision"].as_array_mut().unwrap().pop();
+            }
             "qwen_missing_component" => {
                 settings["precision"].as_array_mut().unwrap().remove(0);
             }
@@ -190,12 +275,21 @@ fn result(request: Value, daemon: &Path, scenario: &str, first: bool) -> Value {
         }
         return document;
     }
+    if scenario.starts_with("flux3_") {
+        let (settings, measurements) = flux3_result(&request, scenario, first);
+        outcome["effective_settings"] = settings;
+        outcome["measurements"] = measurements;
+        return document;
+    }
     let settings = &mut outcome["effective_settings"];
     for field in ["model", "revision", "width", "height", "seed", "profile"] {
         settings[field] = request[field].clone();
     }
     for field in ["steps", "guidance", "scheduler"] {
         settings[field] = request["parameters"][field].clone();
+    }
+    if scenario == "v05_variable_image" {
+        settings["optimizations"] = json!({"fixture_optimization": true});
     }
     let component = |name: &str, weights: &str| json!({"component": name, "weights": weights, "arithmetic": "bf16", "accumulator": "f32"});
     match scenario {
@@ -454,6 +548,19 @@ fn fixture_cli() {
                 assert!(cache_store);
                 capabilities["models"] = json!([qwen_document("capability")]);
             }
+            if scenario.starts_with("flux3_") {
+                assert!(cache_store);
+                let mut model = qwen_document("capability");
+                model["model"] = json!(FLUX3_MODEL);
+                model["revision"] = json!(FLUX3_REVISION);
+                model["schedulers"] = json!(["flux3_flow_map"]);
+                model["steps"] = json!({"min": 16, "max": 16});
+                model["width"]["multiple_of"] = json!(16);
+                model["height"]["multiple_of"] = json!(16);
+                model["max_prompt_tokens"] = json!(8192);
+                model["installed_precisions"][0]["admissible_max_square"] = json!(2048);
+                capabilities["models"] = json!([model]);
+            }
             capabilities
         }
         "start" => {
@@ -578,6 +685,8 @@ fn fixture_cli() {
                         "follow_up_inventory"
                     },
                 )]
+            } else if scenario.starts_with("flux3_") {
+                vec![model(FLUX3_MODEL, FLUX3_REVISION, !resident.is_empty())]
             } else if scenario == "study_switch" {
                 // Both models can become resident; Z-Image evicts Klein when loaded.
                 vec![
@@ -623,15 +732,22 @@ fn fixture_cli() {
             assert_eq!(request["request_revision"], 1);
             let first = !runtime.join("resident").exists();
             if scenario.starts_with("qwen_") {
-                assert_eq!(request["model"], resut_bench_adapters::QWEN_TURBO_MODEL);
-                assert_eq!(
-                    request["revision"],
-                    resut_bench_adapters::QWEN_TURBO_REVISION
-                );
+                assert_eq!(request["model"], QWEN_MODEL);
+                assert_eq!(request["revision"], QWEN_REVISION);
                 assert_eq!(
                     request["parameters"],
                     json!({
                         "steps":8, "precision":"bf16", "scheduler":"qwen_image_euler"
+                    })
+                );
+                fs::write(runtime.join("resident"), b"verified handle").unwrap();
+            } else if scenario.starts_with("flux3_") {
+                assert_eq!(request["model"], FLUX3_MODEL);
+                assert_eq!(request["revision"], FLUX3_REVISION);
+                assert_eq!(
+                    request["parameters"],
+                    json!({
+                        "steps": 16, "precision": "bf16", "scheduler": "flux3_flow_map",
                     })
                 );
                 fs::write(runtime.join("resident"), b"verified handle").unwrap();
@@ -655,13 +771,20 @@ fn fixture_cli() {
                     fs::write(runtime.join("resident"), b"loaded").unwrap();
                 }
             }
+            if matches!(scenario.as_str(), "flux3_variable" | "v05_variable_image") {
+                fs::write(
+                    runtime.join("first-image"),
+                    if first { "yes" } else { "no" },
+                )
+                .unwrap();
+            }
             let path = data.join("objects/image-fixture.png");
             fs::write(
                 path,
                 if matches!(scenario.as_str(), "tamper" | "lease_tamper") {
                     b"corrupt"
                 } else {
-                    fixture_png(&scenario).0
+                    fixture_png(&scenario, first).0
                 },
             )
             .unwrap();
@@ -669,7 +792,9 @@ fn fixture_cli() {
         }
         "artifact" if subcommand == "inspect" => {
             assert_eq!(operand, "image-fixture");
-            ipc(json!({"kind": "artifact", "artifact": artifact(&scenario)}))
+            let first = matches!(scenario.as_str(), "flux3_variable" | "v05_variable_image")
+                && fs::read_to_string(runtime.join("first-image")).unwrap() == "yes";
+            ipc(json!({"kind": "artifact", "artifact": artifact(&scenario, first)}))
         }
         "stop" => {
             if let Ok(pid) = fs::read_to_string(runtime.join("holder-pid")) {

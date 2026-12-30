@@ -23,6 +23,27 @@ unsafe extern "C" {
     fn CGImageGetHeight(image: Ref) -> usize;
     fn CGImageGetDataProvider(image: Ref) -> Ref;
     fn CGDataProviderCopyData(provider: Ref) -> Ref;
+    static kCGColorSpaceSRGB: Ref;
+    fn CGColorSpaceCreateWithName(name: Ref) -> Ref;
+    fn CGBitmapContextCreate(
+        data: *mut c_void,
+        width: usize,
+        height: usize,
+        bits_per_component: usize,
+        bytes_per_row: usize,
+        space: Ref,
+        bitmap_info: u32,
+    ) -> Ref;
+    fn CGContextDrawImage(context: Ref, rect: Rect, image: Ref);
+}
+
+// CGRect on the supported 64-bit macOS targets.
+#[repr(C)]
+struct Rect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
 }
 
 struct Owned(Ref);
@@ -51,6 +72,10 @@ fn malformed() -> Fault {
 }
 
 pub(crate) fn decode(bytes: &[u8], width: u32, height: u32) -> Result<(), Fault> {
+    decoded_image(bytes, width, height).map(drop)
+}
+
+fn decoded_image(bytes: &[u8], width: u32, height: u32) -> Result<Owned, Fault> {
     let mut header = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
     header.extend(width.to_be_bytes());
     header.extend(height.to_be_bytes());
@@ -83,6 +108,39 @@ pub(crate) fn decode(bytes: &[u8], width: u32, height: u32) -> Result<(), Fault>
         {
             return Err(malformed());
         }
+        Ok(image)
     }
-    Ok(())
+}
+
+/// Decode an Engine PNG into opaque sRGB bytes with a padding byte after each pixel.
+pub fn decode_png_rgbx(bytes: &[u8], width: u32, height: u32) -> Result<Vec<u8>, Fault> {
+    let image = decoded_image(bytes, width, height)?;
+    let stride = width as usize * 4;
+    let mut pixels = vec![0; stride * height as usize];
+    // SAFETY: the context borrows the live, correctly sized pixel buffer and drops
+    // before it. The color space and image are owned Create references.
+    unsafe {
+        let color = Owned::new(CGColorSpaceCreateWithName(kCGColorSpaceSRGB))?;
+        // kCGBitmapByteOrder32Big | kCGImageAlphaNoneSkipLast (R, G, B, padding).
+        let context = Owned::new(CGBitmapContextCreate(
+            pixels.as_mut_ptr().cast(),
+            width as usize,
+            height as usize,
+            8,
+            stride,
+            color.0,
+            (4 << 12) | 5,
+        ))?;
+        CGContextDrawImage(
+            context.0,
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: f64::from(width),
+                height: f64::from(height),
+            },
+            image.0,
+        );
+    }
+    Ok(pixels)
 }

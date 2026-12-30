@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add comparison revision 2 for Engine pairs with run revision 6 or later.
+  Report versions, effective optimizations and descriptive PNG differences.
+  Support threshold-free comparisons of recorded generation phases.
+- Measure pinned FLUX 3 Image Klein on Engine 0.4.x and 0.5.x with two
+  ABBA suites. Keep daemon memory observations and use MLX peak to compare
+  memory for models that read weights per job across those series. Track
+  reviewer-confirmed measurements by Engine version. Add the approved
+  FLUX 3 performance budgets.
+
 - Record the Engine's end-of-job allocator cache in benchmark runs and
   publish it under the existing `mlx_cached_bytes` metric.
 

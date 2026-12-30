@@ -1,6 +1,7 @@
 mod compare;
 mod footprint;
 mod g2;
+mod image_comparison;
 mod samples;
 
 pub(crate) use compare::{Selection, compare};
@@ -24,6 +25,21 @@ const PRECISION_TRADE_OFF: &str = "Cross-precision trade-off · descriptive resu
 struct Run {
     record: RunRecord,
     suite: LoadedSuite,
+}
+
+const STAGED_PROCESS_MEMORY: &str = "Engine 0.4.x and 0.5.x process RSS and physical footprint are not comparable for models that read weights per job. Engine 0.4.x maps file pages and Engine 0.5.x reads into buffers, which changes process accounting. Use the MLX allocator peak for the cross-version memory comparison.";
+
+fn engine_version(provider: &ProviderIdentity) -> Option<&str> {
+    provider.engine_build.as_ref()?["engine_version"].as_str()
+}
+
+fn mixed_weight_loading<'a>(versions: impl Iterator<Item = &'a str>) -> bool {
+    let (mut mapped, mut buffered) = (false, false);
+    for version in versions {
+        mapped |= version.starts_with("0.4.");
+        buffered |= version.starts_with("0.5.");
+    }
+    mapped && buffered
 }
 
 impl Run {
@@ -130,11 +146,11 @@ impl Run {
             );
         }
         if self.record.run_revision >= 6
-            && resut_bench_adapters::reads_weights_per_job(&suite.workload.model)
+            && let Some(model) = resut_bench_adapters::staged_model(&suite.workload.model)
         {
             labels.extend([
                 "First job after daemon start and follow-up jobs are reported separately. Each total includes weight reads. A follow-up job saves only model handle setup.".into(),
-                "Text encoding, the first denoising step and decoding each begin by reading that stage's weights. Engine stage timings include those reads and cannot isolate them. The later-step value is the mean of steps 2 through 8 per job.".into(),
+                format!("Text encoding, the first denoising step and decoding each begin by reading that stage's weights. Engine stage timings include those reads and cannot isolate them. The later-step value is the mean of steps 2 through {} per job.", model.steps),
             ]);
         }
         if self.suite.suite.aa_control {
@@ -220,11 +236,18 @@ pub(crate) fn report(store: &Store, id: &str, html: bool, mut out: impl Write) -
         .map(|((instance, key), samples)| samples.summarize(instance, key))
         .collect();
     let g2_comparison = g2::comparisons(&run.record, &workload, &summaries);
+    let mut comparability = run.labels();
+    if run.record.run_revision >= 6
+        && resut_bench_adapters::reads_weights_per_job(&run.suite.suite.workload.model)
+        && mixed_weight_loading(run.record.providers.iter().filter_map(engine_version))
+    {
+        comparability.push(STAGED_PROCESS_MEMORY.into());
+    }
     let document = Report {
         report_revision: 1,
         p95_min_samples: Distribution::P95_MIN_SAMPLES,
         threshold_commitment: serde_json::to_value(store.threshold_commitment(id)?)?,
-        comparability: run.labels(),
+        comparability,
         workload,
         identities: run.record.providers.iter().map(identity).collect(),
         counts: [

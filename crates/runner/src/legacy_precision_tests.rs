@@ -176,7 +176,7 @@ fn stored_precision_pairs_keep_their_reports_and_comparisons() {
                     baseline: baseline.into(),
                     candidate: candidate.into(),
                 },
-                path
+                Some(path)
             )
             .unwrap()
         )
