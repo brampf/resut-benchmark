@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Measure pinned FLUX 3 Image Klein on Engine 0.4.x and 0.5.x with two
+  ABBA suites. Comparison revision 2 shows effective optimizations and
+  descriptive PNG differences, with an image review requirement. Keep
+  daemon memory observations and direct cross-version memory comparisons
+  to MLX peak. Track reviewer-confirmed measurements by Engine version.
+
 - Record the Engine's end-of-job allocator cache in benchmark runs and
   publish it under the existing `mlx_cached_bytes` metric.
 

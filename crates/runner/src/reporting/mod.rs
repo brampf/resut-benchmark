@@ -1,6 +1,7 @@
 mod compare;
 mod footprint;
 mod g2;
+mod image_comparison;
 mod samples;
 
 pub(crate) use compare::{Selection, compare};
@@ -24,6 +25,14 @@ const PRECISION_TRADE_OFF: &str = "Cross-precision trade-off · descriptive resu
 struct Run {
     record: RunRecord,
     suite: LoadedSuite,
+}
+
+const STAGED_PROCESS_MEMORY: &str = "Engine 0.4.x and 0.5.x process RSS and physical footprint are not comparable for models that read weights per job. Engine 0.4.x maps file pages and Engine 0.5.x reads into buffers, which changes process accounting. Use the MLX allocator peak for the cross-version memory comparison.";
+
+fn version_evidence(run: &Run) -> bool {
+    run.record.run_revision >= 6
+        && resut_bench_adapters::staged_model(&run.suite.suite.workload.model)
+            .is_some_and(|model| model.version_comparison)
 }
 
 impl Run {
@@ -130,12 +139,15 @@ impl Run {
             );
         }
         if self.record.run_revision >= 6
-            && resut_bench_adapters::reads_weights_per_job(&suite.workload.model)
+            && let Some(model) = resut_bench_adapters::staged_model(&suite.workload.model)
         {
             labels.extend([
                 "First job after daemon start and follow-up jobs are reported separately. Each total includes weight reads. A follow-up job saves only model handle setup.".into(),
-                "Text encoding, the first denoising step and decoding each begin by reading that stage's weights. Engine stage timings include those reads and cannot isolate them. The later-step value is the mean of steps 2 through 8 per job.".into(),
+                format!("Text encoding, the first denoising step and decoding each begin by reading that stage's weights. Engine stage timings include those reads and cannot isolate them. The later-step value is the mean of steps 2 through {} per job.", model.steps),
             ]);
+            if model.version_comparison {
+                labels.push(STAGED_PROCESS_MEMORY.into());
+            }
         }
         if self.suite.suite.aa_control {
             labels.push("A/A control declared by suite".into());

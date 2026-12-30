@@ -1,8 +1,9 @@
 use super::{
-    PRECISION_TRADE_OFF, Run,
+    PRECISION_TRADE_OFF, Run, STAGED_PROCESS_MEMORY,
     footprint::block_footprint,
-    identity, same,
+    identity, image_comparison, same,
     samples::{Evidence, Key, Samples},
+    version_evidence,
 };
 use crate::{
     bench_error::{Error, Result},
@@ -14,7 +15,10 @@ use crate::{
 use resut_bench_reporting::{Bootstrap, Case, Estimate, Identity, Metric, Phase, Verdict};
 use serde::Serialize;
 use serde_json::Value;
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 pub(crate) enum Selection {
     Within {
@@ -40,8 +44,10 @@ pub(crate) struct Comparison {
     comparability_override: bool,
     compatibility_issues: Vec<&'static str>,
     same_commit_instrumentation_pair: bool,
-    thresholds: ThresholdFile,
-    commitment: ThresholdCommitment,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thresholds: Option<ThresholdFile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commitment: Option<ThresholdCommitment>,
     candidate_first_measured_at_unix_ms: u64,
     bootstrap: Bootstrap,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -49,6 +55,12 @@ pub(crate) struct Comparison {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verdict: Option<Verdict>,
     metrics: Vec<MetricVerdict>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image_review: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    images: Option<Vec<image_comparison::ImageComparison>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    process_memory_note: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -61,6 +73,14 @@ struct Side {
     environment: Value,
     workload: Value,
     host_policy: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    engine: Option<EngineEvidence>,
+}
+
+#[derive(Serialize)]
+struct EngineEvidence {
+    version: Value,
+    optimizations: Option<Value>,
 }
 
 impl Side {
@@ -106,6 +126,7 @@ impl Side {
             workload,
             host_policy: serde_json::json!(run.record.host_policy),
             comparability,
+            engine: None,
         })
     }
 }
@@ -133,7 +154,11 @@ struct MetricVerdict {
     estimate: Estimate,
 }
 
-pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Result<Comparison> {
+pub(crate) fn compare(
+    store: &Store,
+    selection: Selection,
+    path: Option<&Path>,
+) -> Result<Comparison> {
     let (baseline_id, candidate_id, baseline, candidate, allow_incompatible) = match &selection {
         Selection::Within {
             run,
@@ -185,9 +210,52 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
         ));
     }
 
-    let (file, thresholds) = ThresholdFile::read(path)?;
+    let modern = version_evidence(&baseline_run) && version_evidence(candidate_run);
+    if path.is_none() && !modern {
+        return Err(Error::new(
+            "invalid_comparison",
+            "descriptive comparison requires two revision 6 or later FLUX 3 runs or instances",
+        ));
+    }
+    let threshold_input = path.map(ThresholdFile::read).transpose()?;
     let first = first_measurement(&candidate_run.record, candidate)?;
-    let commitment = verify_commitment(store, candidate_run, &file.sha256, first)?;
+    let (file, commitment, budgets) = if let Some((file, thresholds)) = threshold_input {
+        let commitment = verify_commitment(store, candidate_run, &file.sha256, first)?;
+        let budgets = thresholds
+            .budgets
+            .into_iter()
+            .map(|(phase, metrics)| {
+                (
+                    phase,
+                    metrics
+                        .into_iter()
+                        .map(|(metric, budget)| (metric, Some(budget)))
+                        .collect::<BTreeMap<_, _>>(),
+                )
+            })
+            .collect::<Vec<_>>();
+        (Some(file), Some(commitment), budgets)
+    } else {
+        let metrics = [
+            Metric::WallTime,
+            Metric::MlxPeakBytes,
+            Metric::DaemonRss,
+            Metric::DaemonPhysicalFootprint,
+        ];
+        let budgets = [Phase::FirstJob, Phase::FollowUpJob]
+            .into_iter()
+            .map(|phase| {
+                (
+                    phase,
+                    metrics
+                        .into_iter()
+                        .map(|metric| (metric, None))
+                        .collect::<BTreeMap<_, _>>(),
+                )
+            })
+            .collect();
+        (None, None, budgets)
+    };
     check_baseline_balance(&baseline_run)?;
     let mut compatibility_issues = other_run.as_ref().map_or_else(Vec::new, |other| {
         compatibility(&baseline_run, other, baseline, candidate)
@@ -210,19 +278,72 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
         ));
     }
 
-    let baseline_evidence = Evidence::collect(&baseline_run, false)?;
+    let baseline_evidence = Evidence::collect(&baseline_run, modern)?;
     let other_evidence = other_run
         .as_ref()
-        .map(|run| Evidence::collect(run, false))
+        .map(|run| Evidence::collect(run, modern))
         .transpose()?;
     let candidate_evidence = other_evidence.as_ref().unwrap_or(&baseline_evidence);
     let bootstrap = Bootstrap::default();
     let mut metrics = Vec::new();
     let missing = Samples::default();
-    let baseline_side = Side::new(&baseline_run, baseline)?;
-    let candidate_side = Side::new(candidate_run, candidate)?;
+    let mut baseline_side = Side::new(&baseline_run, baseline)?;
+    let mut candidate_side = Side::new(candidate_run, candidate)?;
     let trade_off = baseline_side.workload["precision"] != candidate_side.workload["precision"];
-    for (phase, budgets) in thresholds.budgets {
+    let mut mixed_process_accounting = false;
+    let images = if modern {
+        let engine = |provider: &ProviderIdentity, evidence: &Evidence| -> Result<EngineEvidence> {
+            Ok(EngineEvidence {
+                version: provider
+                    .engine_build
+                    .as_ref()
+                    .map_or(Value::Null, |build| build["engine_version"].clone()),
+                optimizations: image_comparison::optimizations(
+                    &evidence.cases,
+                    &provider.instance_id,
+                )?,
+            })
+        };
+        let a = engine(baseline, &baseline_evidence)?;
+        let b = engine(candidate, candidate_evidence)?;
+        let series = |value: &Value, prefix: &str| {
+            value
+                .as_str()
+                .is_some_and(|version| version.starts_with(prefix))
+        };
+        mixed_process_accounting = (series(&a.version, "0.4.") && series(&b.version, "0.5."))
+            || (series(&b.version, "0.4.") && series(&a.version, "0.5."));
+        baseline_side.engine = Some(a);
+        candidate_side.engine = Some(b);
+        let baseline_workload = &baseline_run.suite.suite.workload;
+        let candidate_workload = &candidate_run.suite.suite.workload;
+        let dimensions = (
+            (baseline_workload.width, baseline_workload.height),
+            (candidate_workload.width, candidate_workload.height),
+        );
+        let mut images = Vec::new();
+        for case in image_comparison::cases(&baseline_evidence.cases, &candidate_evidence.cases) {
+            let a = baseline_evidence
+                .cases
+                .get(&case)
+                .and_then(|instances| instances.get(&baseline.instance_id));
+            let b = candidate_evidence
+                .cases
+                .get(&case)
+                .and_then(|instances| instances.get(&candidate.instance_id));
+            images.push(image_comparison::compare(
+                store,
+                case,
+                a.map_or(&[], Vec::as_slice),
+                b.map_or(&[], Vec::as_slice),
+                dimensions,
+            )?);
+        }
+        Some(images)
+    } else {
+        None
+    };
+    for (phase, budgets) in budgets {
         let practical = matches!(
             phase,
             Phase::PracticalGeneration | Phase::PracticalModelCold | Phase::PracticalBlock
@@ -245,7 +366,8 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
                     (&baseline_run, baseline),
                     (candidate_run, candidate),
                     &bootstrap,
-                    budgets[&Metric::PeakPhysicalFootprint],
+                    budgets[&Metric::PeakPhysicalFootprint]
+                        .expect("practical block requires a budget"),
                 ));
                 continue;
             }
@@ -301,7 +423,11 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
                         },
                     ))
                     .unwrap_or(&missing);
-                let incompatible = if a.mixed_definitions
+                let incompatible = if mixed_process_accounting
+                    && matches!(metric, Metric::DaemonRss | Metric::DaemonPhysicalFootprint)
+                {
+                    Some(STAGED_PROCESS_MEMORY)
+                } else if a.mixed_definitions
                     || b.mixed_definitions
                     || matches!((&a.measurement, &b.measurement), (Some(a), Some(b)) if a != b)
                 {
@@ -309,7 +435,7 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
                 } else {
                     None
                 };
-                let relative_budget = (!trade_off).then_some(budget);
+                let relative_budget = budget.filter(|_| !trade_off);
                 let mut estimate = bootstrap.estimate(
                     comparable_values(a),
                     comparable_values(b),
@@ -338,14 +464,14 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
             }
         }
     }
-    let verdict = (!trade_off).then(|| {
+    let verdict = (path.is_some() && !trade_off).then(|| {
         metrics
             .iter()
             .map(|row| row.estimate.verdict.unwrap_or(Verdict::Inconclusive))
             .fold(Verdict::WithinBudget, Verdict::combine)
     });
     Ok(Comparison {
-        comparison_revision: 1,
+        comparison_revision: if modern { 2 } else { 1 },
         kind: if other_run.is_some() {
             "cross_run"
         } else {
@@ -363,6 +489,9 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
         comparison_label: trade_off.then_some(PRECISION_TRADE_OFF),
         verdict,
         metrics,
+        image_review: modern.then_some(image_comparison::IMAGE_REVIEW),
+        images,
+        process_memory_note: modern.then_some(STAGED_PROCESS_MEMORY),
     })
 }
 

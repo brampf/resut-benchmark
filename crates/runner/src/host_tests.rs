@@ -648,7 +648,7 @@ scenario = {scenario:?}
             baseline: "a".into(),
             candidate: "b".into(),
         },
-        &temp.path().join("absent.toml"),
+        Some(&temp.path().join("absent.toml")),
     )
     .err()
     .unwrap();

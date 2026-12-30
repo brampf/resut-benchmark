@@ -80,15 +80,15 @@ different scope.
 | `mlx_model_load_peak_bytes` | Engine allocator high-water during model load |
 | `mlx_active_bytes`, `mlx_cached_bytes` | Engine allocator observations at end of job |
 | `estimated_peak_bytes` | Engine admission estimate |
-| `stage_duration_ns` | Turbo Engine duration observations with the original stage, source and clock |
-| `model_cache_hit` | Turbo Engine count indicating reuse of the verified model handle |
+| `stage_duration_ns` | Turbo and FLUX 3 Engine duration observations with the original stage, source and clock |
+| `model_cache_hit` | Turbo and FLUX 3 Engine count indicating reuse of the verified model handle |
 
 External metrics retain the instrument source, units, value and observation
 availability. Engine measurements retain their sources, stages, values,
 methods and clocks. The Engine's end-of-job `mlx_cache_bytes` maps to
 `mlx_cached_bytes` in reports, comparisons, thresholds and evidence
 bundles. Unavailable observations carry null and a reason. Both schemas
-omit a method for unavailable observations. The Turbo bundle carries the
+omit a method for unavailable observations. Bundles for Turbo and FLUX 3 carry the
 recorded stage observations and optional handle count in the existing revision 2
 measurement array. The derived mean of later denoising steps and the
 Benchmark's phase labels belong to reports.
@@ -122,3 +122,9 @@ requires an independent trust path.
 Store lookup and ordinary I/O failures use the Benchmark's existing
 structured errors. A verification failure reports the first detected
 problem.
+
+For FLUX 3 across Engine 0.4.x and 0.5.x, process RSS and footprint
+reflect mapped file pages and buffers respectively. Use MLX peak for
+the cross-version memory comparison. Image comparisons come from the
+run store through `compare`. The evidence bundle remains a single
+trial projection.

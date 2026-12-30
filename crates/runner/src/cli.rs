@@ -37,8 +37,8 @@ const USAGE: &str = "Usage:
   resut-bench export RUN_ID --format evidence-bundle (--trial ID | --all-eligible) --output DIR
   resut-bench verify-bundle DIR
   resut-bench study [--policy FILE] RUN_ID [RUN_ID ...]
-  resut-bench compare --run RUN_ID --baseline-instance A --candidate-instance B --thresholds FILE
-  resut-bench compare --baseline RUN_ID --candidate RUN_ID --thresholds FILE
+  resut-bench compare --run RUN_ID --baseline-instance A --candidate-instance B (--thresholds FILE | --descriptive)
+  resut-bench compare --baseline RUN_ID --candidate RUN_ID (--thresholds FILE | --descriptive)
       [--baseline-instance A] [--candidate-instance B] [--allow-incompatible]";
 
 static SIGNAL: AtomicI32 = AtomicI32::new(0);
@@ -92,7 +92,7 @@ enum Request {
     },
     Compare {
         selection: Selection,
-        thresholds: PathBuf,
+        thresholds: Option<PathBuf>,
     },
     Resume {
         id: String,
@@ -259,9 +259,11 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Request> {
 fn parse_compare(mut args: impl Iterator<Item = OsString>) -> Option<Request> {
     let mut options = std::collections::BTreeMap::new();
     let mut allow_incompatible = false;
+    let mut descriptive = false;
     while let Some(flag) = args.next() {
         match flag.to_str()? {
             "--allow-incompatible" if !allow_incompatible => allow_incompatible = true,
+            "--descriptive" if !descriptive => descriptive = true,
             "--run"
             | "--baseline"
             | "--candidate"
@@ -275,7 +277,12 @@ fn parse_compare(mut args: impl Iterator<Item = OsString>) -> Option<Request> {
             _ => return None,
         }
     }
-    let thresholds = PathBuf::from(options.remove(std::ffi::OsStr::new("--thresholds"))?);
+    let thresholds = options
+        .remove(std::ffi::OsStr::new("--thresholds"))
+        .map(PathBuf::from);
+    if descriptive == thresholds.is_some() {
+        return None;
+    }
     let mut take = |flag| {
         options
             .remove(std::ffi::OsStr::new(flag))
@@ -435,7 +442,7 @@ fn execute_request(
         } => {
             let store = Store::reader(&data_root()?)?
                 .ok_or_else(|| Error::new("run_not_found", "run store is empty"))?;
-            let comparison = reporting::compare(&store, selection, &thresholds)?;
+            let comparison = reporting::compare(&store, selection, thresholds.as_deref())?;
             let code = comparison
                 .verdict
                 .map_or(0, resut_bench_reporting::Verdict::exit_code);

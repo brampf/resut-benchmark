@@ -4,8 +4,7 @@ use crate::{
 };
 use resut_bench_adapters::{
     ExternalModel, KLEIN_MODEL, KLEIN_REVISION, KleinKind, KleinPaths, KleinPins, Mode, Phase,
-    QWEN_TURBO_MODEL, QWEN_TURBO_REVISION, QWEN_TURBO_STEPS, Z_IMAGE_MODEL, Z_IMAGE_REVISION,
-    reads_weights_per_job,
+    STAGED_MODELS, Z_IMAGE_MODEL, Z_IMAGE_REVISION, reads_weights_per_job,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -625,15 +624,16 @@ impl Suite {
             .iter()
             .all(|provider| provider.adapter == AdapterKind::Mock);
         for workload in std::iter::once(&self.workload).chain(&self.alternate_workload) {
-            if workload.model.to_ascii_lowercase().contains("qwen")
-                || workload.model_revision == QWEN_TURBO_REVISION
-                || workload.scheduler == "qwen_image_euler"
-            {
-                if workload.model != QWEN_TURBO_MODEL
-                    || workload.model_revision != QWEN_TURBO_REVISION
-                {
+            let name = workload.model.to_ascii_lowercase();
+            if let Some(model) = STAGED_MODELS.iter().find(|model| {
+                name.contains(model.family)
+                    || workload.model_revision == model.revision
+                    || workload.scheduler == model.scheduler
+            }) {
+                if workload.model != model.name || workload.model_revision != model.revision {
                     return Err(Error::invalid(format!(
-                        "Qwen workloads require {QWEN_TURBO_MODEL} at revision {QWEN_TURBO_REVISION}"
+                        "staged Engine workloads require {} at revision {}",
+                        model.name, model.revision
                     )));
                 }
                 if self.host_policy.study()
@@ -642,19 +642,21 @@ impl Suite {
                         .iter()
                         .any(|provider| provider.adapter != AdapterKind::ResutEngine)
                 {
-                    return Err(Error::invalid(
-                        "Qwen-Image-2.1-Turbo requires an Engine-only benchmark suite",
-                    ));
+                    return Err(Error::invalid(format!(
+                        "{} requires an Engine-only benchmark suite",
+                        model.name
+                    )));
                 }
-                if workload.steps != QWEN_TURBO_STEPS
+                if workload.steps != model.steps
                     || workload.guidance.is_some()
-                    || workload.scheduler != "qwen_image_euler"
+                    || workload.scheduler != model.scheduler
                     || workload.precision != "bf16"
                     || workload.profile.as_deref() != Some("reference")
                 {
-                    return Err(Error::invalid(
-                        "Qwen-Image-2.1-Turbo requires BF16, profile reference, scheduler qwen_image_euler, exactly 8 steps and omitted guidance",
-                    ));
+                    return Err(Error::invalid(format!(
+                        "{} requires BF16, profile reference, scheduler {}, exactly {} steps and omitted guidance",
+                        model.name, model.scheduler, model.steps
+                    )));
                 }
             }
             if workload.precision != "bf16" && !(mock_only && workload.precision == "mock") {

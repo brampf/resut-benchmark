@@ -1,5 +1,45 @@
 # Session provenance
 
+## 2026-12-30 — M17 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). The decision owner
+  approved M17 on 2026-12-30. Sandbox work used `m/M17-flux3-versions`
+  from `48f5d8c`. Workflow inputs were `brampf-develop-project`,
+  `brampf-develop-rust` and `brampf-toolchain-cargo`.
+- Benchmark inputs included instructions, requirements, PLAN, README,
+  changelog, adapter/report/export docs, ADR 0001, the M16 branch diff and
+  Turbo suite and thresholds, the Engine adapter, PNG decoder and stand-in,
+  runner, reporting, vendored protocol, and copied retained run stores.
+- Public Engine inputs at `v0.4.0`
+  (`1d6b8f7908884b50764bee6fb4c0b55e7fd09884`) and `v0.5.0`
+  (`785855e4557a4b6fcb318671d64bdc9f2f7bb754`) were accessed with
+  `git show`. These included the READMEs, public protocol and export
+  schemas, the two release notes, P6 FLUX 3 validation and ADRs 0027, 0028,
+  0034 and 0037 where present. One incidental line count used the working
+  tree's public README. Its text was not surfaced or used.
+- Claude's read-only handoff comprised two consecutive FLUX 3 jobs per
+  release in fresh daemons. Stand-in documents use the observed protocol
+  shapes with synthetic stage times, memory values and solid RGB PNGs.
+  Captured images, identities and raw result files remain workspace-only.
+
+  | Handoff file | v0.4.0 SHA-256 | v0.5.0 SHA-256 |
+  | --- | --- | --- |
+  | `caps.json` | `2aaeab481133063f5bbbe898936cb1385ec69bd5c90b2cbb6111b70e99f536bd` | `c164bd85ce6d77ae6395e12c827503a7ec2a83a9aa270d6498ec369fd7aeb415` |
+  | `list0.json` | `58b9ba6f62236fee9c157902bcf46894dfa9c14015396ef6b5f85bf90a295b55` | `307fbd9572810e04a72fb544927243a134202a785f72b101c53936182cd48f90` |
+  | `list1.json` | `817712e61fa9fc381e1b0d0292e7023f5f19fc848dee6d258f95742aabba0705` | `12a2803afdb2846d540bcf8501108143a4af406191a07d40ce6ecb0378609c0f` |
+  | `list2.json` | `817712e61fa9fc381e1b0d0292e7023f5f19fc848dee6d258f95742aabba0705` | `12a2803afdb2846d540bcf8501108143a4af406191a07d40ce6ecb0378609c0f` |
+  | `gen1.json` | `543d15b0c164e296581746854d3d4a18762c7bed8f47db9e34bb7ccedc715cbe` | `5a270d893d5bbb4e673a8b73ac09514cd7606678d432be8c840f81f4b25efb7f` |
+  | `gen2.json` | `d98916e20d74b5682d5ec19dae70224a3743b78472e94e9f52550b93dd4a1932` | `1ba56487d82b123bad60fa9be1b5c4286a95da563918958ecbc558102bdc73e4` |
+  | `req.json` | `48d9336d3d6906097a019e20930e17de9535f17c97a01f5fff055ee23227611f` | `48d9336d3d6906097a019e20930e17de9535f17c97a01f5fff055ee23227611f` |
+  | `image.png` | `e47a289e29a12f3d898fc5f9a3fbb5f061696ca9393eb7c81da975819586d193` | `59a37c902172e09439ae7579a952b06254d1b158a391cec0ddd4fa38155dc89d` |
+  | `start.json` | `93d8ec91e4bc39d545d034095da89b1355e7c4b02a033e72ec66206efb864318` | `2182f9e1e5881f83155961b24b875c25b2dc9aaf0cdd352d564afca2daa6708f` |
+
+
+- Verification used Benchmark-owned stand-ins and read-only replay on
+  copies. No research corpus, Engine implementation source, actual model
+  store or Hugging Face cache was accessed. No Engine binary or real
+  provider ran.
+
 ## 2026-12-30 — Engine allocator cache metric fix
 
 - Role: Codex implementer/tester (IMPLEMENTATION) on

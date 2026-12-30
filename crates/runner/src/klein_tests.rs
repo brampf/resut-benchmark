@@ -802,7 +802,7 @@ fn z_image_compare_fixture() {
         baseline: "baseline".into(),
         candidate: "candidate".into(),
     };
-    let comparison = compare(&store, within(&benchmark), &thresholds).unwrap();
+    let comparison = compare(&store, within(&benchmark), Some(&thresholds)).unwrap();
     assert_eq!(
         comparison.verdict,
         Some(resut_bench_reporting::Verdict::WithinBudget)
@@ -828,7 +828,7 @@ fn z_image_compare_fixture() {
             allow_incompatible: true,
         },
     ] {
-        let error = compare(&store, selection, &thresholds).err().unwrap();
+        let error = compare(&store, selection, Some(&thresholds)).err().unwrap();
         assert_eq!(error.status, "invalid_comparison");
         assert_eq!(error.detail, STUDY_LABEL);
     }

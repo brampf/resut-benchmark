@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     env,
     ffi::{CStr, CString, OsString},
     fs::{self, OpenOptions},
@@ -31,12 +31,46 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const QWEN_TURBO_MODEL: &str = "Qwen/Qwen-Image-2.1-Turbo";
-pub const QWEN_TURBO_REVISION: &str = "fc13ba1986fcb905854dc8de2f52eee395f49b5b";
-pub const QWEN_TURBO_STEPS: u32 = 8;
+pub struct StagedModel {
+    pub name: &'static str,
+    pub family: &'static str,
+    pub revision: &'static str,
+    pub steps: u32,
+    pub scheduler: &'static str,
+    pub version_comparison: bool,
+    minimum_minor: u64,
+    weights: [&'static str; 5],
+}
+
+pub const STAGED_MODELS: &[StagedModel] = &[
+    StagedModel {
+        name: "Qwen/Qwen-Image-2.1-Turbo",
+        family: "qwen",
+        revision: "fc13ba1986fcb905854dc8de2f52eee395f49b5b",
+        steps: 8,
+        scheduler: "qwen_image_euler",
+        version_comparison: false,
+        minimum_minor: 5,
+        weights: ["bf16", "bf16", "bf16", "bf16", "f32"],
+    },
+    StagedModel {
+        name: "black-forest-labs/flux-3-image-klein",
+        family: "flux-3",
+        revision: "3b767ff9b5261d71645e2ec49d87d298d955238d",
+        steps: 16,
+        scheduler: "flux3_flow_map",
+        version_comparison: true,
+        minimum_minor: 4,
+        weights: ["bf16", "bf16", "f32", "f32", "f32"],
+    },
+];
+
+pub fn staged_model(model: &str) -> Option<&'static StagedModel> {
+    STAGED_MODELS.iter().find(|entry| entry.name == model)
+}
 
 pub fn reads_weights_per_job(model: &str) -> bool {
-    model == QWEN_TURBO_MODEL
+    staged_model(model).is_some()
 }
 
 pub const MAX_ENGINE_PNG_BYTES: u64 = 20 * 1024 * 1024;
@@ -297,14 +331,22 @@ impl EngineProvider {
 
     fn check_version(&self, build: &Value) -> Result<(), Fault> {
         let series = engine_series(build);
-        if series < (0, 5)
-            && self.workloads.iter().any(|workload| {
-                workload["model"]
-                    .as_str()
-                    .is_some_and(reads_weights_per_job)
-            })
+        for model in self
+            .workloads
+            .iter()
+            .filter_map(|workload| staged_model(workload["model"].as_str()?))
         {
-            return Err(incompatible("Qwen-Image-2.1-Turbo requires Engine 0.5.x"));
+            if series < (0, model.minimum_minor) {
+                let supported = if model.minimum_minor == 5 {
+                    "0.5.x".into()
+                } else {
+                    format!("0.{}.x through 0.5.x", model.minimum_minor)
+                };
+                return Err(incompatible(&format!(
+                    "{} requires Engine {supported}",
+                    model.name.rsplit('/').next().unwrap_or(model.name)
+                )));
+            }
         }
         if !((0, 1)..=(0, 5)).contains(&series) {
             return Err(incompatible(
@@ -516,10 +558,8 @@ impl EngineProvider {
             .ok_or_else(|| malformed("missing trial configuration"))?;
         let inventory = self.model_inventory(context)?;
         self.model_reloaded = self.confirm_model(&inventory, &requested, model_cold)?;
-        let staged = requested["model"]
-            .as_str()
-            .is_some_and(reads_weights_per_job);
-        let expected_handle_hit = model_cold.filter(|_| staged).map(|first| !first);
+        let staged = requested["model"].as_str().and_then(staged_model);
+        let expected_handle_hit = model_cold.filter(|_| staged.is_some()).map(|first| !first);
         let request = generation_request(&requested)?;
         let file = scratch.join("request.json");
         fs::write(
@@ -541,7 +581,9 @@ impl EngineProvider {
         );
         let exchange_finished = self.cli_finished_at.take().unwrap_or_else(Instant::now);
         let result = match result {
-            Ok((exit, value)) => self.collect_result(exit, value, context, expected_handle_hit),
+            Ok((exit, value)) => {
+                self.collect_result(exit, value, context, staged, expected_handle_hit)
+            }
             Err(error) => Err(error),
         };
         let end = if result.is_ok() || self.job_id.is_some() {
@@ -565,6 +607,7 @@ impl EngineProvider {
         exit: ExitStatus,
         value: Value,
         context: PhaseContext<'_>,
+        staged: Option<&StagedModel>,
         expected_handle_hit: Option<bool>,
     ) -> Result<PhaseData, Fault> {
         if !exit.success() && value.get("result_revision").is_none() {
@@ -620,16 +663,16 @@ impl EngineProvider {
         let count = bytes.len();
         // A staged job may reuse the verified handle, but it reads weights every time.
         // Keep the observations even if a reported hit contradicts the scheduled phase.
-        let staged = expected_handle_hit.is_some();
+        let reads_per_job = staged.is_some();
         let measurements = array(&outcome["measurements"]);
         self.measurements = measurements
             .iter()
             .filter(
                 |value| match (value["metric"].as_str(), value["unit"].as_str()) {
                     (Some("stage_duration_ns"), Some("nanoseconds"))
-                    | (Some("model_cache_hit"), Some("count")) => staged,
+                    | (Some("model_cache_hit"), Some("count")) => reads_per_job,
                     (Some("mlx_model_load_peak_bytes" | "estimated_peak_bytes"), Some("bytes")) => {
-                        !staged
+                        !reads_per_job
                     }
                     (
                         Some("mlx_peak_bytes" | "mlx_active_bytes" | "mlx_cache_bytes"),
@@ -1013,7 +1056,7 @@ fn generation_request(settings: &Settings) -> Result<Value, Fault> {
     Ok(value)
 }
 
-fn effective_settings(report: &Value, staged: bool) -> Settings {
+fn effective_settings(report: &Value, staged: Option<&StagedModel>) -> Settings {
     let mut effective = Settings::new();
     for field in ["model", "profile", "scheduler"] {
         effective.insert(field.into(), report[field].clone());
@@ -1030,21 +1073,23 @@ fn effective_settings(report: &Value, staged: bool) -> Settings {
         .and_then(|value| u64::from_str_radix(value, 16).ok());
     effective.insert("seed".into(), json!(seed));
     let guidance = report["guidance"].as_f64();
-    if !staged || guidance != Some(0.0) {
+    if staged.is_none() || guidance != Some(0.0) {
         effective.insert("guidance".into(), json!(guidance));
     }
     let precision = &report["precision"];
-    let weights = if staged {
-        let mut expected = BTreeSet::from(["text_encoder", "denoiser", "scheduler", "vae"]);
-        let mut pixels_seen = false;
-        let known_components = array(precision).iter().all(|entry| {
-            let component = entry["component"].as_str().unwrap_or_default();
-            if component == "pixels" {
-                return !std::mem::replace(&mut pixels_seen, true);
-            }
-            expected.remove(component) && entry["weights"] == "bf16"
-        });
-        if known_components && expected.is_empty() {
+    const COMPONENTS: [&str; 5] = ["text_encoder", "denoiser", "scheduler", "vae", "pixels"];
+    let weights = if let Some(model) = staged {
+        let entries = array(precision);
+        if entries.len() == COMPONENTS.len()
+            && COMPONENTS
+                .into_iter()
+                .zip(model.weights)
+                .all(|(component, weight)| {
+                    entries
+                        .iter()
+                        .any(|entry| entry["component"] == component && entry["weights"] == weight)
+                })
+        {
             json!("bf16")
         } else {
             precision.clone()

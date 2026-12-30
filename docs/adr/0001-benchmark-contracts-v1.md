@@ -20,7 +20,7 @@ discovery reply. Several instances can use the same adapter or executable.
 Revision 1 recognizes `mock`, `resut-engine`, `mflux` and `diffusers` as
 adapter kinds. The mock accepts mode and scenario settings. The Engine
 accepts a sibling CLI and daemon pair, a model-store path, and a workload
-profile. Guidance is workload-specific and omitted for Qwen Turbo. Engine paths and the cooperating lock can be relative
+profile. Guidance is workload-specific and omitted for Qwen Turbo and FLUX 3. Engine paths and the cooperating lock can be relative
 to the source suite directory. Other adapter kinds return `unsupported`.
 Runs retain the effective host policy and comparison category.
 
@@ -32,7 +32,7 @@ guarantee. Every block starts and loads the provider where applicable, runs
 one mock resident cold trial on the first prompt and seed, runs warmups and
 measured trials, then tears down and verifies termination. The Engine records
 its fresh start and first generation as distinct process-cold and model-cold
-trials. Its later trials verify residency before warm generation. For Qwen Turbo the
+trials. Its later trials verify residency before warm generation. For Qwen Turbo and FLUX 3 the
 same schedule records first and follow-up jobs, since each reads its weights.
 The inventory checks first and follow-up handle state. Defaults are one
 warmup and five measured repetitions per prompt/seed case. Each repetition
@@ -100,6 +100,20 @@ trials. An incompatible revision or unverified probe termination refuses
 the run before measurement. An unsupported workload is recorded on the
 instance, and the measured schedule retains only admitted slots in their
 planned order. Resuming a compatible terminal run returns its existing result.
+
+## M17 compatibility
+
+FLUX 3 uses the existing revision 6 job phases, stage observations and
+effective settings. Suite revision 1, run revision 6, store revision 3,
+report revision 1 and evidence bundle revision 2 still describe the
+same layouts. The comparison document uses revision 2 when both selected
+sides are FLUX 3 workloads with run revision 6 or later. It adds effective
+Engine settings and descriptive image evidence, and permits an explicit
+threshold-free comparison. Existing comparisons use revision 1 with the
+original output. The new workload extends the CLI without changing legacy
+invocations, so it requires neither a package version bump nor a store
+migration.
+[Comparison contract](../reports.md#comparison-revision-2-for-flux-3)
 
 ## Metrics and host controls
 
