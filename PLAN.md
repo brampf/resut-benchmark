@@ -1523,9 +1523,9 @@ the decision.
 
 ### Next action
 
-No milestone is open. M1–M16 are done. A small follow-up is open: record the Engine's
-`mlx_cache_bytes`, which the adapter misses for every model. Engine 8-bit
-comparisons use the stored M12 results. Any real Z-Image benchmark run
+No milestone is open. M1–M16 are done. A small follow-up is open: record the
+Engine's `mlx_cache_bytes`, which the adapter misses for every model. Engine
+8-bit comparisons use the stored M12 results. Any real Z-Image benchmark run
 requires the decision owner's direct confirmation in the reviewer session.
 
 The G8a build-versus-build run ran on 2026-12-08 with the

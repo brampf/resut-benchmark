@@ -305,8 +305,9 @@ Set `run_id` to the ID returned by `run`. Each block measures daemon
 startup, the first job and four follow-up jobs. Each generation includes
 weight reads. Follow-up jobs save only model handle setup. Reports show
 stage timing and memory by phase. The run took about six minutes on the
-reference Mac. The frozen budgets allow 10% on job time, since identical builds differed by up
-to 7% there. [Report details](docs/reports.md#qwen-image-21-turbo)
+reference Mac. The frozen budgets allow 10% on job time, since identical
+builds differed by up to 7% there. [Report
+details](docs/reports.md#qwen-image-21-turbo)
 
 ## Z-Image recovery observation study
 
