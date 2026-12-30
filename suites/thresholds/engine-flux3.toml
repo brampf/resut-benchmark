@@ -1,0 +1,20 @@
+thresholds_revision = 1
+
+# Frozen budgets, approved by the decision owner on 2026-12-30.
+# Scope: Engine version comparisons with suites/engine-flux3-versions.toml.
+#
+# Source: run c7e882627be4a5c5860e6811e3206b0b, Engine 0.4.0 against 0.5.0,
+# reference Mac, 1024 x 1024, ABBA. Each version has 2 first jobs and 4
+# follow-up jobs. The spread is max / min - 1 within one version and phase.
+# Each budget is that spread rounded up with headroom. No run has compared
+# identical FLUX 3 builds, and one run cannot show day-to-day variation.
+#
+# Wall time spread reached 3.79%, allocator peak spread 0.7%.
+[budgets.first_job]
+wall_time = 0.10
+mlx_peak_bytes = 0.05
+
+# Wall time spread reached 4.85%, allocator peak spread 0.7%.
+[budgets.follow_up_job]
+wall_time = 0.10
+mlx_peak_bytes = 0.05
