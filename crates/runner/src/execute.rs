@@ -363,6 +363,9 @@ fn identities(
                 suite.sample_interval_ms,
                 suite.external_model(instance),
             )?;
+            if let RunProvider::Engine(engine) = &mut provider {
+                engine.set_workloads(suite.engine_settings(instance));
+            }
             let outcome = phase(&mut provider, Phase::Discover, &deadlines, cancelled)
                 .map_err(|failure| provider_error(&failure))?;
             let Outcome::Supported(PhaseData::Discovery { mut build_id, mode }) = outcome else {
@@ -398,7 +401,6 @@ fn identities(
                     },
                 );
                 engine_build = Some(info);
-                engine.set_workloads(suite.engine_settings(instance));
                 let cache = engine.model_source() == EngineModelSource::HuggingFaceCache;
                 let probe_deadlines = if cache {
                     if let Some(seed) = &receipt_seed {
@@ -711,7 +713,8 @@ fn execute(
         )?;
         let engine = instance.adapter == AdapterKind::ResutEngine;
         let klein = instance.adapter.klein().is_some();
-        if engine {
+        if let RunProvider::Engine(engine) = &mut provider {
+            engine.set_workloads(suite.engine_settings(instance));
             provider.prepare_engine(identity, receipt_seed.map(TempDir::path))?;
         }
         store.mark_provider(&PendingProvider::Block {
@@ -750,7 +753,8 @@ fn execute(
                 } else {
                     store.scratch()?
                 };
-                let mut requested = instance.request(suite.workload(slot.alternate), slot);
+                let workload = suite.workload(slot.alternate);
+                let mut requested = instance.request(workload, slot);
                 if engine && requested["model"] == resut_bench_adapters::Z_IMAGE_MODEL {
                     let scheduler = identity.z_image_scheduler.as_deref().ok_or_else(|| {
                         Error::new(
@@ -820,8 +824,12 @@ fn execute(
                     failure = Some(trial_failure(None, fault.status, fault.detail));
                 }
                 let stderr = provider.take_stderr();
-                let evidence =
-                    provider.evidence(identity.mode, slot.kind, suite.sample_interval_ms);
+                let evidence = provider.evidence(
+                    identity.mode,
+                    slot.kind,
+                    suite.sample_interval_ms,
+                    resut_bench_adapters::reads_weights_per_job(&workload.model),
+                );
                 if failure
                     .as_ref()
                     .is_some_and(|failure| failure.status == Status::Cancelled)

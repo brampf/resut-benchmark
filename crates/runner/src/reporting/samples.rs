@@ -123,7 +123,7 @@ impl Evidence {
     pub fn collect(run: &Run, include_trial_views: bool) -> Result<Self> {
         let mut evidence = Self::default();
         let workload = &run.suite.suite.workload;
-        let planned = run.suite.suite.schedule();
+        let planned = run.planned_schedule();
         let case_for = |slot: &crate::suite::TrialSlot| -> Result<Case> {
             if slot.kind == TrialKind::ProcessCold {
                 return Ok(Case {
@@ -216,6 +216,8 @@ impl Evidence {
                 Some(EnginePhase::ProcessCold) => Phase::ProcessCold,
                 Some(EnginePhase::ModelCold | EnginePhase::ModelReload) => Phase::ModelCold,
                 Some(EnginePhase::Warm) => Phase::Warm,
+                Some(EnginePhase::FirstJob) => Phase::FirstJob,
+                Some(EnginePhase::FollowUpJob) => Phase::FollowUpJob,
                 None if provider.adapter == AdapterKind::ResutEngine => Phase::UnverifiedWarm,
                 None => planned_phase(&trial.kind, provider.adapter, provider.mode),
             };
@@ -292,6 +294,8 @@ fn planned_phase(kind: &TrialKind, adapter: AdapterKind, mode: Mode) -> Phase {
     match kind {
         TrialKind::ProcessCold => Phase::ProcessCold,
         TrialKind::ModelCold => Phase::ModelCold,
+        TrialKind::FirstJob => Phase::FirstJob,
+        TrialKind::FollowUpJob => Phase::FollowUpJob,
         TrialKind::Cold => Phase::Cold,
         _ if adapter == AdapterKind::ResutEngine || mode == Mode::Resident => Phase::Warm,
         _ => Phase::PerInvocation,
@@ -320,10 +324,21 @@ fn expected_metrics(phase: Phase, adapter: AdapterKind, mode: Mode) -> Vec<(Metr
                 (MlxPeakBytes, "mlx_peak_bytes"),
                 (MlxActiveBytes, "mlx_active_bytes"),
                 (MlxCachedBytes, "mlx_cached_bytes"),
-                (EstimatedPeakBytes, "estimated_peak_bytes"),
             ]);
+            if !phase.reads_weights_per_job() {
+                metrics.push((EstimatedPeakBytes, "estimated_peak_bytes"));
+            }
             if phase == Phase::ModelCold {
                 metrics.push((MlxModelLoadPeakBytes, "mlx_model_load_peak_bytes"));
+            }
+            if phase.reads_weights_per_job() {
+                metrics.extend([
+                    (TextEncoding, "text_encoder"),
+                    (FirstDenoisingStep, "denoising_step_01"),
+                    (LaterDenoisingStepMean, "denoising_step_02..08"),
+                    (Decoding, "vae"),
+                    (EngineRunTime, "run"),
+                ]);
             }
         }
     } else {
@@ -345,16 +360,47 @@ fn trial_metrics(
     expected_metrics(phase, adapter, mode)
         .into_iter()
         .map(|(metric, pointer)| {
+            if matches!(metric, Metric::LaterDenoisingStepMean) {
+                return (metric, later_denoising_mean(&metrics));
+            }
             let value = if pointer.starts_with('/') {
                 metrics.pointer(pointer).and_then(non_null)
             } else {
                 metrics["engine"].as_array().and_then(|measurements| {
-                    measurements
-                        .iter()
-                        .find(|measurement| measurement["metric"] == pointer)
+                    measurements.iter().find(|measurement| {
+                        measurement["metric"] == pointer
+                            || (measurement["metric"] == "stage_duration_ns"
+                                && measurement["stage"] == pointer)
+                    })
                 })
             };
             (metric, value.cloned())
         })
         .collect()
+}
+
+fn later_denoising_mean(metrics: &Value) -> Option<Value> {
+    let count = u128::from(resut_bench_adapters::QWEN_TURBO_STEPS - 1);
+    let mut definition = None;
+    let mut sum = 0u128;
+    for step in 2..=resut_bench_adapters::QWEN_TURBO_STEPS {
+        let stage = format!("denoising_step_{step:02}");
+        let mut rows = metrics["engine"]
+            .as_array()?
+            .iter()
+            .filter(|row| row["metric"] == "stage_duration_ns" && row["stage"] == stage);
+        let mut row = rows.next()?.clone();
+        if rows.next().is_some() || row["observation"]["availability"] != "measured" {
+            return None;
+        }
+        sum += u128::from(measured_number(&row["observation"]["value"])?);
+        row["observation"]["value"] = Value::Null;
+        row["stage"] = json!("denoising_step_02..08");
+        if definition.get_or_insert_with(|| row.clone()) != &row {
+            return None;
+        }
+    }
+    let mut row = definition?;
+    row["observation"]["value"] = json!(((sum + count / 2) / count) as u64);
+    Some(row)
 }

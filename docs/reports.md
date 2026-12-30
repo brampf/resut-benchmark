@@ -13,8 +13,9 @@ content security policy that permits only inline styles and embedded images.
 The HTML file can be copied without the store.
 
 Summaries group by instance, prompt and seed, phase and metric. Process startup
-has no prompt or seed. Engine process-cold startup, model-cold generation and
-verified resident warm generation each have their own rows. Startup CLI
+has no prompt or seed. Engine process-cold startup has its own rows. For Klein
+and Z-Image, model-cold and verified resident warm generation each have
+their own rows. Startup CLI
 high-water memory, generation CLI high-water memory, sampled daemon trial
 peaks and Engine allocator observations retain their own definitions. Block
 lifetime high-water is available in the block evidence. Raw observations
@@ -30,6 +31,37 @@ and include their reason. No outlier filter is applied. Median and min–max
 appear for any nonempty group. IQR starts at four samples. p95 starts at 100
 samples, corresponding to five expected samples in the top five percent.
 Quantiles use linear interpolation between adjacent order statistics.
+
+## Qwen-Image-2.1-Turbo
+
+Run revision 6 adds `first_job` and `follow_up_job`. The former is the
+first job after daemon start. Both totals include reading weights. A
+follow-up saves only model handle setup. Process startup remains a
+separate observation. The JSON and HTML reports group these cases by
+instance and phase.
+
+The stage rows are descriptive. They summarize text encoding, the first
+denoising step, each job's mean of denoising steps 2 through 8 rounded to
+the nearest nanosecond, decoding and the Engine's `run` duration. Weight
+reads occur at the start of text encoding, the first denoising step and
+decoding, and the Engine does not time the reads separately. The later
+step mean requires all seven measured observations from the same
+measurement definition. Missing stages are unavailable. Raw observations
+retain the original Engine source, stage and measurement method.
+
+A measured zero for `mlx_active_bytes` is a valid end-of-job observation.
+Turbo's allocator job peak and sampled daemon memory are reported
+separately. The model-load peak and admission estimate are omitted for
+Turbo because neither measures peak memory during the staged reads.
+Revision 1 threshold files accept `[budgets.first_job]` and
+`[budgets.follow_up_job]` for total wall time and comparable peak memory
+metrics. Stage timings and end-of-job counters are descriptive only.
+A zero baseline median yields no ratio or per-metric verdict. A budgeted
+metric without a verdict makes the aggregate comparison inconclusive
+unless another metric regresses. The
+[frozen Turbo budgets](../suites/thresholds/engine-qwen-turbo.toml) come
+from the spread within one A/A run. Their 10% limit on
+job time cannot reveal smaller changes.
 
 ## Comparison revision 1
 

@@ -1,0 +1,744 @@
+{
+  "capability": {
+    "license": "Qwen Research License Agreement (Hangzhou Tongyi Laboratory Technology Co., Ltd.). Research and evaluation use only. https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/fc13ba1986fcb905854dc8de2f52eee395f49b5b/LICENSE",
+    "store_bytes": 0,
+    "cache_bytes": 32451624677,
+    "installed_precisions": [
+      {
+        "source": "hugging_face_cache",
+        "precision": "bf16",
+        "profile": "reference",
+        "state": "available",
+        "store_bytes": 0,
+        "admissible_max_square": 2048
+      }
+    ],
+    "original_bytes": 0,
+    "partial_bytes": 0,
+    "model": "Qwen/Qwen-Image-2.1-Turbo",
+    "revision": "fc13ba1986fcb905854dc8de2f52eee395f49b5b",
+    "state": "available",
+    "tasks": [
+      "text_to_image"
+    ],
+    "profiles": [
+      "reference"
+    ],
+    "precision": [
+      "bf16"
+    ],
+    "schedulers": [
+      "qwen_image_euler"
+    ],
+    "optimizations": [],
+    "width": {
+      "min": 256,
+      "max": 2560,
+      "multiple_of": 32
+    },
+    "height": {
+      "min": 256,
+      "max": 2560,
+      "multiple_of": 32
+    },
+    "max_image_area": 4194304,
+    "max_prompt_tokens": 8205,
+    "admissible_max_square": 2048,
+    "steps": {
+      "min": 8,
+      "max": 8
+    }
+  },
+  "first_inventory": {
+    "license": "Qwen Research License Agreement (Hangzhou Tongyi Laboratory Technology Co., Ltd.). Research and evaluation use only. https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/fc13ba1986fcb905854dc8de2f52eee395f49b5b/LICENSE",
+    "cache_bytes": 32451624677,
+    "installed_precisions": [
+      {
+        "source": "hugging_face_cache",
+        "precision": "bf16",
+        "profile": "reference",
+        "state": "available",
+        "store_bytes": 0
+      }
+    ],
+    "original_bytes": 0,
+    "partial_bytes": 0,
+    "model": "Qwen/Qwen-Image-2.1-Turbo",
+    "revision": "fc13ba1986fcb905854dc8de2f52eee395f49b5b",
+    "state": "available",
+    "store_bytes": 0,
+    "referenced": false
+  },
+  "follow_up_inventory": {
+    "license": "Qwen Research License Agreement (Hangzhou Tongyi Laboratory Technology Co., Ltd.). Research and evaluation use only. https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/fc13ba1986fcb905854dc8de2f52eee395f49b5b/LICENSE",
+    "cache_bytes": 32451624677,
+    "installed_precisions": [
+      {
+        "source": "hugging_face_cache",
+        "precision": "bf16",
+        "profile": "reference",
+        "state": "resident",
+        "store_bytes": 0
+      }
+    ],
+    "original_bytes": 0,
+    "partial_bytes": 0,
+    "model": "Qwen/Qwen-Image-2.1-Turbo",
+    "revision": "fc13ba1986fcb905854dc8de2f52eee395f49b5b",
+    "state": "resident",
+    "store_bytes": 0,
+    "referenced": false
+  },
+  "first_result": {
+    "effective_settings": {
+      "model": "Qwen/Qwen-Image-2.1-Turbo",
+      "revision": "fc13ba1986fcb905854dc8de2f52eee395f49b5b",
+      "width": 640,
+      "height": 640,
+      "seed": "000000000000002a",
+      "profile": "reference",
+      "steps": 8,
+      "guidance": 0.0,
+      "scheduler": "qwen_image_euler",
+      "hardware_path": "apple_metal_mlx",
+      "precision": [
+        {
+          "component": "text_encoder",
+          "weights": "bf16",
+          "arithmetic": "bf16",
+          "accumulator": "f32"
+        },
+        {
+          "component": "denoiser",
+          "weights": "bf16",
+          "arithmetic": "bf16",
+          "accumulator": "f32"
+        },
+        {
+          "component": "scheduler",
+          "weights": "bf16",
+          "arithmetic": "f32",
+          "accumulator": "f32"
+        },
+        {
+          "component": "vae",
+          "weights": "bf16",
+          "arithmetic": "f32",
+          "accumulator": "f32"
+        },
+        {
+          "component": "pixels",
+          "weights": "f32",
+          "arithmetic": "f32",
+          "accumulator": "f32"
+        }
+      ],
+      "optimizations": {}
+    },
+    "measurements": [
+      {
+        "metric": "mlx_active_bytes",
+        "unit": "bytes",
+        "source": "mlx_allocator",
+        "observation": {
+          "availability": "measured",
+          "value": 0.0,
+          "method": {
+            "aggregation": "instant",
+            "clock": "host_monotonic"
+          }
+        }
+      },
+      {
+        "metric": "mlx_cache_bytes",
+        "unit": "bytes",
+        "source": "mlx_allocator",
+        "observation": {
+          "availability": "measured",
+          "value": 361308752.0,
+          "method": {
+            "aggregation": "instant",
+            "clock": "host_monotonic"
+          }
+        }
+      },
+      {
+        "metric": "mlx_peak_bytes",
+        "unit": "bytes",
+        "source": "mlx_allocator",
+        "observation": {
+          "availability": "measured",
+          "value": 15145407764.0,
+          "method": {
+            "aggregation": "high_water",
+            "clock": "host_monotonic"
+          }
+        }
+      },
+      {
+        "metric": "mlx_model_load_peak_bytes",
+        "unit": "bytes",
+        "source": "mlx_allocator",
+        "observation": {
+          "availability": "measured",
+          "value": 0.0,
+          "method": {
+            "aggregation": "high_water",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "model_load"
+      },
+      {
+        "metric": "estimated_peak_bytes",
+        "unit": "bytes",
+        "source": "admission_plan",
+        "observation": {
+          "availability": "estimated",
+          "value": 34135012216.0,
+          "method": {
+            "aggregation": "high_water",
+            "clock": "none"
+          },
+          "reason": "full converted resident weights, shape-dependent workspace and bounded allocator cache"
+        }
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_daemon",
+        "observation": {
+          "availability": "measured",
+          "value": 550167.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "queue"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_daemon",
+        "observation": {
+          "availability": "measured",
+          "value": 97597250.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "model_load"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1489366042.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "text_encoder"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 2514558958.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_01"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1164320500.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_02"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1163957416.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_03"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1155318666.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_04"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1158609625.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_05"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1168820958.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_06"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1166357083.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_07"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1158118334.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_08"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 2062905625.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "vae"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 7616125.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "pixels"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 25178917.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "png"
+      },
+      {
+        "metric": "model_cache_hit",
+        "unit": "count",
+        "source": "resut_daemon",
+        "observation": {
+          "availability": "measured",
+          "value": 0.0,
+          "method": {
+            "aggregation": "instant",
+            "clock": "none"
+          }
+        },
+        "stage": "model_load"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_daemon",
+        "observation": {
+          "availability": "measured",
+          "value": 14369320708.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "run"
+      }
+    ]
+  },
+  "follow_up_result": {
+    "effective_settings": {
+      "model": "Qwen/Qwen-Image-2.1-Turbo",
+      "revision": "fc13ba1986fcb905854dc8de2f52eee395f49b5b",
+      "width": 640,
+      "height": 640,
+      "seed": "000000000000002a",
+      "profile": "reference",
+      "steps": 8,
+      "guidance": 0.0,
+      "scheduler": "qwen_image_euler",
+      "hardware_path": "apple_metal_mlx",
+      "precision": [
+        {
+          "component": "text_encoder",
+          "weights": "bf16",
+          "arithmetic": "bf16",
+          "accumulator": "f32"
+        },
+        {
+          "component": "denoiser",
+          "weights": "bf16",
+          "arithmetic": "bf16",
+          "accumulator": "f32"
+        },
+        {
+          "component": "scheduler",
+          "weights": "bf16",
+          "arithmetic": "f32",
+          "accumulator": "f32"
+        },
+        {
+          "component": "vae",
+          "weights": "bf16",
+          "arithmetic": "f32",
+          "accumulator": "f32"
+        },
+        {
+          "component": "pixels",
+          "weights": "f32",
+          "arithmetic": "f32",
+          "accumulator": "f32"
+        }
+      ],
+      "optimizations": {}
+    },
+    "measurements": [
+      {
+        "metric": "mlx_active_bytes",
+        "unit": "bytes",
+        "source": "mlx_allocator",
+        "observation": {
+          "availability": "measured",
+          "value": 0.0,
+          "method": {
+            "aggregation": "instant",
+            "clock": "host_monotonic"
+          }
+        }
+      },
+      {
+        "metric": "mlx_cache_bytes",
+        "unit": "bytes",
+        "source": "mlx_allocator",
+        "observation": {
+          "availability": "measured",
+          "value": 347882640.0,
+          "method": {
+            "aggregation": "instant",
+            "clock": "host_monotonic"
+          }
+        }
+      },
+      {
+        "metric": "mlx_peak_bytes",
+        "unit": "bytes",
+        "source": "mlx_allocator",
+        "observation": {
+          "availability": "measured",
+          "value": 15145407764.0,
+          "method": {
+            "aggregation": "high_water",
+            "clock": "host_monotonic"
+          }
+        }
+      },
+      {
+        "metric": "estimated_peak_bytes",
+        "unit": "bytes",
+        "source": "admission_plan",
+        "observation": {
+          "availability": "estimated",
+          "value": 34135012216.0,
+          "method": {
+            "aggregation": "high_water",
+            "clock": "none"
+          },
+          "reason": "full converted resident weights, shape-dependent workspace and bounded allocator cache"
+        }
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_daemon",
+        "observation": {
+          "availability": "measured",
+          "value": 494958.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "queue"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1194161708.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "text_encoder"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 2268884209.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_01"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1197147291.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_02"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1210008292.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_03"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1230673125.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_04"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1198354625.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_05"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1208662542.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_06"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1207066709.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_07"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 1218817541.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "denoising_step_08"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 2056792417.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "vae"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 8295208.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "pixels"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_pipeline",
+        "observation": {
+          "availability": "measured",
+          "value": 25955625.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "png"
+      },
+      {
+        "metric": "model_cache_hit",
+        "unit": "count",
+        "source": "resut_daemon",
+        "observation": {
+          "availability": "measured",
+          "value": 1.0,
+          "method": {
+            "aggregation": "instant",
+            "clock": "none"
+          }
+        },
+        "stage": "model_load"
+      },
+      {
+        "metric": "stage_duration_ns",
+        "unit": "nanoseconds",
+        "source": "resut_daemon",
+        "observation": {
+          "availability": "measured",
+          "value": 14034553500.0,
+          "method": {
+            "aggregation": "duration",
+            "clock": "host_monotonic"
+          }
+        },
+        "stage": "run"
+      }
+    ]
+  }
+}

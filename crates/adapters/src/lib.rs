@@ -183,7 +183,9 @@ pub trait Provider {
     fn take_stderr(&mut self) -> Vec<u8>;
 }
 pub use engine::{
-    DaemonIdentification, EngineModelSource, EngineProvider, MAX_ENGINE_PNG_BYTES, MeasurementLease,
+    DaemonIdentification, EngineModelSource, EngineProvider, MAX_ENGINE_PNG_BYTES,
+    MeasurementLease, QWEN_TURBO_MODEL, QWEN_TURBO_REVISION, QWEN_TURBO_STEPS,
+    reads_weights_per_job,
 };
 pub use klein::{
     ExternalModel, KLEIN_MODEL, KLEIN_REVISION, KleinKind, KleinPaths, KleinPins, KleinProvider,

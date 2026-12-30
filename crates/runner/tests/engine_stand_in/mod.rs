@@ -20,8 +20,19 @@ const Z_MODEL: &str = resut_bench_adapters::Z_IMAGE_MODEL;
 const Z_REVISION: &str = resut_bench_adapters::Z_IMAGE_REVISION;
 const PNG: &[u8] = include_bytes!("../../../../tests/fixtures/engine/solid-512.png");
 
+fn qwen_document(field: &str) -> Value {
+    let capture: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/engine/qwen-turbo.json"
+    ))
+    .unwrap();
+    capture[field].clone()
+}
+
 fn version(scenario: &str) -> &str {
     match scenario {
+        "qwen_old" => "0.4.0",
+        "qwen_future" => "0.6.0",
+        scenario if scenario.starts_with("qwen_") => "0.5.0",
         "old_version" => "0.0.9",
         "v02" => "0.2.9",
         "v03" => "0.3.0",
@@ -108,18 +119,76 @@ fn ipc(reply: Value) -> Value {
     document
 }
 
-fn artifact() -> Value {
+fn fixture_png(scenario: &str) -> (&'static [u8], u32) {
+    if scenario.starts_with("qwen_") {
+        (
+            include_bytes!("../../../../tests/fixtures/engine/solid-640.png"),
+            640,
+        )
+    } else {
+        (PNG, 512)
+    }
+}
+
+fn artifact(scenario: &str) -> Value {
+    let (png, size) = fixture_png(scenario);
     json!({
-        "id": "image-fixture", "media_type": "image/png", "size_bytes": PNG.len(),
-        "sha256": digest(PNG), "image": {"width": 512, "height": 512}
+        "id": "image-fixture", "media_type": "image/png", "size_bytes": png.len(),
+        "sha256": digest(png), "image": {"width": size, "height": size}
     })
 }
 
-fn result(request: Value, daemon: &Path, scenario: &str) -> Value {
+fn result(request: Value, daemon: &Path, scenario: &str, first: bool) -> Value {
     let mut document = example("generation-result", "succeeded");
     document["engine"] = build(daemon);
     let outcome = &mut document["outcome"];
-    outcome["outputs"] = json!([artifact()]);
+    outcome["outputs"] = json!([artifact(scenario)]);
+    if scenario.starts_with("qwen_") {
+        let captured = qwen_document(if first {
+            "first_result"
+        } else {
+            "follow_up_result"
+        });
+        outcome["effective_settings"] = captured["effective_settings"].clone();
+        outcome["measurements"] = captured["measurements"].clone();
+        let settings = &mut outcome["effective_settings"];
+        match scenario {
+            "qwen_nonzero_guidance" => settings["guidance"] = json!(1.0),
+            "qwen_mixed_weights" => settings["precision"][3]["weights"] = json!("f32"),
+            "qwen_unknown_component" => settings["precision"][4]["component"] = json!("extra"),
+            "qwen_missing_component" => {
+                settings["precision"].as_array_mut().unwrap().remove(0);
+            }
+            _ => {}
+        }
+        let rows = outcome["measurements"].as_array_mut().unwrap();
+        match scenario {
+            "qwen_wrong_first_hit" | "qwen_wrong_follow_up_hit"
+                if first == (scenario == "qwen_wrong_first_hit") =>
+            {
+                let hit = rows
+                    .iter_mut()
+                    .find(|row| row["metric"] == "model_cache_hit")
+                    .unwrap();
+                hit["observation"]["value"] = json!(u8::from(first));
+            }
+            "qwen_missing_observations" => rows.retain(|row| {
+                row["metric"] != "model_cache_hit"
+                    && !(row["metric"] == "stage_duration_ns"
+                        && ["text_encoder", "denoising_step_08"]
+                            .contains(&row["stage"].as_str().unwrap_or_default()))
+            }),
+            "qwen_zero_peak" => {
+                let peak = rows
+                    .iter_mut()
+                    .find(|row| row["metric"] == "mlx_peak_bytes")
+                    .unwrap();
+                peak["observation"]["value"] = json!(0);
+            }
+            _ => {}
+        }
+        return document;
+    }
     let settings = &mut outcome["effective_settings"];
     for field in ["model", "revision", "width", "height", "seed", "profile"] {
         settings[field] = request[field].clone();
@@ -380,6 +449,10 @@ fn fixture_cli() {
                 z_image["guidance"] = json!({"min": 0.0, "max": 0.0});
                 capabilities["models"].as_array_mut().unwrap().push(z_image);
             }
+            if scenario.starts_with("qwen_") {
+                assert!(cache_store);
+                capabilities["models"] = json!([qwen_document("capability")]);
+            }
             capabilities
         }
         "start" => {
@@ -494,7 +567,17 @@ fn fixture_cli() {
                 model
             };
             let resident = fs::read_to_string(runtime.join("resident")).unwrap_or_default();
-            let models = if scenario == "study_switch" {
+            let models = if scenario.starts_with("qwen_") {
+                vec![qwen_document(
+                    if (resident.is_empty() || scenario == "qwen_lost_handle")
+                        && scenario != "qwen_preexisting_handle"
+                    {
+                        "first_inventory"
+                    } else {
+                        "follow_up_inventory"
+                    },
+                )]
+            } else if scenario == "study_switch" {
                 // Both models can become resident; Z-Image evicts Klein when loaded.
                 vec![
                     model(MODEL, REVISION, resident.contains("klein")),
@@ -537,7 +620,21 @@ fn fixture_cli() {
             let request: Value = serde_json::from_slice(&fs::read(&operand).unwrap()).unwrap();
             assert_eq!(request["seed"], "000000000000002a");
             assert_eq!(request["request_revision"], 1);
-            if scenario == "study_switch" {
+            let first = !runtime.join("resident").exists();
+            if scenario.starts_with("qwen_") {
+                assert_eq!(request["model"], resut_bench_adapters::QWEN_TURBO_MODEL);
+                assert_eq!(
+                    request["revision"],
+                    resut_bench_adapters::QWEN_TURBO_REVISION
+                );
+                assert_eq!(
+                    request["parameters"],
+                    json!({
+                        "steps":8, "precision":"bf16", "scheduler":"qwen_image_euler"
+                    })
+                );
+                fs::write(runtime.join("resident"), b"verified handle").unwrap();
+            } else if scenario == "study_switch" {
                 let resident = runtime.join("resident");
                 if request["model"] == Z_MODEL {
                     assert_eq!(request["revision"], Z_REVISION);
@@ -563,15 +660,15 @@ fn fixture_cli() {
                 if matches!(scenario.as_str(), "tamper" | "lease_tamper") {
                     b"corrupt"
                 } else {
-                    PNG
+                    fixture_png(&scenario).0
                 },
             )
             .unwrap();
-            result(request, &daemon, &scenario)
+            result(request, &daemon, &scenario, first)
         }
         "artifact" if subcommand == "inspect" => {
             assert_eq!(operand, "image-fixture");
-            ipc(json!({"kind": "artifact", "artifact": artifact()}))
+            ipc(json!({"kind": "artifact", "artifact": artifact(&scenario)}))
         }
         "stop" => {
             if let Ok(pid) = fs::read_to_string(runtime.join("holder-pid")) {

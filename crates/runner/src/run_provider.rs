@@ -92,7 +92,7 @@ impl RunProvider {
             Self::Klein(provider) => provider.configure_trial(scratch.into(), requested),
             Self::Engine(provider) if kind != TrialKind::ProcessCold => {
                 let cold = match kind {
-                    TrialKind::ModelCold => Some(true),
+                    TrialKind::ModelCold | TrialKind::FirstJob => Some(true),
                     TrialKind::StudySwitch => None,
                     _ => Some(false),
                 };
@@ -125,7 +125,13 @@ impl RunProvider {
         Ok(())
     }
 
-    pub fn evidence(&mut self, mode: Mode, kind: TrialKind, interval: u32) -> Evidence {
+    pub fn evidence(
+        &mut self,
+        mode: Mode,
+        kind: TrialKind,
+        interval: u32,
+        staged: bool,
+    ) -> Evidence {
         match self {
             Self::Mock(provider) => Evidence {
                 job_id: None,
@@ -170,6 +176,9 @@ impl RunProvider {
                 engine_phase: Some(match kind {
                     TrialKind::ProcessCold => EnginePhase::ProcessCold,
                     TrialKind::ModelCold => EnginePhase::ModelCold,
+                    TrialKind::FirstJob => EnginePhase::FirstJob,
+                    TrialKind::FollowUpJob => EnginePhase::FollowUpJob,
+                    TrialKind::Warmup if staged => EnginePhase::FollowUpJob,
                     TrialKind::StudySwitch if provider.take_model_reloaded() => {
                         EnginePhase::ModelReload
                     }

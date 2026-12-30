@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env,
     ffi::{CStr, CString, OsString},
     fs::{self, OpenOptions},
@@ -30,6 +30,14 @@ use std::{
     process::{Command, ExitStatus},
     time::{Duration, Instant},
 };
+
+pub const QWEN_TURBO_MODEL: &str = "Qwen/Qwen-Image-2.1-Turbo";
+pub const QWEN_TURBO_REVISION: &str = "fc13ba1986fcb905854dc8de2f52eee395f49b5b";
+pub const QWEN_TURBO_STEPS: u32 = 8;
+
+pub fn reads_weights_per_job(model: &str) -> bool {
+    model == QWEN_TURBO_MODEL
+}
 
 pub const MAX_ENGINE_PNG_BYTES: u64 = 20 * 1024 * 1024;
 type Settings = BTreeMap<String, Value>;
@@ -176,7 +184,7 @@ impl EngineProvider {
     fn supports_cache(&self) -> bool {
         self.build
             .as_ref()
-            .is_some_and(|build| engine_minor(build) >= 3)
+            .is_some_and(|build| engine_series(build) >= (0, 3))
     }
 
     pub fn expect_build(&mut self, build: Value) {
@@ -287,6 +295,25 @@ impl EngineProvider {
         successful(exit, value, schema)
     }
 
+    fn check_version(&self, build: &Value) -> Result<(), Fault> {
+        let series = engine_series(build);
+        if series < (0, 5)
+            && self.workloads.iter().any(|workload| {
+                workload["model"]
+                    .as_str()
+                    .is_some_and(reads_weights_per_job)
+            })
+        {
+            return Err(incompatible("Qwen-Image-2.1-Turbo requires Engine 0.5.x"));
+        }
+        if !((0, 1)..=(0, 5)).contains(&series) {
+            return Err(incompatible(
+                "Engine SemVer must be in the 0.1.x through 0.5.x series",
+            ));
+        }
+        Ok(())
+    }
+
     fn capabilities(&mut self, context: PhaseContext<'_>) -> Result<Value, Fault> {
         let (exit, value) = self.exchange(&["capabilities"], context, false, None)?;
         if exit.success()
@@ -297,7 +324,7 @@ impl EngineProvider {
             return Err(incompatible("unsupported Engine discovery revision"));
         }
         let value = successful(exit, value, &CAPABILITIES)?;
-        engine_series(&value["engine"])?;
+        self.check_version(&value["engine"])?;
         if !includes(&value["interfaces"]["cli"], &json!(1)) {
             return Err(incompatible(
                 "Engine CLI revision range 1..=1 has no overlap",
@@ -465,9 +492,17 @@ impl EngineProvider {
             .as_str()
             .is_some_and(|state| expected.contains(&state))
         {
+            let subject = if requested["model"]
+                .as_str()
+                .is_some_and(reads_weights_per_job)
+            {
+                "model handle"
+            } else {
+                "model"
+            };
             return Err(Fault::new(
                 Status::Unsupported,
-                format!("expected Engine model state {expected:?}, got {state}"),
+                format!("expected Engine {subject} state {expected:?}, got {state}"),
             ));
         }
         Ok(cold.is_none() && state == "available")
@@ -481,6 +516,10 @@ impl EngineProvider {
             .ok_or_else(|| malformed("missing trial configuration"))?;
         let inventory = self.model_inventory(context)?;
         self.model_reloaded = self.confirm_model(&inventory, &requested, model_cold)?;
+        let staged = requested["model"]
+            .as_str()
+            .is_some_and(reads_weights_per_job);
+        let expected_handle_hit = model_cold.filter(|_| staged).map(|first| !first);
         let request = generation_request(&requested)?;
         let file = scratch.join("request.json");
         fs::write(
@@ -502,7 +541,7 @@ impl EngineProvider {
         );
         let exchange_finished = self.cli_finished_at.take().unwrap_or_else(Instant::now);
         let result = match result {
-            Ok((exit, value)) => self.collect_result(exit, value, context),
+            Ok((exit, value)) => self.collect_result(exit, value, context, expected_handle_hit),
             Err(error) => Err(error),
         };
         let end = if result.is_ok() || self.job_id.is_some() {
@@ -526,6 +565,7 @@ impl EngineProvider {
         exit: ExitStatus,
         value: Value,
         context: PhaseContext<'_>,
+        expected_handle_hit: Option<bool>,
     ) -> Result<PhaseData, Fault> {
         if !exit.success() && value.get("result_revision").is_none() {
             return Err(command_error(exit, &value));
@@ -578,25 +618,45 @@ impl EngineProvider {
         }
         let bytes = verify_png(&self.scratch, artifact)?;
         let count = bytes.len();
-        self.output = Some(bytes);
-        self.measurements = array(&outcome["measurements"])
+        // A staged job may reuse the verified handle, but it reads weights every time.
+        // Keep the observations even if a reported hit contradicts the scheduled phase.
+        let staged = expected_handle_hit.is_some();
+        let measurements = array(&outcome["measurements"]);
+        self.measurements = measurements
             .iter()
-            .filter(|value| {
-                value["unit"] == "bytes"
-                    && matches!(
-                        value["metric"].as_str(),
-                        Some(
-                            "mlx_peak_bytes"
-                                | "mlx_active_bytes"
-                                | "mlx_cached_bytes"
-                                | "mlx_model_load_peak_bytes"
-                                | "estimated_peak_bytes"
-                        )
-                    )
-            })
+            .filter(
+                |value| match (value["metric"].as_str(), value["unit"].as_str()) {
+                    (Some("stage_duration_ns"), Some("nanoseconds"))
+                    | (Some("model_cache_hit"), Some("count")) => staged,
+                    (Some("mlx_model_load_peak_bytes" | "estimated_peak_bytes"), Some("bytes")) => {
+                        !staged
+                    }
+                    (
+                        Some("mlx_peak_bytes" | "mlx_active_bytes" | "mlx_cached_bytes"),
+                        Some("bytes"),
+                    ) => true,
+                    _ => false,
+                },
+            )
             .cloned()
             .collect();
-        let effective = effective_settings(reported);
+        if let Some(expected) = expected_handle_hit.map(u8::from)
+            && measurements
+                .iter()
+                .filter(|value| value["metric"] == "model_cache_hit")
+                .any(|value| {
+                    value["unit"] != "count"
+                        || value["observation"]["availability"] != "measured"
+                        || value["observation"]["value"].as_f64() != Some(f64::from(expected))
+                })
+        {
+            return Err(malformed(format!(
+                "Engine model_cache_hit contradicts the scheduled job phase (expected {expected})"
+            )));
+        }
+
+        self.output = Some(bytes);
+        let effective = effective_settings(reported, staged);
         Ok(PhaseData::TrialSettings {
             bytes: count,
             effective,
@@ -657,7 +717,7 @@ impl Provider for EngineProvider {
         let data = match phase {
             Phase::Discover => {
                 let build = self.response(&["--version"], &BUILD, context)?;
-                engine_series(&build)?;
+                self.check_version(&build)?;
                 self.build = Some(build.clone());
                 if self.model_source == EngineModelSource::HuggingFaceCache
                     && !self.supports_cache()
@@ -801,24 +861,16 @@ fn hub_cache_uses_the_engine_environment_order() {
     );
 }
 
-fn engine_minor(build: &Value) -> u8 {
+fn engine_series(build: &Value) -> (u64, u64) {
     let version = build["engine_version"]
         .as_str()
         .expect("validated Engine version");
-    version
-        .strip_prefix("0.")
-        .and_then(|series| series.split_once('.'))
-        .and_then(|(minor, _)| minor.parse().ok())
-        .unwrap_or_default()
-}
-
-fn engine_series(build: &Value) -> Result<(), Fault> {
-    if !(1..=5).contains(&engine_minor(build)) {
-        return Err(incompatible(
-            "Engine SemVer must be in the 0.1.x through 0.5.x series",
-        ));
-    }
-    Ok(())
+    let parse_series = || {
+        let (major, version) = version.split_once('.')?;
+        let (minor, _) = version.split_once('.')?;
+        Some((major.parse().ok()?, minor.parse().ok()?))
+    };
+    parse_series().unwrap_or_default()
 }
 
 fn successful(
@@ -920,10 +972,11 @@ fn check_workload(
         }
     }
     for field in ["width", "height", "steps", "guidance"] {
+        let Some(setting) = requested.get(field) else {
+            continue;
+        };
         let limit = &model[field];
-        let value = requested[field]
-            .as_f64()
-            .expect("validated workload setting");
+        let value = setting.as_f64().expect("validated workload setting");
         if !limit["min"]
             .as_f64()
             .zip(limit["max"].as_f64())
@@ -942,22 +995,25 @@ fn check_workload(
 }
 
 fn generation_request(settings: &Settings) -> Result<Value, Fault> {
-    let value = json!({
+    let mut value = json!({
         "request_revision": 1, "task": "text_to_image",
         "model": settings["model"], "revision": settings["model_revision"],
         "width": settings["width"], "height": settings["height"],
         "seed": format!("{:016x}", settings["seed"].as_u64().expect("unsigned seed")),
         "prompt": settings["prompt"], "profile": settings["profile"],
         "parameters": {
-            "steps": settings["steps"], "guidance": settings["guidance"],
+            "steps": settings["steps"],
             "scheduler": settings["scheduler"], "precision": settings["precision"],
         }
     });
+    if let Some(guidance) = settings.get("guidance") {
+        value["parameters"]["guidance"] = guidance.clone();
+    }
     validate(&REQUEST, &value)?;
     Ok(value)
 }
 
-fn effective_settings(report: &Value) -> Settings {
+fn effective_settings(report: &Value, staged: bool) -> Settings {
     let mut effective = Settings::new();
     for field in ["model", "profile", "scheduler"] {
         effective.insert(field.into(), report[field].clone());
@@ -974,9 +1030,35 @@ fn effective_settings(report: &Value) -> Settings {
         .and_then(|value| u64::from_str_radix(value, 16).ok());
     effective.insert("seed".into(), json!(seed));
     let guidance = report["guidance"].as_f64();
-    effective.insert("guidance".into(), json!(guidance));
+    if !staged || guidance != Some(0.0) {
+        effective.insert("guidance".into(), json!(guidance));
+    }
     let precision = &report["precision"];
-    let weights = match array(precision) {
+    let weights = if staged {
+        let mut expected = BTreeSet::from(["text_encoder", "denoiser", "scheduler", "vae"]);
+        let mut pixels_seen = false;
+        let known_components = array(precision).iter().all(|entry| {
+            let component = entry["component"].as_str().unwrap_or_default();
+            if component == "pixels" {
+                return !std::mem::replace(&mut pixels_seen, true);
+            }
+            expected.remove(component) && entry["weights"] == "bf16"
+        });
+        if known_components && expected.is_empty() {
+            json!("bf16")
+        } else {
+            precision.clone()
+        }
+    } else {
+        uniform_weights(precision).clone()
+    };
+    effective.insert("precision".into(), weights);
+    effective.insert("reported".into(), report.clone());
+    effective
+}
+
+fn uniform_weights(precision: &Value) -> &Value {
+    match array(precision) {
         [first, rest @ ..]
             if rest
                 .iter()
@@ -985,10 +1067,7 @@ fn effective_settings(report: &Value) -> Settings {
             &first["weights"]
         }
         _ => precision,
-    };
-    effective.insert("precision".into(), weights.clone());
-    effective.insert("reported".into(), report.clone());
-    effective
+    }
 }
 
 fn verify_png(directory: &Path, artifact: &Value) -> Result<Vec<u8>, Fault> {

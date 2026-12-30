@@ -310,12 +310,17 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
                     None
                 };
                 let relative_budget = (!trade_off).then_some(budget);
-                let estimate = bootstrap.estimate(
+                let mut estimate = bootstrap.estimate(
                     comparable_values(a),
                     comparable_values(b),
                     relative_budget,
                     incompatible,
                 );
+                if phase.reads_weights_per_job() && estimate.denominator == Some(0.0) {
+                    estimate.verdict = None;
+                }
+                let show_coverage =
+                    practical || phase.reads_weights_per_job() && metric == Metric::WallTime;
                 metrics.push(MetricVerdict {
                     case: case.clone(),
                     phase,
@@ -323,8 +328,8 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
                     relative_budget,
                     baseline_phase: (phase != baseline_phase).then_some(baseline_phase),
                     candidate_phase: (phase != candidate_phase).then_some(candidate_phase),
-                    baseline_coverage: practical.then(|| wall_time_coverage(baseline_phase)),
-                    candidate_coverage: practical.then(|| wall_time_coverage(candidate_phase)),
+                    baseline_coverage: show_coverage.then(|| wall_time_coverage(baseline_phase)),
+                    candidate_coverage: show_coverage.then(|| wall_time_coverage(candidate_phase)),
                     comparison_note: None,
                     baseline_measurement: a.measurement.clone(),
                     candidate_measurement: b.measurement.clone(),
@@ -336,7 +341,7 @@ pub(crate) fn compare(store: &Store, selection: Selection, path: &Path) -> Resul
     let verdict = (!trade_off).then(|| {
         metrics
             .iter()
-            .filter_map(|row| row.estimate.verdict)
+            .map(|row| row.estimate.verdict.unwrap_or(Verdict::Inconclusive))
             .fold(Verdict::WithinBudget, Verdict::combine)
     });
     Ok(Comparison {
@@ -379,7 +384,13 @@ fn wall_time_coverage(phase: Phase) -> &'static str {
         Phase::PerInvocation => {
             "MFLUX process startup, model load, on-load quantization from the pinned snapshot, generation, process exit and PNG verification."
         }
-        _ => unreachable!("practical wall-time phases"),
+        Phase::FirstJob => {
+            "First job after daemon start. Includes generate CLI startup, model handle setup, per-stage weight reads, generation and output verification."
+        }
+        Phase::FollowUpJob => {
+            "Follow-up job. Includes generate CLI startup, per-stage weight reads, generation and output verification. Only model handle setup is saved."
+        }
+        _ => unreachable!("explicit wall-time coverage phases"),
     }
 }
 

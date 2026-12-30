@@ -1451,12 +1451,82 @@ the decision.
   CPU activity instead of by presence. Not run live: an explicit store,
   retired versions, Z-Image, and suites with the default host policy.
 
+### M16 — Measure Qwen-Image-2.1-Turbo
+
+- **Status:** done. Accepted by Claude on 2026-12-30. The decision owner
+  approved the thresholds and the merge into `main` the same day.
+- **Approval and role.** The decision owner approved M16 on 2026-12-29
+  (“Ja, einbauen”). Codex implemented in the sandbox on
+  `m/M16-qwen-turbo`.
+- **Candidate:** `34fa416b14ee9a6d7724421d0fdb802a0e74d984`.
+- **Review follow-up (2026-12-30).** Claude accepted the original candidate
+  subject to enforcing M15's Engine version range for Turbo. The revised
+  candidate requires Engine 0.5.x and preserves the Turbo-specific diagnostic
+  for older versions. Stand-ins verified `incompatible_version` before
+  daemon startup for 0.4.0, 0.6.0, 0.50.0 and 1.5.0.
+- **Outcome.** The Engine-only suite measures BF16 Turbo at 640 × 640 in
+  ABBA order. Each block measures daemon startup, the first job and four
+  follow-up jobs. The two job phases include stage weight reads. The
+  follow-up saves only model handle setup. Reports show descriptive stage
+  timings and keep measured zero active bytes.
+  [Suite](suites/engine-qwen-turbo-builds.toml) ·
+  [Adapter contract](docs/adapters/engine.md#qwen-image-21-turbo) ·
+  [Session provenance](docs/provenance/sessions.md#2026-12-29--m16-implementation)
+- **Contracts.** Run revision 6 adds job phases and typed stage observations.
+  The runner keeps revision 2–5 readers. Suite revision 1, store revision 3,
+  report and comparison revision 1, and evidence bundle revision 2 continue
+  to apply. [ADR 0001](docs/adr/0001-benchmark-contracts-v1.md#records-and-resume)
+- **Checks (sandboxed pure tier, Rust 1.99.1).** `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings` and
+  `cargo test --locked --workspace` passed (103 passed, 0 failed, 15 ignored).
+  `cargo tree --locked --workspace --edges normal,build,dev` showed no
+  Engine crate. All 10 checked-in suites and both mock suite fixtures
+  validated. The Turbo stand-in run recorded 24 eligible trials, including
+  20 generations. Both job phases compared against a synthetic threshold
+  commitment. JSON, HTML, and revision 2 export and verification passed.
+- **Checks (read-only evidence tier, original candidate `e2a17af`).**
+  Against `36f6a993` on copies of 27 retained stores, 71 run records,
+  71 JSON reports, 44 HTML reports, 27 HTML refusals and 61 comparison
+  outputs and exit statuses matched byte
+  for byte. The comparisons yielded 5 within budget, 2 improved, 5
+  regressed, 12 inconclusive and 37 structured refusals. Both binaries
+  refused the revision 1 store. All 464 copied files kept their hashes.
+- **Review (Claude, 2026-12-30).** The version-gate finding is fixed.
+  Formatting, Clippy, the workspace tests (103 passed, 15 ignored) and
+  validation of all 10 suites were repeated and passed.
+- **Live check (Claude, reference Mac, real tier).** Two A/A runs of the
+  suite with one clean build of Engine tag `v0.5.0`, reading the Hugging
+  Face cache. Both completed in under six minutes each, with acquired
+  measurement leases and no setting mismatches. All 40 generations produced
+  the same PNG. Every first job reported handle reuse 0 and every follow-up 1.
+
+  | Phase, pooled A/A | Run 1 wall time | Run 2 wall time | Run 1 daemon footprint |
+  | --- | --- | --- | --- |
+  | First job (4 per run) | 14.48–15.19 s | 14.41–15.34 s | 15.32 GB |
+  | Follow-up job (16 per run) | 14.01–14.98 s | 14.11–15.08 s | 15.67–15.72 GB |
+
+- **Thresholds.** Derived from run 1 before run 2 started
+  ([budgets and method](suites/thresholds/engine-qwen-turbo.toml)). Run 2
+  committed them and `compare` returned `within_budget`. Its evidence
+  bundles exported and verified. The first block of each run was up to
+  about 1 s faster than later ones, mostly in the later denoising steps.
+  This is consistent with the machine warming up, which was not tested.
+  Approval changed only the status comment in the file. Run 2 committed
+  the bytes in `9941af7`, so use that version to compare it again.
+- **Known limits.** No GPU, Engine binaries, real providers, model stores
+  or Hugging Face cache were used in implementation. The live suite copy
+  counted an unrelated idle Engine daemon as a competitor by CPU activity
+  instead of by presence. No two different Engine builds, no size other
+  than 640 × 640 and no explicit store were measured. The existing adapter
+  metric filter expects `mlx_cached_bytes` while Engine emits
+  `mlx_cache_bytes`. The cache observation remains absent.
+
 ### Next action
 
-The decision owner decides on a possible Qwen-Image-2.1-Turbo
-workload. M1–M15 are done. Engine 8-bit comparisons
-use the stored M12 results. Any real Z-Image benchmark run requires the
-decision owner's direct confirmation in the reviewer session.
+No milestone is open. M1–M16 are done. A small follow-up is open: record the Engine's
+`mlx_cache_bytes`, which the adapter misses for every model. Engine 8-bit
+comparisons use the stored M12 results. Any real Z-Image benchmark run
+requires the decision owner's direct confirmation in the reviewer session.
 
 The G8a build-versus-build run ran on 2026-12-08 with the
 user's direct confirmation (real tier, ABBA, keep-awake, GPU lock, measurement

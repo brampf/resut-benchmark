@@ -4,7 +4,7 @@ use crate::{
     suite::{AdapterKind, Block, Category, HostPolicy, RecoveryFailure, TrialKind},
 };
 
-pub(crate) const RUN_REVISION: u32 = 5;
+pub(crate) const RUN_REVISION: u32 = 6;
 use resut_bench_adapters::{
     DaemonIdentification, EngineModelSource, MeasurementLease, Mode, Phase, Status,
 };
@@ -75,7 +75,7 @@ pub(crate) enum RunStatus {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunRecord {
-    #[schemars(range(min = 5, max = 5))]
+    #[schemars(range(min = 6, max = 6))]
     pub(crate) run_revision: u32,
     #[schemars(regex(pattern = "^[a-f0-9]{32}$"))]
     pub(crate) run_id: String,
@@ -168,6 +168,8 @@ pub(crate) enum EnginePhase {
     ModelCold,
     ModelReload,
     Warm,
+    FirstJob,
+    FollowUpJob,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]

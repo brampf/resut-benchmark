@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add an Engine build comparison suite for the pinned eight-step
+  Qwen-Image-2.1-Turbo workload. Record first and follow-up jobs and
+  descriptive stage timings in run revision 6. Preserve legacy replay and
+  use revision 2 for evidence bundles. Add frozen Turbo budgets derived
+  from identical builds.
+
 - Support Engine 0.5.x and refresh the revision 1 fixtures from v0.5.0.
   BF16 runs can use the Hugging Face cache or an explicit store, including
   a store that also lists retired private versions.

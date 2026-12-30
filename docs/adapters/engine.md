@@ -2,8 +2,9 @@
 
 The adapter supports Engine 0.1.x through 0.5.x with discovery revision 1,
 CLI machine revision 1 (inclusive range 1–1), and revision 1 requests,
-results and IPC reply documents. The published revision 1 schemas from Engine
-tag `v0.5.0` are copied into
+results and IPC reply documents. The pinned Qwen Turbo workload requires
+Engine 0.5.x and uses the same interfaces. The published revision 1 schemas
+from Engine tag `v0.5.0` are copied into
 [`schemas/engine/v1/`](../../schemas/engine/v1/). The
 [source revision](../../schemas/engine/v1/SOURCE_COMMIT) and
 [SHA-256 manifest](../../schemas/engine/v1/SHA256SUMS) cover its provenance.
@@ -41,8 +42,8 @@ provider discovery. 8-bit comparisons require stored runs.
 
 - Each suite instance specifies an executable named `resut` and its sibling
   `settings.daemon` named `resutd`. The suite also
-  specifies the workload profile and guidance and the cooperating lock
-  path. Relative Engine and lock paths resolve from the original suite
+  specifies the workload profile and the cooperating lock path.
+  Klein and Z-Image specify guidance. Qwen Turbo omits it. Relative Engine and lock paths resolve from the original suite
   directory. Omit `settings.model_store` for BF16 on Engine 0.3 or later.
   Each probe and measured block starts with an empty private store and
   uses `HF_HUB_CACHE`, `HF_HOME/hub` or `~/.cache/huggingface/hub`, in that
@@ -98,8 +99,8 @@ provider discovery. 8-bit comparisons require stored runs.
 - `start --json` measures process-cold startup through ready status.
   On cache-capable builds, `model list --json` must show a ready row for
   the requested precision and profile in the unmeasured probe. Before each
-  generate, that row must be available for the first load or resident for
-  a warm trial. The adapter checks the reported source against the configured
+  generate for Klein or Z-Image, that row must be available for the first
+  load or resident for a warm trial. The adapter checks the reported source against the configured
   source. Legacy replies use model-level residency and the isolated explicit
   store. Run evidence and reports record the source of each admitted Engine
   instance without adding a path.
@@ -126,6 +127,32 @@ provider discovery. 8-bit comparisons require stored runs.
   surviving escaped daemon or an unverified stop compromises the block.
   CLI stderr is retained for diagnosis and never used to interpret a result.
 
+## Qwen-Image-2.1-Turbo
+
+The Engine-only benchmark workload pins `Qwen/Qwen-Image-2.1-Turbo` at
+`fc13ba1986fcb905854dc8de2f52eee395f49b5b`, BF16, `reference`,
+`qwen_image_euler`, and eight steps. Prompt and seed are suite inputs, and
+the live capabilities bound width, height, dimension multiples and image
+area. The request omits guidance. The raw effective settings retain the
+Engine's reported value. Zero matches the guidance-free request. A nonzero
+value fails the settings check. The precision label requires BF16 stored
+weights for `text_encoder`, `denoiser`, `scheduler` and `vae`. The
+`pixels` post-processing entry is omitted only from this label check.
+Unknown, duplicate or missing required components fail the settings check.
+
+The inventory must report `available` before the first job and
+`resident` before each follow-up. For this workload those states describe
+the verified model handle. Follow-up jobs reuse the handle and tokenizer.
+Each job reads its stage weights. When present, `model_cache_hit` must be a
+measured count of 0 on the first job and 1 on follow-up jobs. A conflicting
+count fails the trial and the recorded observation remains available for
+diagnosis. The stage called `model_load` in the first result measures handle
+setup. Stage timings retain that original label in raw evidence.
+
+These semantics use Engine v0.5.0 ADRs 0036 and 0037, the P7 validation and
+release notes, and two captured jobs.
+[Session inputs](../provenance/sessions.md#2026-12-29--m16-implementation)
+
 ## Measurements and interruption
 
 After the process-cold start, the runner recognizes G7a from the
@@ -138,7 +165,7 @@ On a detected build, the runner starts
 `resut measurement lock HOLDER --ttl-seconds 3600 --json` on the block's
 private runtime endpoint. It validates the grant against the pinned daemon
 and the requested holder, then runs generation through separate connections.
-The acquisition is outside the trial timing. Run revision 5 records the
+The acquisition is outside the trial timing. Run revision 5 and later record the
 holder and its acquisition and expiry timestamps. A refusal fails the
 block before generation. The holder is checked around each generation and
 at teardown. An early exit or expiry compromises the block. The runner
@@ -148,7 +175,7 @@ published TTL bounds the Engine lease.
 
 For generation, the host monotonic interval starts at the generate CLI
 spawn and ends after the separate `artifact inspect` CLI invocation and
-local PNG verification. Residency checks precede this interval. The generate CLI
+local PNG verification. Inventory checks precede this interval. The generate CLI
 lifetime RSS and footprint are recorded as `cli_memory`. The daemon's
 `memory` field uses M3's sampled peaks, including the sample count and target
 interval. The block records any available daemon lifetime footprint.
@@ -164,12 +191,19 @@ collection. A census with zero or multiple new identities leaves both
 daemon measurements unavailable with the count as the reason. Termination
 still uses `resut stop`, owned-tree verification and a final census.
 
-The `engine` measurement list retains allocator observations, including
+For Klein and Z-Image, the `engine` measurement list retains allocator observations, including
 `mlx_peak_bytes`, `mlx_model_load_peak_bytes`, end-of-job active and cached
 bytes, and the admission estimate when supplied. Each carries source
 `engine_result`, scope, and the reported Engine source, stage and observation.
 Estimates retain their reported reason and method. The OS counters cover
 process memory, while the allocator reports its own tracked allocations.
+Turbo also retains `stage_duration_ns` with its Engine source and stage
+and records a reported `model_cache_hit` count. End-of-job
+`mlx_active_bytes` includes measured zero. The first job's zero
+`mlx_model_load_peak_bytes` pertains to handle setup, and the admission
+estimate is a conservative budget charge. The Turbo projection omits both
+from its memory evidence.
+[Turbo report metrics](../reports.md#qwen-image-21-turbo)
 
 The worker syncs a pending provider record to the Benchmark data root before
 each probe or block starts. It clears this record only after verified cleanup.

@@ -1,5 +1,49 @@
 # Session provenance
 
+## 2026-12-29 — M16 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). The decision owner
+  approved M16 on 2026-12-29. Work used `m/M16-qwen-turbo` from
+  `36f6a993` in the sandbox. Workflow guidance came from
+  `brampf-develop-project`, `brampf-develop-rust` and
+  `brampf-toolchain-cargo`.
+- Benchmark inputs included project instructions, PLAN, requirements,
+  README and changelog, adapter and reporting docs, ADR 0001, suites,
+  thresholds, Engine adapter and stand-in, runner and reporting source,
+  vendored contracts, and copied retained run stores.
+- Public Engine inputs at `v0.5.0`
+  (`785855e4557a4b6fcb318671d64bdc9f2f7bb754`) were read with
+  `git show v0.5.0:<path>`. They were README, the revision 2 evidence
+  bundle schema, the 0.5.0 release notes, P7 repeat job validation and ADRs
+  0036 and 0037. Benchmark used its pinned copies of the revision 1 CLI
+  schemas.
+- Reviewer handoff comprised two captured Turbo jobs in one Engine daemon.
+  The fixture projects the Turbo inventory, capabilities, effective settings
+  and selected observations, and pairs them with a synthetic solid PNG.
+  No captured image, build identity, unrelated models or local identifiers
+  were included. [Stand-in fixture](../../tests/fixtures/engine/qwen-turbo.json)
+
+  | Handoff file | SHA-256 |
+  | --- | --- |
+  | `caps.json` | `c164bd85ce6d77ae6395e12c827503a7ec2a83a9aa270d6498ec369fd7aeb415` |
+  | `list0.json` | `307fbd9572810e04a72fb544927243a134202a785f72b101c53936182cd48f90` |
+  | `list1.json`, `list2.json` | `da27e11123142c6de2b73481345d883c1d4476c095af43c9730702e5b99e44b4` |
+  | `gen1.json` | `448efa013703422b838e5552a098003b76c2f64359bbd57a1cc64afc827c4969` |
+  | `gen2.json` | `73fef5351f94a80040ca29f5607a07ccce2de82a866496070dc71f3e5da9bb27` |
+  | `req.json` | `35b33727d69932920ff5f85e90a480658fdbc97c60478217c375448b85fdb296` |
+
+- No research corpus, Engine implementation source, actual model store or
+  Hugging Face cache was accessed. No Engine binary or real provider ran.
+  No accidental source exposure observed.
+
+### M16 review follow-up
+
+On 2026-12-30 the same implementation session used Claude's version-range
+finding, the existing adapter and stand-in, and the M16 candidate
+documentation. The regression reproduced admission of Engine 0.6.0 with
+the original stand-in candidate. The follow-up used no new Engine inputs
+or live runs.
+
 ## 2026-12-29 — M15 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). The decision owner

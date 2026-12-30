@@ -67,6 +67,7 @@ impl<T> Metric<T> {
 pub(crate) enum Unit {
     Bytes,
     Nanoseconds,
+    Count,
     Percent,
     Level,
     ProcessList,
@@ -268,7 +269,11 @@ impl TrialMetrics {
                     .expect("validated Engine metric name");
                 EngineMeasurement {
                     metric: metric.into(),
-                    unit: Unit::Bytes,
+                    unit: match metric {
+                        "stage_duration_ns" => Unit::Nanoseconds,
+                        "model_cache_hit" => Unit::Count,
+                        _ => Unit::Bytes,
+                    },
                     source: Source::EngineResult,
                     engine_source: value["source"]
                         .as_str()
