@@ -132,8 +132,9 @@ Store lookup and ordinary I/O failures use the Benchmark's existing
 structured errors. A verification failure reports the first detected
 problem.
 
-For FLUX 3 across Engine 0.4.x and 0.5.x, process RSS and footprint
-reflect mapped file pages and buffers respectively. Use MLX peak for
-the cross-version memory comparison. Image comparisons come from the
-run store through `compare`. The evidence bundle remains a single
-trial projection.
+For FLUX 3, Engine 0.4.x process RSS and footprint include mapped file
+pages, while 0.5.x and 0.6.x account for buffers. Use MLX peak when
+comparing the two loading methods. Z-Image bundles carry whole-job wall
+time across Engine 0.5.x and 0.6.x. The effective nine-step setting is
+available in the run store. Image comparisons come from the run store
+through `compare`. The evidence bundle remains a single trial projection.

@@ -1666,7 +1666,43 @@ the decision.
   jobs counts as other load. Process starts last about 60 ms, and their
   readings are coarse.
 
+### M19 — Engine 0.6
+
+- **Status:** review.
+- **Approval and role.** The decision owner requested M19 on 2026-12-30.
+  Codex implemented on `m/M19-engine-0.6`. Claude owns independent review.
+- **Candidate:** working tree on `9689442`. The sandbox denied writes to
+  the worktree Git index.
+- **Outcome.** Engine 0.1.x through 0.6.x are accepted, with Qwen Turbo
+  starting at 0.5.x and FLUX 3 at 0.4.x. Stand-ins cover refusal before
+  daemon startup for 0.0.9, 0.7.0, 0.50.0, 0.60.0 and 1.5.0. For FLUX 3,
+  daemon memory ratios are withheld across 0.4.x and 0.6.x. The 0.5.x
+  and 0.6.x pairing uses the same process accounting.
+- **Z-Image.** The 0.5.0 and 0.6.0 stand-ins both reported nine effective
+  steps, with nine and eight denoiser evaluations respectively. Both
+  generation phases kept their wall-time and MLX peak samples. Stage
+  timings stay outside Z-Image comparisons.
+- **Contracts.** All 21 revision 1 schemas and 20 of 21 JSON fixtures
+  matched the Engine 0.6.0 candidate byte for byte. The IPC request
+  fixture retains its prior examples to honor the absolute path
+  restriction. Evidence bundle schemas and fixtures match.
+  [Adapter contract](docs/adapters/engine.md) ·
+  [Session provenance](docs/provenance/sessions.md#2026-12-30--m19-implementation)
+- **Checks (sandboxed stand-in tier, Rust 1.99.1).** `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings` and
+  `cargo test --locked --workspace` passed (118 passed, 0 failed, 15 ignored).
+  All 12 checked-in suites and both mock suite fixtures validated. Both
+  vendor checksum manifests verified. The revision 1 conformance test
+  covered 109 cases in 21 files. `cargo tree --locked --workspace` showed
+  no Engine crate. Cargo used four build jobs. The sandbox denied the
+  `nice` priority change.
+- **Known limits.** Verification was CPU-only with Benchmark stand-ins.
+  Engine 0.6.0 measurements are pending.
+
 ### Next action
+
+Review the M19 candidate and its stand-in checks. Record live Engine 0.6.0
+measurements separately after the decision owner's confirmation.
 
 Use `suites/thresholds/engine-flux3.toml` for the next FLUX 3 run that needs
 a verdict. Add later Engine versions to

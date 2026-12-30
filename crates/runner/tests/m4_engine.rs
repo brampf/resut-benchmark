@@ -871,6 +871,7 @@ fn rejects_incompatible_version_and_capabilities_before_measured_start() {
         ("old_version", 0),
         ("new_version", 0),
         ("wide_minor", 0),
+        ("wide_minor_v06", 0),
         ("new_major", 0),
         ("new_revision", 1),
         ("new_discovery", 1),
@@ -880,7 +881,13 @@ fn rejects_incompatible_version_and_capabilities_before_measured_start() {
         assert_eq!(output.status.code(), Some(3), "{summary}");
         assert_eq!(summary["status"], "incompatible_version");
         if probe_count == 0 {
-            assert!(summary["detail"].as_str().unwrap().contains("0.5.x"));
+            assert!(
+                summary["detail"]
+                    .as_str()
+                    .unwrap()
+                    .contains("0.1.x through 0.6.x")
+            );
+            assert!(!case.log(1).contains("start "));
         }
         let log = case.log(0);
         assert_eq!(
@@ -1619,10 +1626,14 @@ fn qwen_turbo_refuses_nonconforming_suites_before_provider_discovery() {
 #[test]
 fn qwen_turbo_refuses_incompatible_versions_before_daemon_start() {
     for (scenario, detail) in [
-        ("qwen_old", "Qwen-Image-2.1-Turbo requires Engine 0.5.x"),
-        ("qwen_future", "0.1.x through 0.5.x"),
-        ("wide_minor", "0.1.x through 0.5.x"),
-        ("new_major", "0.1.x through 0.5.x"),
+        (
+            "qwen_old",
+            "Qwen-Image-2.1-Turbo requires Engine 0.5.x through 0.6.x",
+        ),
+        ("qwen_future", "0.1.x through 0.6.x"),
+        ("wide_minor", "0.1.x through 0.6.x"),
+        ("wide_minor_v06", "0.1.x through 0.6.x"),
+        ("new_major", "0.1.x through 0.6.x"),
     ] {
         let case = Case::qwen(scenario, "qwen_ok");
         let (output, failure) = case.run();
@@ -1636,6 +1647,17 @@ fn qwen_turbo_refuses_incompatible_versions_before_daemon_start() {
         assert!(!case.log(0).contains("start "));
         assert!(!case.log(1).contains("start "));
     }
+}
+
+#[test]
+fn qwen_turbo_accepts_engine_06_patch_versions() {
+    let case = Case::qwen("qwen_ok", "qwen_v06");
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+    let (output, comparison) = compare_engine(&case, run_id(&summary), &["--descriptive"]);
+    assert!(output.status.success(), "{comparison}");
+    assert_eq!(comparison["candidate"]["engine"]["version"], "0.6.9");
+    assert!(comparison.get("process_memory_note").is_none());
 }
 
 #[test]
@@ -2097,6 +2119,39 @@ fn flux3_compares_identical_images_without_thresholds() {
 }
 
 #[test]
+fn flux3_engine_06_memory_comparison_depends_on_baseline_weight_loading() {
+    for (baseline, mixed) in [("flux3_baseline", true), ("flux3_candidate", false)] {
+        let case = Case::flux3(baseline, "flux3_v06");
+        let (output, summary) = case.run();
+        assert!(output.status.success(), "{summary}");
+        let id = run_id(&summary);
+        let (output, report) = json_output(case.cli().args(["report", id, "--format", "json"]));
+        assert!(output.status.success(), "{report}");
+        assert_eq!(
+            report["comparability"]
+                .to_string()
+                .contains("maps file pages"),
+            mixed
+        );
+        let (output, comparison) = compare_engine(&case, id, &["--descriptive"]);
+        assert!(output.status.success(), "{comparison}");
+        assert_eq!(comparison["candidate"]["engine"]["version"], "0.6.0");
+        assert_eq!(comparison.get("process_memory_note").is_some(), mixed);
+        for row in comparison["metrics"].as_array().unwrap() {
+            match row["metric"].as_str().unwrap() {
+                "daemon_rss" | "daemon_physical_footprint" if mixed => {
+                    assert!(row["ratio_interval"].is_null(), "{row}");
+                }
+                "mlx_peak_bytes" => {
+                    assert_eq!(row["ratio_interval"], serde_json::json!([1.0, 1.0]))
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+#[test]
 fn flux3_compare_lists_all_hashes_when_one_side_varies() {
     let case = Case::flux3("flux3_baseline", "flux3_variable");
     let (output, summary) = case.run();
@@ -2138,7 +2193,7 @@ fn flux3_rejects_unverified_versions_and_nonconforming_suites() {
         error["detail"]
             .as_str()
             .unwrap()
-            .contains("flux-3-image-klein requires Engine 0.4.x")
+            .contains("flux-3-image-klein requires Engine 0.4.x through 0.6.x")
     );
     assert!(!old.log(0).contains("start ") && !old.log(1).contains("start "));
 

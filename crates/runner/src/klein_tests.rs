@@ -75,7 +75,7 @@ fn stage_engine_fixture(engine: &Instance, index: usize, scenario: &str) {
     shell(
         &engine.executable,
         &format!(
-            "#!/bin/sh\nexport FIXTURE_EXE=\"$0\" FIXTURE_ACTION=\"$1\" FIXTURE_SUB=\"$2\" FIXTURE_VALUE=\"$3\" FIXTURE_INDEX={index} FIXTURE_SCENARIO={scenario}\nexec '{}' --ignored --exact engine_stand_in::fixture_cli --nocapture 3>&1 >/dev/null\n",
+            "#!/bin/sh\nexport FIXTURE_EXE=\"$0\" FIXTURE_ACTION=\"$1\" FIXTURE_SUB=\"$2\" FIXTURE_VALUE=\"$3\" FIXTURE_OPTION=\"$4\" FIXTURE_INDEX={index} FIXTURE_SCENARIO={scenario}\nexec '{}' --ignored --exact engine_stand_in::fixture_cli --nocapture 3>&1 >/dev/null\n",
             current.display(),
         ),
     );
@@ -769,8 +769,14 @@ fn z_image_compare_fixture() {
     .replace("repetitions = 5", "repetitions = 1");
     fs::write(&path, &source).unwrap();
     let loaded = LoadedSuite::read(&path, None).unwrap();
-    for (index, engine) in loaded.suite.providers.iter().enumerate() {
-        stage_engine_fixture(engine, index, "study_switch");
+    for (index, (engine, scenario)) in loaded
+        .suite
+        .providers
+        .iter()
+        .zip(["study_switch_v05", "study_switch_v06"])
+        .enumerate()
+    {
+        stage_engine_fixture(engine, index, scenario);
     }
 
     let mut store = Store::writer(&root.join("data")).unwrap();
@@ -789,6 +795,23 @@ fn z_image_compare_fixture() {
         summary.run_id
     };
     let benchmark = run(loaded, Some(&commitment));
+    for (index, evaluations) in [9, 8].into_iter().enumerate() {
+        let log = fs::read_to_string(root.join(format!("log-{index}"))).unwrap();
+        let progress: Vec<Value> = log
+            .lines()
+            .filter_map(|line| line.strip_prefix("denoise "))
+            .map(|event| serde_json::from_str(event).unwrap())
+            .collect();
+        // Each instance runs two blocks with a cold generation, a warmup
+        // and a measured warm generation in each block.
+        assert_eq!(progress.len(), 6 * evaluations);
+        for job in progress.chunks_exact(evaluations) {
+            for (step, event) in job.iter().enumerate() {
+                assert_eq!(event["event"]["progress"]["completed"], step + 1);
+                assert_eq!(event["event"]["progress"]["total"], evaluations);
+            }
+        }
+    }
     fs::write(
         &path,
         source.replace(
@@ -805,11 +828,29 @@ fn z_image_compare_fixture() {
         candidate: "candidate".into(),
     };
     let comparison = compare(&store, within(&benchmark), Some(&thresholds)).unwrap();
+    let record = json!(store.show(&benchmark).unwrap());
+    for trial in record["trials"].as_array().unwrap() {
+        if matches!(trial["engine_phase"].as_str(), Some("model_cold" | "warm")) {
+            assert_eq!(trial["status"], "ok");
+            assert_eq!(trial["effective_settings"]["steps"], 9);
+            assert!(
+                trial["metrics"]["engine"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|row| row["metric"] != "stage_duration_ns")
+            );
+        }
+    }
     assert_eq!(
         comparison.verdict,
         Some(resut_bench_reporting::Verdict::WithinBudget)
     );
     let document = json!(comparison);
+    for (side, version) in [("baseline", "0.5.0"), ("candidate", "0.6.0")] {
+        assert_eq!(document[side]["engine"]["version"], version);
+        assert_eq!(document[side]["workload"]["steps"], 9);
+    }
     assert_eq!(
         document["baseline"]["workload"]["model"],
         resut_bench_adapters::Z_IMAGE_MODEL
@@ -818,7 +859,24 @@ fn z_image_compare_fixture() {
     assert_eq!(metrics.len(), 2);
     for metric in metrics {
         assert_eq!(metric["metric"], "mlx_peak_bytes");
+        assert_eq!(metric["baseline_n"], 2);
+        assert_eq!(metric["candidate_n"], 2);
         assert_eq!(metric["ratio_interval"], json!([1.0, 1.0]));
+    }
+    assert_eq!(document["images"][0]["matching_png"], true);
+    let descriptive = json!(compare(&store, within(&benchmark), None).unwrap());
+    let metrics = descriptive["metrics"].as_array().unwrap();
+    assert_eq!(metrics.len(), 8);
+    for row in metrics {
+        assert!(matches!(
+            row["metric"].as_str().unwrap(),
+            "wall_time" | "mlx_peak_bytes" | "daemon_rss" | "daemon_physical_footprint"
+        ));
+        if row["metric"] == "wall_time" {
+            assert_eq!(row["baseline_n"], 2);
+            assert_eq!(row["candidate_n"], 2);
+            assert!(row["ratio_interval"].is_array());
+        }
     }
     for selection in [
         within(&study),

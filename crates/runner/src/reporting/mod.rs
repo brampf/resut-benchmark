@@ -33,7 +33,7 @@ struct Run {
     suite: LoadedSuite,
 }
 
-const STAGED_PROCESS_MEMORY: &str = "Engine 0.4.x and 0.5.x process RSS and physical footprint are not comparable for models that read weights per job. Engine 0.4.x maps file pages and Engine 0.5.x reads into buffers, which changes process accounting. Use the MLX allocator peak for the cross-version memory comparison.";
+const STAGED_PROCESS_MEMORY: &str = "For models that read weights per job, Engine 0.4.x maps file pages and Engine 0.5.x and 0.6.x read into buffers. This changes process RSS and physical footprint accounting. Use the MLX allocator peak to compare memory across the two loading methods.";
 
 fn engine_version(provider: &ProviderIdentity) -> Option<&str> {
     provider.engine_build.as_ref()?["engine_version"].as_str()
@@ -43,7 +43,7 @@ fn mixed_weight_loading<'a>(versions: impl Iterator<Item = &'a str>) -> bool {
     let (mut mapped, mut buffered) = (false, false);
     for version in versions {
         mapped |= version.starts_with("0.4.");
-        buffered |= version.starts_with("0.5.");
+        buffered |= version.starts_with("0.5.") || version.starts_with("0.6.");
     }
     mapped && buffered
 }

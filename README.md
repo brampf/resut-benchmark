@@ -76,7 +76,7 @@ SQLite store uses revision 3.
 New benchmark trials use full BF16 models. Validation, new runs and resumed
 measurements refuse u8 suites, including provider-level precision overrides.
 8-bit comparisons require stored runs, which can be reported and compared
-offline. Engine 0.5 lists old private 8-bit and 4-bit versions as retired
+offline. Engine 0.5.x and 0.6.x list old private 8-bit and 4-bit versions as retired
 and serves full weights only.
 [Historical 8-bit results](docs/reports.md#8-bit-and-cross-precision-comparisons)
 
@@ -85,7 +85,8 @@ and serves full weights only.
 The opt-in real tier uses the reference Apple Silicon Mac with 64 GB in an
 unsandboxed reviewer session after the decision owner confirms. Apply the
 [real-run host preparation](#run-the-real-klein-tier) before each run. Prepare two
-compatible release builds before starting. Set
+compatible Engine builds before starting. The adapter accepts 0.1.x through
+0.6.x with revision 1 machine interfaces. Set
 `BASELINE_ENGINE_RELEASE_DIR` and `CANDIDATE_ENGINE_RELEASE_DIR` to the
 directories containing the two built pairs. From the Benchmark checkout root,
 copy each pair together before rebuilding either source location.
@@ -100,7 +101,7 @@ For an A/A control with one build, use the same release directory for both
 copies and set `aa_control = true` in the suite. To use directories named by
 commit, set `executable` and `settings.daemon` for both instances. The checked-in
 suite resolves paths from its own directory. BF16 uses the complete pinned
-Hugging Face snapshot with Engine 0.3.x through 0.5.x. The cache is selected by
+Hugging Face snapshot with Engine 0.3.x through 0.6.x. The cache is selected by
 `HF_HUB_CACHE`, then `HF_HOME/hub`, then `~/.cache/huggingface/hub`.
 Populate it explicitly before the run. For Engine builds older than 0.3,
 prepare a converted store yourself and set `settings.model_store` in the
@@ -262,7 +263,9 @@ cooperating lock used by other GPU work (`$RESUT_GPU_LOCK`). The ABBA suite
 uses the pinned G2 mug prompt, seed 42, 512 × 512 pixels, nine steps, BF16,
 guidance 0.0 and the Engine's advertised Z-Image scheduler. Benchmark
 admission requires the [adopted U3 host policy](docs/validation/M7-z-image-recovery.md#proposed-z-image-host-policy-for-u3)
-or stricter limits.
+or stricter limits. Engine 0.6.x still reports nine configured steps and
+runs eight denoiser evaluations. Comparisons use whole-job wall time and
+memory for the same workload.
 
 ```sh
 "$bench" validate --suite suites/engine-z-image-builds.toml
@@ -286,7 +289,7 @@ hf download Qwen/Qwen-Image-2.1-Turbo --revision fc13ba1986fcb905854dc8de2f52eee
 ```
 
 [Prepare the Engine build pairs and shared GPU lock](#pair-two-resut-engine-builds).
-Use Engine 0.5.x with compatible machine interfaces.
+Use Engine 0.5.x or 0.6.x with compatible machine interfaces.
 The suite runs ABBA at 640 × 640 with BF16 and eight fixed steps. Run the
 real tier in the confirmed reference reviewer session.
 
@@ -329,8 +332,9 @@ hf download black-forest-labs/flux-3-image-klein --revision 3b767ff9b5261d71645e
 ```
 
 [Prepare the Engine build pairs and shared GPU lock](#pair-two-resut-engine-builds).
-Place the Engine 0.4.0 pair under `build/engines/baseline/` and the 0.5.0
-pair under `build/engines/candidate/`. The 512 × 512 smoke suite runs one
+The suites accept Engine 0.4.x through 0.6.x. Place the baseline pair under
+`build/engines/baseline/` and the candidate pair under
+`build/engines/candidate/`. The 512 × 512 smoke suite runs one
 follow-up per block. The 1024 × 1024 version suite runs two. Both use ABBA
 order, 16 steps, the same prompt and seed, a 600-second generation deadline
 and a 50% minimum free-memory screen.

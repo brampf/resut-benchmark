@@ -33,6 +33,8 @@ use std::{
 };
 
 const COMPONENTS: [&str; 5] = ["text_encoder", "denoiser", "scheduler", "vae", "pixels"];
+const MIN_ENGINE_MINOR: u64 = 1;
+const MAX_ENGINE_MINOR: u64 = 6;
 
 pub struct StagedModel {
     pub name: &'static str,
@@ -362,21 +364,17 @@ impl EngineProvider {
             .filter_map(|workload| staged_model(workload["model"].as_str()?))
         {
             if series < (0, model.minimum_minor) {
-                let supported = if model.minimum_minor == 5 {
-                    "0.5.x".into()
-                } else {
-                    format!("0.{}.x through 0.5.x", model.minimum_minor)
-                };
                 return Err(incompatible(&format!(
-                    "{} requires Engine {supported}",
-                    model.name.rsplit('/').next().unwrap_or(model.name)
+                    "{} requires Engine 0.{}.x through 0.{MAX_ENGINE_MINOR}.x",
+                    model.name.rsplit('/').next().unwrap_or(model.name),
+                    model.minimum_minor,
                 )));
             }
         }
-        if !((0, 1)..=(0, 5)).contains(&series) {
-            return Err(incompatible(
-                "Engine SemVer must be in the 0.1.x through 0.5.x series",
-            ));
+        if !((0, MIN_ENGINE_MINOR)..=(0, MAX_ENGINE_MINOR)).contains(&series) {
+            return Err(incompatible(&format!(
+                "Engine SemVer must be in the 0.{MIN_ENGINE_MINOR}.x through 0.{MAX_ENGINE_MINOR}.x series",
+            )));
         }
         Ok(())
     }
