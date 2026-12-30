@@ -1547,9 +1547,9 @@ the decision.
   [Session provenance](docs/provenance/sessions.md#2026-12-30--m17-implementation)
 - **Review follow-up.** Claude repeated formatting, Clippy, workspace tests
   (109 passed at default parallelism) and suite validation on `eb6e07a`.
-  The blocking finding was the FLUX 3-only comparison scope. The decision
-  owner extended comparison revision 2 to every Engine pair on run revision 6
-  or later. Each side reports effective optimizations and PNG evidence from
+  The blocking finding was the FLUX 3-only comparison scope. Claude, as
+  reviewer, extended comparison revision 2 to every Engine pair on run
+  revision 6 or later. Each side reports effective optimizations and PNG evidence from
   eligible generation trials. Threshold-free comparisons use the selected
   instances' recorded generation phases. Revision 1 remains the output
   for older runs and comparisons involving a non-Engine provider.
