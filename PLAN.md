@@ -1534,39 +1534,49 @@ the decision.
 - **Approval and role.** The decision owner approved M17 on 2026-12-30
   (“Yes, add FLUX 3”). Codex implemented in the sandbox on
   `m/M17-flux3-versions`. Claude owns independent review and the live tier.
-- **Candidate:** `1db663c48962f76e6db6c23488b38fe20b7784a5`.
+- **Candidate:** `e84cd0c9bae2c2af3b8f90bf1ff32896531f317b`.
 - **Outcome.** Engine-only BF16 FLUX 3 support for 0.4.x and 0.5.x.
   The 1024 × 1024 comparison and 512 × 512 smoke suites use the same pinned
   workload at 16 steps in ABBA order. Comparisons show first-job and
   follow-up timing, effective optimizations and descriptive PNG evidence.
   Process memory remains visible, with MLX peak for cross-version memory
-  comparison. Comparison revision 2 applies to FLUX 3 on run revision 6
-  or later. Existing report, run, store, suite and export revisions apply.
+  comparison of models that read weights per job on Engine 0.4.x and 0.5.x.
   [Version suite](suites/engine-flux3-versions.toml) ·
   [Smoke suite](suites/engine-flux3-smoke.toml) ·
-  [Comparison contract](docs/reports.md#comparison-revision-2-for-flux-3) ·
+  [Comparison contract](docs/reports.md#engine-comparisons-in-revision-2) ·
   [Session provenance](docs/provenance/sessions.md#2026-12-30--m17-implementation)
-- **Checks (sandboxed stand-in tier, Rust 1.99.1).** `cargo fmt --check`
-  and `cargo clippy --locked --workspace --all-targets -- -D warnings`
-  passed. `cargo test --locked --workspace` passed with four test threads
-  (109 passed, 0 failed, 15 ignored).
-  `cargo tree --locked --workspace --edges normal,build,dev` showed no
-  Engine crate. All 12 checked-in suites and both mock suite fixtures
-  validated. Six FLUX 3 stand-in tests covered admission, lifecycle and
-  precision, phase timing and budgets,
-  image differences, repeatability, inconsistent optimizations, and evidence
-  export. The existing measurement-lease cleanup assertion failed on the
-  initial default-parallel run, then passed in isolation and on the four-thread
-  workspace run. The test and cleanup code were left as they were.
+- **Review follow-up.** Claude repeated formatting, Clippy, workspace tests
+  (109 passed at default parallelism) and suite validation on `eb6e07a`.
+  The blocking finding was the FLUX 3-only comparison scope. The decision
+  owner extended comparison revision 2 to every Engine pair on run revision 6
+  or later. Each side reports effective optimizations and PNG evidence from
+  eligible generation trials. Threshold-free comparisons use the selected
+  instances' recorded generation phases. Revision 1 remains the output
+  for older runs and comparisons involving a non-Engine provider.
+- **Checks (sandboxed stand-in tier, Rust 1.99.1).** `cargo fmt --check`,
+  `cargo clippy --locked --workspace --all-targets -- -D warnings` and
+  `cargo test --locked --workspace` passed (110 passed, 0 failed, 15 ignored
+  at default test parallelism). `cargo tree --locked --workspace --edges
+  normal,build,dev` showed no Engine crate. All 12 checked-in suites
+  and both mock suite fixtures validated. A resident FLUX.2 Klein
+  0.4.0-versus-0.5.0 stand-in comparison covered differing and equal PNGs,
+  model-cold and warm generation, both comparison modes and a revision 5
+  replay with a threshold-free refusal. The existing measurement-lease
+  cleanup test passed on this candidate at default parallelism.
 - **Checks (sandboxed read-only replay).** Against main at `48f5d8c` on
   copies of 29 retained stores, 74 run records, 74 JSON reports, 47 HTML
-  reports, 27 HTML refusals, 64 comparisons and the revision 1 store refusal
-  matched byte for byte, including exit statuses. M16's two comparisons
-  returned `within_budget` and `thresholds_not_recorded` identically.
-  All 500 copied files kept their hashes.
-- **Known limits.** Implementation used no GPU, Engine binaries, real
-  providers, model stores or Hugging Face cache. Live performance, image
-  review and phase budgets are pending.
+  reports, 27 HTML refusals, 63 comparison outputs and the revision 1
+  store refusal matched byte for byte, including exit statuses.
+  The sole changed comparison was M16 run
+  `f006805889113cad2a3282546a6f2f28` (`baseline` versus `candidate`).
+  Its revision changed from 1 to 2 and it adds `engine` on each side plus
+  `images` and `image_review`. Every existing field, including metrics,
+  estimates and the `within_budget` verdict, matched. The other M16
+  thresholded comparison still returned `thresholds_not_recorded`.
+  Both M16 runs produced descriptive first-job and follow-up comparisons
+  with matching PNGs. All 500 copied files kept their hashes.
+- **Known limits.** Verification used stand-ins and copied stores. Live
+  performance, image review and phase budgets are pending.
   [Improvements by Engine version](docs/improvements.md)
 
 ### Next action
