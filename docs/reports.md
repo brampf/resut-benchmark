@@ -135,15 +135,19 @@ improved, then within budget. Inspect individual metrics for mixed changes.
 Rejected comparisons return a structured error with exit 1. CLI syntax
 errors return 2.
 
-## Comparison revision 2 for FLUX 3
+## Engine comparisons in revision 2
 
-For two FLUX 3 instances with run revision 6 or later, `compare` adds the
-Engine version and effective optimizations on each side under `engine`.
-The optimizations may differ across sides. Inconsistent values within
-one side's eligible trials return `inconsistent_optimizations`.
+When both selected instances are Resut Engine and both runs use run
+revision 6 or later, `compare` reports each side's Engine version and
+effective optimizations under `engine`. Comparisons involving an older run
+or a non-Engine instance use revision 1. Optimizations may differ across
+sides. Inconsistent values among one side's eligible generation trials
+return `inconsistent_optimizations`.
 
 Every prompt and seed case shows the eligible PNG hashes, whether each side
-produced a single hash and whether the two sides match. A match requires
+produced a single hash and whether the two sides match. The evidence covers
+model-cold and warm generation for resident models and first-job and
+follow-up generation for models that read weights per job. A match requires
 one shared hash across both sides. When hashes differ, the comparison
 decodes a differing pair and reports maximum and mean
 absolute 8-bit sRGB channel differences and peak signal-to-noise ratio
@@ -156,20 +160,20 @@ and why channel differences are unavailable. These measurements are
 descriptive. A person must inspect the images to assess quality. Use the
 HTML report to see each trial's image.
 
-Use `--descriptive` for an initial run without a threshold commitment.
-It compares total wall time, MLX peak, daemon RSS and daemon physical
-footprint in the first-job and follow-up phases without issuing a verdict.
-Use the report for the full per-phase distributions, including min–max.
-For a budgeted comparison, use `--thresholds FILE` and commit the same
-file before the run. Either job phase can budget wall time and MLX peak
-independently of daemon memory. Image evidence has no effect on a
-performance verdict.
+Use `--descriptive` for an initial Engine comparison without a threshold
+commitment. It reports total wall time, MLX peak, daemon RSS and daemon
+physical footprint for the generation phases recorded by the selected
+instances. Use the report for full per-phase distributions, including
+min–max. For a budgeted comparison, use `--thresholds FILE` and commit the
+same file before the candidate run. Image evidence has no effect on a
+performance verdict. Stored cross-precision trade-offs keep descriptive
+estimates and their trade-off label.
 
 Daemon RSS and physical footprint stay visible. Engine 0.4.x maps file
 pages and Engine 0.5.x reads into buffers, so process memory for models
-that read weights per job is not comparable across these series. Cross-series
-FLUX 3 comparisons withhold process memory ratios and mark any such
-budget inconclusive. Use MLX peak for cross-version memory comparisons.
+that read weights per job is not comparable across these series. For those
+models, comparisons between 0.4.x and 0.5.x withhold daemon memory ratios
+and mark any such budget inconclusive. Use MLX peak for those pairs.
 
 ## 8-bit and cross-precision comparisons
 

@@ -106,14 +106,14 @@ planned order. Resuming a compatible terminal run returns its existing result.
 FLUX 3 uses the existing revision 6 job phases, stage observations and
 effective settings. Suite revision 1, run revision 6, store revision 3,
 report revision 1 and evidence bundle revision 2 still describe the
-same layouts. The comparison document uses revision 2 when both selected
-sides are FLUX 3 workloads with run revision 6 or later. It adds effective
-Engine settings and descriptive image evidence, and permits an explicit
-threshold-free comparison. Existing comparisons use revision 1 with the
-original output. The new workload extends the CLI without changing legacy
-invocations, so it requires neither a package version bump nor a store
-migration.
-[Comparison contract](../reports.md#comparison-revision-2-for-flux-3)
+same layouts. Comparison revision 2 applies when both selected instances
+are Resut Engine and both records use run revision 6 or later. It adds
+Engine versions, effective optimizations and descriptive PNG evidence,
+and permits an explicit threshold-free comparison. Comparisons involving
+an older run or a non-Engine instance use revision 1. Precision trade-offs
+continue to use descriptive estimates. No package version bump or store
+migration is required.
+[Comparison contract](../reports.md#engine-comparisons-in-revision-2)
 
 ## Metrics and host controls
 

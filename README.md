@@ -309,7 +309,16 @@ reference Mac. The frozen budgets allow 10% on job time, since identical
 builds differed by up to 7% there. [Report
 details](docs/reports.md#qwen-image-21-turbo)
 
-## Compare FLUX 3 Image Klein across Engine versions
+## Compare Engine versions
+
+When both selected Engine instances have run revision 6 or later,
+comparisons show the Engine versions, effective optimizations, PNG
+repeatability and descriptive channel differences. Use `--descriptive`
+to compare recorded generation phases before choosing performance budgets.
+Inspect the PNGs in the HTML report before recording the image result.
+[Engine comparison contract](docs/reports.md#engine-comparisons-in-revision-2)
+
+### Compare FLUX 3 Image Klein across Engine versions
 
 Review the [FLUX Kommunity License v1.0](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/3b767ff9b5261d71645e2ec49d87d298d955238d/LICENSE.md)
 and obtain access at the [publisher's gate](https://huggingface.co/black-forest-labs/flux-3-image-klein).
@@ -340,7 +349,7 @@ Set `run_id` to the ID returned by `run`. Run the real tier in the reference
 reviewer session. Inspect the images in the HTML report and use MLX peak
 for the cross-version memory comparison. A later budgeted comparison requires
 a new run with thresholds committed before measurement.
-[Comparison details](docs/reports.md#comparison-revision-2-for-flux-3) ·
+[Comparison details](docs/reports.md#engine-comparisons-in-revision-2) ·
 [Improvements by Engine version](docs/improvements.md)
 
 ## Z-Image recovery observation study

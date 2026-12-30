@@ -1,6 +1,6 @@
 # Improvements by Engine version
 
-Reference hardware is Apple M5 Pro, 64 GB, running macOS 27.2.1.
+Reference hardware is Apple M5 Pro with 64 GB.
 
 Use only measured Benchmark run data and add one row per comparison.
 Give each side's timing median, range and sample count for both job phases.

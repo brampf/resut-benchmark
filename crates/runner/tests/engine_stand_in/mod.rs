@@ -50,7 +50,7 @@ fn version(scenario: &str) -> &str {
         | "receipts"
         | "receipts_slow_generate"
         | "slow_explicit_probe" => "0.4.0",
-        "v05" | "v05_retired" | "v05_retired_only" => "0.5.0",
+        "v05" | "v05_retired" | "v05_retired_only" | "v05_variable_image" => "0.5.0",
         "new_version" => "0.6.0",
         "wide_minor" => "0.50.0",
         "new_major" => "1.5.0",
@@ -142,6 +142,11 @@ fn fixture_png(scenario: &str, first: bool) -> (&'static [u8], u32) {
             include_bytes!("../../../../tests/fixtures/engine/flux3-candidate.png")
         };
         (png, 512)
+    } else if scenario == "v05_variable_image" && first {
+        (
+            include_bytes!("../../../../tests/fixtures/engine/flux3-candidate.png"),
+            512,
+        )
     } else {
         (PNG, 512)
     }
@@ -282,6 +287,9 @@ fn result(request: Value, daemon: &Path, scenario: &str, first: bool) -> Value {
     }
     for field in ["steps", "guidance", "scheduler"] {
         settings[field] = request["parameters"][field].clone();
+    }
+    if scenario == "v05_variable_image" {
+        settings["optimizations"] = json!({"fixture_optimization": true});
     }
     let component = |name: &str, weights: &str| json!({"component": name, "weights": weights, "arithmetic": "bf16", "accumulator": "f32"});
     match scenario {
@@ -763,7 +771,7 @@ fn fixture_cli() {
                     fs::write(runtime.join("resident"), b"loaded").unwrap();
                 }
             }
-            if scenario == "flux3_variable" {
+            if matches!(scenario.as_str(), "flux3_variable" | "v05_variable_image") {
                 fs::write(
                     runtime.join("first-image"),
                     if first { "yes" } else { "no" },
@@ -784,7 +792,7 @@ fn fixture_cli() {
         }
         "artifact" if subcommand == "inspect" => {
             assert_eq!(operand, "image-fixture");
-            let first = scenario == "flux3_variable"
+            let first = matches!(scenario.as_str(), "flux3_variable" | "v05_variable_image")
                 && fs::read_to_string(runtime.join("first-image")).unwrap() == "yes";
             ipc(json!({"kind": "artifact", "artifact": artifact(&scenario, first)}))
         }

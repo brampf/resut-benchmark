@@ -84,13 +84,29 @@ fn images(trials: &[Trial]) -> BTreeMap<&str, &Image> {
         .collect()
 }
 
+fn is_generation(phase: Phase) -> bool {
+    matches!(
+        phase,
+        Phase::ModelCold | Phase::Warm | Phase::FirstJob | Phase::FollowUpJob
+    )
+}
+
 fn eligible(trials: &[Trial]) -> impl Iterator<Item = &Trial> {
-    trials.iter().filter(|trial| {
-        trial.exclusions.is_empty() && matches!(trial.phase, Phase::FirstJob | Phase::FollowUpJob)
-    })
+    trials
+        .iter()
+        .filter(|trial| trial.exclusions.is_empty() && is_generation(trial.phase))
 }
 
 pub(super) type Cases = BTreeMap<Case, BTreeMap<String, Vec<Trial>>>;
+
+pub(super) fn generation_phases(cases: &Cases, instance: &str) -> impl Iterator<Item = Phase> {
+    cases
+        .values()
+        .filter_map(move |instances| instances.get(instance))
+        .flatten()
+        .map(|trial| trial.phase)
+        .filter(|phase| is_generation(*phase))
+}
 
 pub(super) fn optimizations(cases: &Cases, instance: &str) -> Result<Option<serde_json::Value>> {
     let mut optimizations = None;

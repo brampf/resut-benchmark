@@ -39,7 +39,6 @@ pub struct StagedModel {
     pub revision: &'static str,
     pub steps: u32,
     pub scheduler: &'static str,
-    pub version_comparison: bool,
     minimum_minor: u64,
     weights: [Option<&'static str>; 5],
 }
@@ -51,7 +50,6 @@ pub const STAGED_MODELS: &[StagedModel] = &[
         revision: "fc13ba1986fcb905854dc8de2f52eee395f49b5b",
         steps: 8,
         scheduler: "qwen_image_euler",
-        version_comparison: false,
         minimum_minor: 5,
         // Turbo historically permits one optional pixels entry without a weight check.
         weights: [Some("bf16"), Some("bf16"), Some("bf16"), Some("bf16"), None],
@@ -62,7 +60,6 @@ pub const STAGED_MODELS: &[StagedModel] = &[
         revision: "3b767ff9b5261d71645e2ec49d87d298d955238d",
         steps: 16,
         scheduler: "flux3_flow_map",
-        version_comparison: true,
         minimum_minor: 4,
         weights: [
             Some("bf16"),

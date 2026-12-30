@@ -1,9 +1,8 @@
 use super::{
-    PRECISION_TRADE_OFF, Run, STAGED_PROCESS_MEMORY,
+    PRECISION_TRADE_OFF, Run, STAGED_PROCESS_MEMORY, engine_version,
     footprint::block_footprint,
-    identity, image_comparison, same,
+    identity, image_comparison, mixed_weight_loading, same,
     samples::{Evidence, Key, Samples},
-    version_evidence,
 };
 use crate::{
     bench_error::{Error, Result},
@@ -210,51 +209,23 @@ pub(crate) fn compare(
         ));
     }
 
-    let modern = version_evidence(&baseline_run) && version_evidence(candidate_run);
+    let modern = baseline_run.record.run_revision >= 6
+        && candidate_run.record.run_revision >= 6
+        && baseline.adapter == AdapterKind::ResutEngine
+        && candidate.adapter == AdapterKind::ResutEngine;
     if path.is_none() && !modern {
         return Err(Error::new(
             "invalid_comparison",
-            "descriptive comparison requires two revision 6 or later FLUX 3 runs or instances",
+            "--descriptive requires two Resut Engine instances with run revision 6 or later",
         ));
     }
     let threshold_input = path.map(ThresholdFile::read).transpose()?;
     let first = first_measurement(&candidate_run.record, candidate)?;
-    let (file, commitment, budgets) = if let Some((file, thresholds)) = threshold_input {
+    let (file, commitment, thresholds) = if let Some((file, thresholds)) = threshold_input {
         let commitment = verify_commitment(store, candidate_run, &file.sha256, first)?;
-        let budgets = thresholds
-            .budgets
-            .into_iter()
-            .map(|(phase, metrics)| {
-                (
-                    phase,
-                    metrics
-                        .into_iter()
-                        .map(|(metric, budget)| (metric, Some(budget)))
-                        .collect::<BTreeMap<_, _>>(),
-                )
-            })
-            .collect::<Vec<_>>();
-        (Some(file), Some(commitment), budgets)
+        (Some(file), Some(commitment), Some(thresholds))
     } else {
-        let metrics = [
-            Metric::WallTime,
-            Metric::MlxPeakBytes,
-            Metric::DaemonRss,
-            Metric::DaemonPhysicalFootprint,
-        ];
-        let budgets = [Phase::FirstJob, Phase::FollowUpJob]
-            .into_iter()
-            .map(|phase| {
-                (
-                    phase,
-                    metrics
-                        .into_iter()
-                        .map(|metric| (metric, None))
-                        .collect::<BTreeMap<_, _>>(),
-                )
-            })
-            .collect();
-        (None, None, budgets)
+        (None, None, None)
     };
     check_baseline_balance(&baseline_run)?;
     let mut compatibility_issues = other_run.as_ref().map_or_else(Vec::new, |other| {
@@ -290,14 +261,16 @@ pub(crate) fn compare(
     let mut baseline_side = Side::new(&baseline_run, baseline)?;
     let mut candidate_side = Side::new(candidate_run, candidate)?;
     let trade_off = baseline_side.workload["precision"] != candidate_side.workload["precision"];
-    let mut mixed_process_accounting = false;
+    let baseline_workload = &baseline_run.suite.suite.workload;
+    let candidate_workload = &candidate_run.suite.suite.workload;
+    let mixed_process_accounting = modern
+        && resut_bench_adapters::reads_weights_per_job(&baseline_workload.model)
+        && resut_bench_adapters::reads_weights_per_job(&candidate_workload.model)
+        && mixed_weight_loading([baseline, candidate].into_iter().filter_map(engine_version));
     let images = if modern {
         let engine = |provider: &ProviderIdentity, evidence: &Evidence| -> Result<EngineEvidence> {
             Ok(EngineEvidence {
-                version: provider
-                    .engine_build
-                    .as_ref()
-                    .map_or(Value::Null, |build| build["engine_version"].clone()),
+                version: serde_json::json!(engine_version(provider)),
                 optimizations: image_comparison::optimizations(
                     &evidence.cases,
                     &provider.instance_id,
@@ -306,17 +279,8 @@ pub(crate) fn compare(
         };
         let a = engine(baseline, &baseline_evidence)?;
         let b = engine(candidate, candidate_evidence)?;
-        let series = |value: &Value, prefix: &str| {
-            value
-                .as_str()
-                .is_some_and(|version| version.starts_with(prefix))
-        };
-        mixed_process_accounting = (series(&a.version, "0.4.") && series(&b.version, "0.5."))
-            || (series(&b.version, "0.4.") && series(&a.version, "0.5."));
         baseline_side.engine = Some(a);
         candidate_side.engine = Some(b);
-        let baseline_workload = &baseline_run.suite.suite.workload;
-        let candidate_workload = &candidate_run.suite.suite.workload;
         let dimensions = (
             (baseline_workload.width, baseline_workload.height),
             (candidate_workload.width, candidate_workload.height),
@@ -342,6 +306,44 @@ pub(crate) fn compare(
         Some(images)
     } else {
         None
+    };
+    let budgets: BTreeMap<_, BTreeMap<_, _>> = if let Some(thresholds) = thresholds {
+        thresholds
+            .budgets
+            .into_iter()
+            .map(|(phase, metrics)| {
+                (
+                    phase,
+                    metrics
+                        .into_iter()
+                        .map(|(metric, budget)| (metric, Some(budget)))
+                        .collect(),
+                )
+            })
+            .collect()
+    } else {
+        let metrics = [
+            Metric::WallTime,
+            Metric::MlxPeakBytes,
+            Metric::DaemonRss,
+            Metric::DaemonPhysicalFootprint,
+        ];
+        let phases: BTreeSet<_> =
+            image_comparison::generation_phases(&baseline_evidence.cases, &baseline.instance_id)
+                .chain(image_comparison::generation_phases(
+                    &candidate_evidence.cases,
+                    &candidate.instance_id,
+                ))
+                .collect();
+        phases
+            .into_iter()
+            .map(|phase| {
+                (
+                    phase,
+                    metrics.into_iter().map(|metric| (metric, None)).collect(),
+                )
+            })
+            .collect()
     };
     for (phase, budgets) in budgets {
         let practical = matches!(
@@ -491,7 +493,7 @@ pub(crate) fn compare(
         metrics,
         image_review: modern.then_some(image_comparison::IMAGE_REVIEW),
         images,
-        process_memory_note: modern.then_some(STAGED_PROCESS_MEMORY),
+        process_memory_note: mixed_process_accounting.then_some(STAGED_PROCESS_MEMORY),
     })
 }
 
