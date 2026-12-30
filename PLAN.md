@@ -1606,8 +1606,8 @@ the decision.
 
 ### M18 — Notice other CPU load during timed trials
 
-- **Status:** reviewed, calibration and live check passed. The merge awaits
-  the decision owner.
+- **Status:** complete and merged into `main` in `c80664d` with the decision
+  owner's approval on 2026-12-30.
 - **Candidate:** implementation `e82dcba`, merged with main in `aff6878`.
   Claude committed the implementation because the sandbox could not write
   the worktree's Git index.
@@ -1672,7 +1672,7 @@ Use `suites/thresholds/engine-flux3.toml` for the next FLUX 3 run that needs
 a verdict. Add later Engine versions to
 [Improvements by Engine version](docs/improvements.md).
 
-The decision owner decides on the M18 merge.
+The decision owner approved the M18 merge and push on 2026-12-30.
 
 Engine 8-bit comparisons use the stored M12 results. Any real Z-Image
 benchmark run requires the decision owner's direct confirmation in the
