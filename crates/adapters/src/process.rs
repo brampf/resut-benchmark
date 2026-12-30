@@ -273,6 +273,40 @@ impl Process {
         })
     }
 
+    // Use identities already found by lifecycle tracking. Reaped direct
+    // children contribute through the runner's cumulative child counter.
+    pub(crate) fn cpu_processes(&self) -> crate::cpu::Processes {
+        let mut live = Vec::new();
+        for process in self.owned_processes() {
+            if process
+                .is_live()
+                .map_err(|_| "owned process identity unavailable")?
+            {
+                live.push(process);
+            }
+        }
+        if self
+            .tree
+            .reparented
+            .iter()
+            .any(|process| !live.contains(process))
+        {
+            return Err("a reparented provider process disappeared before CPU accounting".into());
+        }
+        if self.status.is_none() && !live.iter().any(|process| process.pid == self.tree.root) {
+            return Err("CPU accounting could not identify the provider child".into());
+        }
+        Ok(live)
+    }
+
+    pub(crate) fn reaped_cpu_complete(&self) -> Result<(), String> {
+        if self.status.is_some() && self.tree.reparented.is_empty() {
+            Ok(())
+        } else {
+            Err("provider CPU time could not be accounted for through reaping".into())
+        }
+    }
+
     pub(crate) fn observe_owned(&mut self) -> Result<Vec<OwnedProcess>, Fault> {
         self.tree.observe()?;
         Ok(self.owned_processes().collect())
@@ -436,6 +470,7 @@ struct Record {
 struct Tree {
     root: Pid,
     records: BTreeMap<Pid, Record>,
+    reparented: std::collections::BTreeSet<OwnedProcess>,
 }
 
 struct Snapshot {
@@ -449,6 +484,7 @@ impl Tree {
         Self {
             root,
             records: BTreeMap::new(),
+            reparented: std::collections::BTreeSet::new(),
         }
     }
 
@@ -456,7 +492,15 @@ impl Tree {
         let group = list_pids(PROC_PGRP_ONLY, self.root)?;
         let mut owned = Vec::new();
         for record in self.records.values().copied() {
-            if identity(record.pid)?.is_some_and(|current| current.start == record.identity.start) {
+            if let Some(current) = identity(record.pid)?
+                && current.start == record.identity.start
+            {
+                if current.parent != record.identity.parent {
+                    self.reparented.insert(OwnedProcess {
+                        pid: record.pid,
+                        start: record.identity.start,
+                    });
+                }
                 owned.push(record);
             }
         }
@@ -608,6 +652,38 @@ impl OwnedProcess {
         executable_is(self.pid, path) && self.is_live().unwrap_or(false)
     }
 
+    pub(crate) fn cpu_children(self) -> crate::cpu::Processes {
+        let read = || -> io::Result<Vec<Self>> {
+            let mut children = Vec::new();
+            for pid in list_pids(PROC_PPID_ONLY, self.pid)? {
+                if let Some(child) = identity(pid)?
+                    && child.parent == self.pid
+                {
+                    children.push(Self {
+                        pid,
+                        start: child.start,
+                    });
+                }
+            }
+            if !self.is_live()? {
+                return Err(io::Error::other("owned parent identity changed"));
+            }
+            Ok(children)
+        };
+        read().map_err(|_| "CPU accounting could not verify an owned process's children".into())
+    }
+
+    pub(crate) fn cpu_sample(self) -> Result<CpuSample, String> {
+        let live = || self.is_live().unwrap_or(false);
+        if live()
+            && let Ok(sample) = sample_cpu(self.pid as u32)
+            && live()
+        {
+            return Ok(sample);
+        }
+        Err("CPU time unavailable for an owned provider process".into())
+    }
+
     pub(crate) fn lifetime_memory(self) -> io::Result<MemoryCounters> {
         if !self.is_live()? {
             return Err(io::Error::other(
@@ -718,17 +794,18 @@ pub struct ProcessActivity {
     pub cpu_percent: Result<f64, String>,
 }
 
-struct CpuSample {
+pub(crate) struct CpuSample {
     sampled_at: u64,
-    started_at: u64,
-    cpu_ticks: u64,
+    pub(crate) started_at: u64,
+    pub(crate) cpu_ticks: u64,
+    pub(crate) child_ticks: u64,
 }
 
 unsafe extern "C" {
-    fn mach_absolute_time() -> u64;
+    pub(crate) fn mach_absolute_time() -> u64;
 }
 
-fn sample_cpu(pid: u32) -> Result<CpuSample, String> {
+pub(crate) fn sample_cpu(pid: u32) -> Result<CpuSample, String> {
     let usage =
         resource_usage(pid as Pid).map_err(|error| format!("proc_pid_rusage({pid}): {error}"))?;
     Ok(CpuSample {
@@ -737,7 +814,18 @@ fn sample_cpu(pid: u32) -> Result<CpuSample, String> {
         sampled_at: unsafe { mach_absolute_time() },
         started_at: usage.ri_proc_start_abstime,
         cpu_ticks: usage.ri_user_time.saturating_add(usage.ri_system_time),
+        child_ticks: usage
+            .ri_child_user_time
+            .saturating_add(usage.ri_child_system_time),
     })
+}
+
+impl CpuSample {
+    pub(crate) fn including_children(&self) -> Result<u64, String> {
+        self.cpu_ticks
+            .checked_add(self.child_ticks)
+            .ok_or("owned CPU time overflowed".into())
+    }
 }
 
 fn cpu_percent(first: CpuSample, last: CpuSample) -> Result<f64, String> {

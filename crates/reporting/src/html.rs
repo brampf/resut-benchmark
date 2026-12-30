@@ -54,6 +54,30 @@ pub fn write_html(
     details(&mut out, "Workload", &report.workload)?;
     write!(out, "<h2>Trial and block counts</h2>")?;
     pretty(&mut out, &report.counts)?;
+    if let Some(rows) = &report.other_cpu {
+        write!(
+            out,
+            "<h2>Other CPU load</h2><table><thead><tr><th>Instance</th><th>Phase</th><th>Excluded above limit</th><th>Excluded for unavailable reading</th><th>Highest measured (% of one logical CPU)</th></tr></thead><tbody>"
+        )?;
+        for row in rows {
+            write!(out, "<tr><td>")?;
+            escape(&mut out, &row.instance_id)?;
+            write!(out, "</td><td>")?;
+            serialized_value(&mut out, row.phase)?;
+            write!(
+                out,
+                "</td><td>{}</td><td>{}</td><td>",
+                row.above_limit, row.unavailable
+            )?;
+            if let Some(value) = row.highest_measured_percent {
+                write!(out, "{value:.2}")?;
+            } else {
+                write!(out, "Unavailable")?;
+            }
+            write!(out, "</td></tr>")?;
+        }
+        write!(out, "</tbody></table>")?;
+    }
     write!(
         out,
         "<h2>Measurement summaries</h2><p>Measured samples only. IQR starts at 4 samples. p95 starts at {} samples. Percentiles use linear interpolation.</p>",

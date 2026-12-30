@@ -2,7 +2,7 @@ use super::{Run, non_null, trial_view};
 use crate::{
     bench_error::{Error, Result},
     measurement::published_engine_metric,
-    record::{BlockStatus, EnginePhase, RunStatus, TrialRecord},
+    record::{BlockStatus, EnginePhase, ProviderIdentity, RunStatus, TrialRecord},
     suite::{AdapterKind, TrialKind},
 };
 use resut_bench_adapters::{Mode, Status};
@@ -24,6 +24,7 @@ pub(super) struct Samples {
     pub mixed_definitions: bool,
     pub eligible: usize,
     pub excluded: usize,
+    pub other_cpu_excluded: usize,
     pub missing: BTreeMap<String, usize>,
 }
 
@@ -45,6 +46,7 @@ impl Samples {
             measurement: self.measurement,
             eligible: self.eligible,
             excluded: self.excluded,
+            other_cpu_excluded: (self.other_cpu_excluded > 0).then_some(self.other_cpu_excluded),
             missing: self.missing,
             distribution: Distribution::of(&self.values),
         }
@@ -113,10 +115,14 @@ fn measured_number(value: &Value) -> Option<u64> {
     })
 }
 
+type BlockRetention = BTreeMap<(u32, u32, u32), bool>;
+
 #[derive(Default)]
 pub(super) struct Evidence {
     pub cases: BTreeMap<Case, BTreeMap<String, Vec<Trial>>>,
     pub groups: BTreeMap<(String, Key), Samples>,
+    // Whether each otherwise usable block retained a non-warmup trial.
+    pub cpu_blocks: BTreeMap<Option<Phase>, BlockRetention>,
     pub planned_cases: BTreeMap<(String, Phase), BTreeSet<Case>>,
 }
 
@@ -214,15 +220,7 @@ impl Evidence {
                 .get(trial.instance_id.as_str())
                 .ok_or_else(|| Error::new("integrity_failed", "trial provider is missing"))?;
             let case = case_for(slot)?;
-            let phase = match trial.engine_phase {
-                Some(EnginePhase::ProcessCold) => Phase::ProcessCold,
-                Some(EnginePhase::ModelCold | EnginePhase::ModelReload) => Phase::ModelCold,
-                Some(EnginePhase::Warm) => Phase::Warm,
-                Some(EnginePhase::FirstJob) => Phase::FirstJob,
-                Some(EnginePhase::FollowUpJob) => Phase::FollowUpJob,
-                None if provider.adapter == AdapterKind::ResutEngine => Phase::UnverifiedWarm,
-                None => planned_phase(&trial.kind, provider.adapter, provider.mode),
-            };
+            let phase = trial_phase(trial, provider);
             let attempt = attempts.get(&(trial.round, trial.position, trial.block_attempt));
             let mut exclusions = Vec::new();
             if trial.warmup_excluded || trial.kind == TrialKind::Warmup {
@@ -253,6 +251,21 @@ impl Evidence {
             if run.record.status == RunStatus::Invalidated {
                 exclusions.push("invalidated run");
             }
+            let cpu_exclusion = trial.other_cpu_exclusion(&run.record);
+            let cpu_only = exclusions.is_empty() && cpu_exclusion.is_some();
+            if exclusions.is_empty() && run.record.host_policy.maximum_other_cpu_percent.is_some() {
+                for phase in [None, Some(phase)] {
+                    *evidence
+                        .cpu_blocks
+                        .entry(phase)
+                        .or_default()
+                        .entry((trial.round, trial.position, trial.block_attempt))
+                        .or_default() |= !cpu_only;
+                }
+            }
+            if let Some(exclusion) = cpu_exclusion {
+                exclusions.push(exclusion.reason());
+            }
             let eligible = exclusions.is_empty();
             if include_trial_views {
                 evidence
@@ -270,7 +283,7 @@ impl Evidence {
                 provider.mode,
                 staged.map(|model| model.steps),
             ) {
-                evidence
+                let samples = evidence
                     .groups
                     .entry((
                         trial.instance_id.clone(),
@@ -280,8 +293,9 @@ impl Evidence {
                             metric,
                         },
                     ))
-                    .or_default()
-                    .add(observation, eligible);
+                    .or_default();
+                samples.other_cpu_excluded += usize::from(cpu_only);
+                samples.add(observation, eligible);
             }
         }
         for samples in evidence.groups.values_mut() {
@@ -293,6 +307,18 @@ impl Evidence {
             }
         }
         Ok(evidence)
+    }
+}
+
+pub(super) fn trial_phase(trial: &TrialRecord, provider: &ProviderIdentity) -> Phase {
+    match trial.engine_phase {
+        Some(EnginePhase::ProcessCold) => Phase::ProcessCold,
+        Some(EnginePhase::ModelCold | EnginePhase::ModelReload) => Phase::ModelCold,
+        Some(EnginePhase::Warm) => Phase::Warm,
+        Some(EnginePhase::FirstJob) => Phase::FirstJob,
+        Some(EnginePhase::FollowUpJob) => Phase::FollowUpJob,
+        None if provider.adapter == AdapterKind::ResutEngine => Phase::UnverifiedWarm,
+        None => planned_phase(&trial.kind, provider.adapter, provider.mode),
     }
 }
 

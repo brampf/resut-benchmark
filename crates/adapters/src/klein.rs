@@ -1,3 +1,4 @@
+use crate::cpu::TrialTimer;
 use crate::{
     Fault, GenerationMeasurements, MemoryCounters, Mode, Outcome, OwnedProcess, Phase,
     PhaseContext, PhaseData, Provider, Status, TrialMemory,
@@ -13,7 +14,7 @@ use std::{
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     process::Command,
-    time::Instant,
+    time::Duration,
 };
 
 pub use crate::klein_pins::{
@@ -240,12 +241,26 @@ impl KleinProvider {
         Ok(command)
     }
 
+    fn finish_process(&mut self) -> Result<Result<(), String>, Fault> {
+        let Some(process) = &mut self.process else {
+            return Ok(Ok(()));
+        };
+        let result = process.terminate();
+        let bytes = process.take_stderr();
+        self.stderr
+            .extend_from_slice(&bytes[..bytes.len().min(DIAGNOSTIC_LIMIT - self.stderr.len())]);
+        result?;
+        let reaped_cpu = process.reaped_cpu_complete();
+        self.process = None;
+        Ok(reaped_cpu)
+    }
+
     fn invoke(
         &mut self,
         command: &mut Command,
-        started: Option<Instant>,
+        timer: &mut Option<TrialTimer>,
         context: PhaseContext<'_>,
-    ) -> Result<Vec<u8>, Fault> {
+    ) -> Result<(Vec<u8>, Result<(), String>), Fault> {
         context.check()?;
         if self.process.is_some() {
             return Err(Fault::new(
@@ -255,38 +270,65 @@ impl KleinProvider {
         }
         let process = self
             .process
-            .insert(Process::spawn(command, false, started.is_some())?);
+            .insert(Process::spawn(command, false, timer.is_some())?);
         let reply = process.command_output(context, None);
-        if let Some(started) = started {
+        let memory = process.take_high_water();
+        let reply = reply.and_then(|(exit, bytes)| {
+            if !exit.success() {
+                return Err(Fault::new(
+                    Status::ExitFailure,
+                    format!("{} returned {exit}", self.kind.package()),
+                ));
+            }
+            Ok(bytes)
+        });
+        if timer.is_some() {
+            let (wall_time, other_cpu_percent) = if reply.is_err() {
+                timer
+                    .take()
+                    .expect("invocation timer")
+                    .finish(|| process.cpu_processes())
+            } else {
+                (
+                    Duration::ZERO,
+                    Err("invocation verification did not finish".into()),
+                )
+            };
             self.measurement = Some(GenerationMeasurements {
-                wall_time: started.elapsed(),
-                memory: TrialMemory::HighWater(process.take_high_water().unwrap_or_else(|| {
+                wall_time,
+                other_cpu_percent,
+                memory: TrialMemory::HighWater(memory.unwrap_or_else(|| {
                     MemoryCounters::unavailable("invocation resource usage was not obtained")
                 })),
             });
         }
-        self.cleanup()?;
-        let (exit, bytes) = reply?;
-        if !exit.success() {
-            return Err(Fault::new(
-                Status::ExitFailure,
-                format!("{} returned {exit}", self.kind.package()),
-            ));
+        let cleanup = self.finish_process();
+        if cleanup.is_err()
+            && let Some(timer) = timer.take()
+        {
+            let (wall_time, other_cpu_percent) =
+                timer.finish(|| Err("provider teardown left unverified owned processes".into()));
+            let measurement = self.measurement.as_mut().expect("collected invocation");
+            measurement.wall_time = wall_time;
+            measurement.other_cpu_percent = other_cpu_percent;
         }
-        Ok(bytes)
+        let reaped_cpu = cleanup?;
+        Ok((reply?, reaped_cpu))
     }
 
     fn attest(&mut self, context: PhaseContext<'_>) -> Result<(), Fault> {
         self.pins.verify_files(&self.paths, context)?;
         let mut command = self.python(&self.block_scratch)?;
         command.arg(&self.paths.entry_point).arg("inventory");
-        let freeze = self.invoke(&mut command, None, context).map_err(|fault| {
-            if fault.status == Status::ExitFailure {
-                pin_fault("venv inventory", &self.paths.python, fault.detail)
-            } else {
-                fault
-            }
-        })?;
+        let (freeze, _) = self
+            .invoke(&mut command, &mut None, context)
+            .map_err(|fault| {
+                if fault.status == Status::ExitFailure {
+                    pin_fault("venv inventory", &self.paths.python, fault.detail)
+                } else {
+                    fault
+                }
+            })?;
         let expected = format!("{}=={}", self.kind.package(), self.kind.version());
         if !std::str::from_utf8(&freeze).is_ok_and(|text| text.lines().any(|line| line == expected))
         {
@@ -342,27 +384,34 @@ impl KleinProvider {
                     .map_or_else(|| value.to_string(), str::to_owned),
             );
         }
-        let started = Instant::now();
-        let stdout = self.invoke(&mut command, Some(started), context)?;
-        let effective = match self.kind {
-            KleinKind::Mflux => {
-                let metadata = read_output(&self.scratch.join("image.metadata.json"), 256 * 1024)?;
-                self.mflux_settings(document(&metadata)?)?
-            }
-            KleinKind::Diffusers => self.diffusers_settings(document(&stdout)?)?,
-        };
-        let output = read_output(&image, 64 * 1024 * 1024)?;
-        let dimensions = |key: &str| {
-            effective[key]
-                .as_u64()
-                .and_then(|v| u32::try_from(v).ok())
-                .expect("typed result dimensions")
-        };
-        crate::png::decode(&output, dimensions("width"), dimensions("height"))?;
-        self.measurement
-            .as_mut()
-            .expect("collected invocation")
-            .wall_time = started.elapsed();
+        let mut timer = Some(TrialTimer::start(Ok(Vec::new())));
+        let (stdout, reaped_cpu) = self.invoke(&mut command, &mut timer, context)?;
+        let verified = (|| {
+            let effective = match self.kind {
+                KleinKind::Mflux => {
+                    let metadata =
+                        read_output(&self.scratch.join("image.metadata.json"), 256 * 1024)?;
+                    self.mflux_settings(document(&metadata)?)?
+                }
+                KleinKind::Diffusers => self.diffusers_settings(document(&stdout)?)?,
+            };
+            let output = read_output(&image, 64 * 1024 * 1024)?;
+            let dimensions = |key: &str| {
+                effective[key]
+                    .as_u64()
+                    .and_then(|v| u32::try_from(v).ok())
+                    .expect("typed result dimensions")
+            };
+            crate::png::decode(&output, dimensions("width"), dimensions("height"))?;
+            Ok::<_, Fault>((effective, output))
+        })();
+        let (wall_time, other_cpu_percent) = timer
+            .expect("invocation timer")
+            .finish(|| reaped_cpu.map(|()| Vec::new()));
+        let measurement = self.measurement.as_mut().expect("collected invocation");
+        measurement.wall_time = wall_time;
+        measurement.other_cpu_percent = other_cpu_percent;
+        let (effective, output) = verified?;
         context.check()?;
         let bytes = output.len();
         self.output = Some(output);
@@ -463,15 +512,7 @@ impl Provider for KleinProvider {
     }
 
     fn cleanup(&mut self) -> Result<(), Fault> {
-        if let Some(process) = &mut self.process {
-            let result = process.terminate();
-            let bytes = process.take_stderr();
-            self.stderr
-                .extend_from_slice(&bytes[..bytes.len().min(DIAGNOSTIC_LIMIT - self.stderr.len())]);
-            result?;
-            self.process = None;
-        }
-        Ok(())
+        self.finish_process().map(|_| ())
     }
 
     fn take_stderr(&mut self) -> Vec<u8> {

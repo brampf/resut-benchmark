@@ -341,6 +341,9 @@ pub fn main_entry(args: impl Iterator<Item = OsString>, executable_dir: &Path) -
         return 0;
     }
     let mutating = matches!(request, Request::Run { .. } | Request::Resume { .. });
+    if mutating && let Some(parent) = parent {
+        resut_bench_adapters::track_runner_supervisor(parent);
+    }
     let outcome = install_handlers().map_err(Error::from).and_then(|()| {
         if mutating && parent.is_none() {
             supervise(&args).map_err(Error::from)

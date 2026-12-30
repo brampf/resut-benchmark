@@ -150,6 +150,7 @@ pub(crate) fn analyze(
     let mut groups = BTreeMap::<Condition, Vec<BlockRow>>::new();
     let mut runs = Vec::new();
     let mut seen = BTreeSet::new();
+    let mut revision = 1;
     for id in ids {
         if !seen.insert(id) {
             return Err(Error::invalid("duplicate observation study run"));
@@ -163,14 +164,19 @@ pub(crate) fn analyze(
             Some(&record.suite.sha256),
         )?;
         collect(&record, &loaded, policy, &mut groups)?;
-        runs.push(json!({
+        let mut row = json!({
             "run_id": id, "status": record.status, "failure": record.failure,
             "suite_sha256": record.suite.sha256, "suite_source": record.suite_source,
             "environment": record.environment, "host_policy": record.host_policy,
             "host_baseline": record.host_baseline,
             "providers": record.providers, "scheduled_blocks": record.schedule.len(),
             "planned_blocks": loaded.suite.schedule().len(),
-        }));
+        });
+        if let Some(other_cpu) = crate::reporting::other_cpu_summary(&record, None) {
+            revision = 2;
+            row["other_cpu"] = json!(other_cpu);
+        }
+        runs.push(row);
     }
     let tables: Vec<_> = groups.into_iter().map(|(condition, blocks)| {
         json!({
@@ -183,7 +189,7 @@ pub(crate) fn analyze(
         })
     }).collect();
     Ok(json!({
-        "study_revision": 1, "label": STUDY_LABEL,
+        "study_revision": revision, "label": STUDY_LABEL,
         "replay_policy": policy, "runs": runs, "tables": tables,
     }))
 }

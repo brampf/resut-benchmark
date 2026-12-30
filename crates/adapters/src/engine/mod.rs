@@ -1,3 +1,4 @@
+use crate::cpu::{Load, Processes, TrialTimer};
 mod contract;
 mod lease;
 mod receipts;
@@ -121,7 +122,8 @@ pub struct EngineProvider {
     measurements: Vec<Value>,
     generation: Option<GenerationMeasurements>,
     cli_memory: Option<MemoryCounters>,
-    cli_finished_at: Option<Instant>,
+    failed_exchange_timing: Option<(Duration, Load)>,
+    reaped_cli_cpu: Result<(), String>,
     lifetime: Option<MemoryCounters>,
     stderr: Vec<u8>,
 }
@@ -182,7 +184,8 @@ impl EngineProvider {
             measurements: Vec::new(),
             generation: None,
             cli_memory: None,
-            cli_finished_at: None,
+            failed_exchange_timing: None,
+            reaped_cli_cpu: Ok(()),
             lifetime: None,
             stderr: Vec::new(),
         })
@@ -301,23 +304,39 @@ impl EngineProvider {
         &mut self,
         args: &[&str],
         context: PhaseContext<'_>,
-        measure: bool,
-        sampler: Option<&mut Sampler>,
+        generation: Option<(&mut Sampler, &mut Option<TrialTimer>)>,
     ) -> Result<(ExitStatus, Value), Fault> {
         context.check()?;
+        let measure = generation.is_some();
         let mut process = self.spawn(args, measure)?;
         let daemon = self
             .daemon_observation
             .as_ref()
             .ok()
             .map(|(process, _)| *process);
+        let (sampler, timer) = match generation {
+            Some((sampler, timer)) => (Some(sampler), Some(timer)),
+            None => (None, None),
+        };
         let reply = process.command_output(context, daemon.zip(sampler));
-        if measure {
-            self.cli_finished_at = Some(Instant::now());
+        if let Some(timer) = timer
+            && reply.is_err()
+            && let Some(timer) = timer.take()
+        {
+            self.failed_exchange_timing = Some(timer.finish(|| {
+                let mut owned = self.cpu_processes()?;
+                owned.extend(process.cpu_processes()?);
+                Ok(owned)
+            }));
         }
         let cleanup = process.terminate();
         self.retain_stderr(&mut process);
         if measure {
+            self.reaped_cli_cpu = if cleanup.is_ok() {
+                process.reaped_cpu_complete()
+            } else {
+                Err("generation CLI teardown left unverified owned processes".into())
+            };
             self.cli_memory = process.take_high_water();
         }
         cleanup?;
@@ -331,7 +350,7 @@ impl EngineProvider {
         schema: &jsonschema::Validator,
         context: PhaseContext<'_>,
     ) -> Result<Value, Fault> {
-        let (exit, value) = self.exchange(args, context, false, None)?;
+        let (exit, value) = self.exchange(args, context, None)?;
         successful(exit, value, schema)
     }
 
@@ -363,7 +382,7 @@ impl EngineProvider {
     }
 
     fn capabilities(&mut self, context: PhaseContext<'_>) -> Result<Value, Fault> {
-        let (exit, value) = self.exchange(&["capabilities"], context, false, None)?;
+        let (exit, value) = self.exchange(&["capabilities"], context, None)?;
         if exit.success()
             && value["discovery_revision"]
                 .as_u64()
@@ -385,7 +404,7 @@ impl EngineProvider {
     fn start(&mut self, context: PhaseContext<'_>) -> Result<(), Fault> {
         self.existing_daemons = executable_processes(&self.daemon_path)?;
         self.start_attempted = true;
-        let started = Instant::now();
+        let timer = TrialTimer::start(Ok(Vec::new()));
         self.starting = Some(self.spawn(&["start"], true)?);
         let process = self.starting.as_mut().expect("start command");
         let reply = process.command_output(context, None);
@@ -399,13 +418,44 @@ impl EngineProvider {
             self.lease_in_start_status = value.get("measurement_lease").is_some();
             Ok(())
         });
+        let mut identification = Ok(());
+        let (wall_time, other_cpu_percent) = timer.finish(|| {
+            if reply.is_ok() {
+                identification = self.identify_daemon();
+            }
+            if identification.is_err() {
+                return Err("owned Engine daemon identification failed".into());
+            }
+            self.cpu_processes()
+        });
         self.generation = Some(GenerationMeasurements {
-            wall_time: started.elapsed(),
+            wall_time,
+            other_cpu_percent,
             memory: TrialMemory::HighWater(memory.unwrap_or_else(|| {
                 MemoryCounters::unavailable("start CLI resource usage was not obtained")
             })),
         });
         reply?;
+        identification
+    }
+
+    fn cpu_processes(&self) -> Processes {
+        let (daemon, _) = self
+            .daemon_observation
+            .as_ref()
+            .map_err(|_| "owned Engine daemon identity unavailable")?;
+        let mut owned = vec![*daemon];
+        for process in self
+            .starting
+            .iter()
+            .chain(self.holder.iter().map(|holder| &holder.process))
+        {
+            owned.extend(process.cpu_processes()?);
+        }
+        Ok(owned)
+    }
+
+    fn identify_daemon(&mut self) -> Result<(), Fault> {
         let tree_daemon = self
             .starting
             .as_mut()
@@ -573,7 +623,8 @@ impl EngineProvider {
             serde_json::to_vec(&request).expect("serializable request"),
         )?;
         let mut sampler = Sampler::new(self.sample_interval);
-        let started = Instant::now();
+        self.reaped_cli_cpu = Ok(());
+        let mut timer = Some(TrialTimer::start(self.cpu_processes()));
         let result = self.exchange(
             &[
                 "generate",
@@ -582,27 +633,28 @@ impl EngineProvider {
                     .ok_or_else(|| malformed("request path must be UTF-8"))?,
             ],
             context,
-            true,
-            Some(&mut sampler),
+            Some((&mut sampler, &mut timer)),
         );
-        let exchange_finished = self.cli_finished_at.take().unwrap_or_else(Instant::now);
         let result = match result {
             Ok((exit, value)) => {
                 self.collect_result(exit, value, context, staged, expected_handle_hit)
             }
             Err(error) => Err(error),
         };
-        let end = if result.is_ok() || self.job_id.is_some() {
-            Instant::now()
-        } else {
-            exchange_finished
-        };
+        let (wall_time, other_cpu_percent) =
+            self.failed_exchange_timing.take().unwrap_or_else(|| {
+                timer.expect("generation timer").finish(|| {
+                    self.reaped_cli_cpu.clone()?;
+                    self.cpu_processes()
+                })
+            });
         let mut samples = sampler.finish();
         if let Err(reason) = &self.daemon_observation {
             samples.peaks = MemoryCounters::unavailable(reason);
         }
         self.generation = Some(GenerationMeasurements {
-            wall_time: end - started,
+            wall_time,
+            other_cpu_percent,
             memory: TrialMemory::Sampled(samples),
         });
         result

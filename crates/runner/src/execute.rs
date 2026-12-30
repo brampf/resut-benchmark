@@ -6,8 +6,8 @@ use crate::{
     measurement::ProcessMemory,
     power::{AssertionApi, MacAssertions},
     record::{
-        BlockResult, BlockStatus, ProviderIdentity, RUN_REVISION, RunRecord, RunStatus,
-        SettingMismatch, TrialFailure, TrialProvenance, TrialRecord,
+        BlockResult, BlockStatus, OTHER_CPU_RUN_REVISION, ProviderIdentity, RUN_REVISION,
+        RunRecord, RunStatus, SettingMismatch, TrialFailure, TrialProvenance, TrialRecord,
     },
     run_provider::RunProvider,
     store::{PendingProvider, Store, artifact, data_root, exclusive_lock},
@@ -824,12 +824,15 @@ fn execute(
                     failure = Some(trial_failure(None, fault.status, fault.detail));
                 }
                 let stderr = provider.take_stderr();
-                let evidence = provider.evidence(
+                let mut evidence = provider.evidence(
                     identity.mode,
                     slot.kind,
                     suite.sample_interval_ms,
                     resut_bench_adapters::reads_weights_per_job(&workload.model),
                 );
+                if run.run_revision < OTHER_CPU_RUN_REVISION {
+                    evidence.metrics.other_cpu_percent = None;
+                }
                 if failure
                     .as_ref()
                     .is_some_and(|failure| failure.status == Status::Cancelled)
@@ -1226,3 +1229,7 @@ mod klein_tests;
 #[cfg(test)]
 #[path = "legacy_precision_tests.rs"]
 mod legacy_precision_tests;
+
+#[cfg(test)]
+#[path = "../tests/support/suite.rs"]
+mod suite_fixture;

@@ -16,6 +16,15 @@ eligible trials returns exit 3 with `status: "unsupported"`. Export eligibility
 describes the availability of exchange evidence. Consult reports for
 benchmark exclusions, host qualification and comparison policy.
 
+For run revision 7 or later, a configured `maximum_other_cpu_percent` also
+applies to both export selections. A trial above the limit or with an
+unavailable reading is skipped by `--all-eligible`. Selecting it by ID
+returns exit 3 with the CPU exclusion reason. Study runs record the metric
+without applying this filter. The published revision 2 bundle keeps its
+existing measurement vocabulary. Consult the run record for the CPU
+observation.
+
+
 ## Publication and contents
 
 Use a new destination directory under an existing parent outside the run

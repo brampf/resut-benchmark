@@ -1,17 +1,19 @@
 use super::{
-    PRECISION_TRADE_OFF, Run, STAGED_PROCESS_MEMORY, engine_version,
+    OTHER_CPU_UNBALANCED, PRECISION_TRADE_OFF, Run, STAGED_PROCESS_MEMORY, engine_version,
     footprint::block_footprint,
-    identity, image_comparison, mixed_weight_loading, same,
+    identity, image_comparison, mixed_weight_loading, other_cpu_summary, same,
     samples::{Evidence, Key, Samples},
 };
 use crate::{
     bench_error::{Error, Result},
-    record::{ProviderIdentity, RunRecord},
+    record::{OTHER_CPU_RUN_REVISION, ProviderIdentity, RunRecord},
     store::Store,
     suite::{AdapterKind, Category, STUDY_LABEL},
     thresholds::{ThresholdCommitment, ThresholdFile},
 };
-use resut_bench_reporting::{Bootstrap, Case, Estimate, Identity, Metric, Phase, Verdict};
+use resut_bench_reporting::{
+    Bootstrap, Case, Estimate, Identity, Metric, OtherCpuSummary, Phase, Verdict,
+};
 use serde::Serialize;
 use serde_json::Value;
 use std::{
@@ -73,6 +75,8 @@ struct Side {
     workload: Value,
     host_policy: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
+    other_cpu: Option<Vec<OtherCpuSummary>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     engine: Option<EngineEvidence>,
 }
 
@@ -124,6 +128,7 @@ impl Side {
             environment: serde_json::json!(run.record.environment),
             workload,
             host_policy: serde_json::json!(run.record.host_policy),
+            other_cpu: other_cpu_summary(&run.record, Some(&provider.instance_id)),
             comparability,
             engine: None,
         })
@@ -260,6 +265,18 @@ pub(crate) fn compare(
     let missing = Samples::default();
     let mut baseline_side = Side::new(&baseline_run, baseline)?;
     let mut candidate_side = Side::new(candidate_run, candidate)?;
+    let baseline_unbalanced = baseline_run.cpu_unbalanced(&baseline_evidence, None);
+    let candidate_unbalanced = candidate_run.cpu_unbalanced(candidate_evidence, None);
+    for (side, unbalanced) in [
+        (&mut baseline_side, baseline_unbalanced),
+        (&mut candidate_side, candidate_unbalanced),
+    ] {
+        if unbalanced {
+            side.comparability.push(OTHER_CPU_UNBALANCED.into());
+        }
+    }
+    let balance_issue =
+        (baseline_unbalanced || candidate_unbalanced).then_some(OTHER_CPU_UNBALANCED);
     let trade_off = baseline_side.workload["precision"] != candidate_side.workload["precision"];
     let baseline_workload = &baseline_run.suite.suite.workload;
     let candidate_workload = &candidate_run.suite.suite.workload;
@@ -368,6 +385,7 @@ pub(crate) fn compare(
                     (&baseline_run, baseline),
                     (candidate_run, candidate),
                     &bootstrap,
+                    balance_issue,
                     budgets[&Metric::PeakPhysicalFootprint]
                         .expect("practical block requires a budget"),
                 ));
@@ -386,6 +404,11 @@ pub(crate) fn compare(
         } else {
             (phase, phase)
         };
+        let phase_balance_issue = balance_issue.or_else(|| {
+            (baseline_run.cpu_unbalanced(&baseline_evidence, Some(baseline_phase))
+                || candidate_run.cpu_unbalanced(candidate_evidence, Some(candidate_phase)))
+            .then_some(OTHER_CPU_UNBALANCED)
+        });
         let baseline_cases = baseline_evidence
             .planned_cases
             .get(&(baseline.instance_id.clone(), baseline_phase));
@@ -437,14 +460,18 @@ pub(crate) fn compare(
                 } else {
                     None
                 };
+                let cpu_issue = insufficient_clean(a, b).or(phase_balance_issue);
                 let relative_budget = budget.filter(|_| !trade_off);
                 let mut estimate = bootstrap.estimate(
                     comparable_values(a),
                     comparable_values(b),
                     relative_budget,
-                    incompatible,
+                    cpu_issue.or(incompatible),
                 );
-                if phase.reads_weights_per_job() && estimate.denominator == Some(0.0) {
+                if cpu_issue.is_none()
+                    && phase.reads_weights_per_job()
+                    && estimate.denominator == Some(0.0)
+                {
                     estimate.verdict = None;
                 }
                 let show_coverage =
@@ -473,7 +500,15 @@ pub(crate) fn compare(
             .fold(Verdict::WithinBudget, Verdict::combine)
     });
     Ok(Comparison {
-        comparison_revision: if modern { 2 } else { 1 },
+        comparison_revision: if baseline_run.record.run_revision >= OTHER_CPU_RUN_REVISION
+            || candidate_run.record.run_revision >= OTHER_CPU_RUN_REVISION
+        {
+            3
+        } else if modern {
+            2
+        } else {
+            1
+        },
         kind: if other_run.is_some() {
             "cross_run"
         } else {
@@ -529,6 +564,7 @@ fn compare_footprint(
     baseline: (&Run, &ProviderIdentity),
     candidate: (&Run, &ProviderIdentity),
     bootstrap: &Bootstrap,
+    balance_issue: Option<&'static str>,
     budget: f64,
 ) -> MetricVerdict {
     let a = block_footprint(baseline.0, baseline.1);
@@ -539,7 +575,9 @@ fn compare_footprint(
         comparable_values(&a.samples),
         comparable_values(&b.samples),
         (!sampled).then_some(budget),
-        mixed.then_some("measurement definitions differ within a side"),
+        insufficient_clean(&a.samples, &b.samples)
+            .or(balance_issue)
+            .or(mixed.then_some("measurement definitions differ within a side")),
     );
     if sampled {
         estimate.verdict = Some(Verdict::Inconclusive);
@@ -568,6 +606,15 @@ fn compare_footprint(
         candidate_measurement: b.samples.measurement,
         estimate,
     }
+}
+
+fn insufficient_clean(a: &Samples, b: &Samples) -> Option<&'static str> {
+    [a, b]
+        .into_iter()
+        .any(|side| side.other_cpu_excluded > 0 && comparable_values(side).len() < 2)
+        .then_some(
+            "other CPU load exclusions left fewer than two eligible measured samples on a side",
+        )
 }
 
 fn comparable_values(samples: &Samples) -> &[u64] {

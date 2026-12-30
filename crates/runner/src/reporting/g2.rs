@@ -81,6 +81,7 @@ pub(super) fn comparisons(
                 measured_samples: distribution.n,
                 median_delta_percent: observed
                     .as_ref()
+                    .filter(|_| s.other_cpu_excluded.is_none() || distribution.n >= 2)
                     .map(|value| 100.0 * (value.median / median - 1.0)),
                 observed,
             })

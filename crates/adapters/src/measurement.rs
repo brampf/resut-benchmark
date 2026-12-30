@@ -37,6 +37,7 @@ pub enum TrialMemory {
 #[derive(Debug)]
 pub struct GenerationMeasurements {
     pub wall_time: Duration,
+    pub other_cpu_percent: Result<f64, String>,
     pub memory: TrialMemory,
 }
 
