@@ -1524,6 +1524,8 @@ the decision.
   `mlx_cached_bytes` for both new and legacy observations. The Turbo
   capture regression checks the recorded values, report medians, missing
   data and evidence export in the stand-in tier.
+  Claude reviewed the fix and ran FLUX.2 Klein at 512 × 512 with Engine
+  0.4.0 and 0.5.0. Both reported 348,717,200 bytes in every job phase.
 
 ### Next action
 
