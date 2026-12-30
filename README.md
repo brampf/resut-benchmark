@@ -347,8 +347,10 @@ RESUT_BENCH_REAL=1 "$bench" run --suite "$suite"
 
 Set `run_id` to the ID returned by `run`. Run the real tier in the reference
 reviewer session. Inspect the images in the HTML report and use MLX peak
-for the cross-version memory comparison. A later budgeted comparison requires
-a new run with thresholds committed before measurement.
+for the cross-version memory comparison. For a verdict, pass
+`--thresholds suites/thresholds/engine-flux3.toml` to a new `run` and to
+`compare` instead of `--descriptive`. The frozen budgets allow 10% on job
+time and 5% on MLX peak.
 [Comparison details](docs/reports.md#engine-comparisons-in-revision-2) ·
 [Improvements by Engine version](docs/improvements.md)
 

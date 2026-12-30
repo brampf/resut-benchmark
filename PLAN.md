@@ -1529,8 +1529,8 @@ the decision.
 
 ### M17 — FLUX 3 across Engine versions
 
-- **Status:** reviewed, live comparison passed. The merge and the proposed
-  FLUX 3 budgets await the decision owner.
+- **Status:** done, 2026-12-30. The decision owner approved the merge and
+  the FLUX 3 budgets.
 - **Approval and role.** The decision owner approved M17 on 2026-12-30
   (“Yes, add FLUX 3”). Codex implemented in the sandbox on
   `m/M17-flux3-versions`. Claude owns independent review and the live tier.
@@ -1595,19 +1595,19 @@ the decision.
   build on the same Mac. They were judged by time stamps, retained and
   repeated. The host policy screens named competitors only, so it did not
   detect the build.
-- **Proposed budgets, not approved.** For later FLUX 3 comparisons at
+- **Approved budgets.** For later FLUX 3 comparisons at
   1024 × 1024: 10% on first-job and follow-up wall time, 5% on MLX peak.
   Within one version and job phase, the times differed by up to 4.9% and the MLX peak by
-  up to 0.7%. No run has compared identical FLUX 3 builds. No threshold file
-  exists until the decision owner approves the values.
+  up to 0.7%. No run has compared identical FLUX 3 builds. The decision owner
+  approved the values on 2026-12-30.
+  [Threshold file](suites/thresholds/engine-flux3.toml)
 - **Known limits.** The live comparisons cover one prompt and one seed per
   model.
 
 ### Next action
 
-The decision owner decides on the M17 merge and the proposed FLUX 3 budgets.
-After approval, commit the threshold file before the next FLUX 3 run that
-needs a verdict. Add later Engine versions to
+Use `suites/thresholds/engine-flux3.toml` for the next FLUX 3 run that needs
+a verdict. Add later Engine versions to
 [Improvements by Engine version](docs/improvements.md).
 
 Engine 8-bit comparisons use the stored M12 results. Any real Z-Image
