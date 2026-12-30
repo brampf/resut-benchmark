@@ -1529,8 +1529,8 @@ the decision.
 
 ### M17 — FLUX 3 across Engine versions
 
-- **Status:** review. Claude's live comparison, image review and proposed
-  budgets are pending.
+- **Status:** reviewed, live comparison passed. The merge and the proposed
+  FLUX 3 budgets await the decision owner.
 - **Approval and role.** The decision owner approved M17 on 2026-12-30
   (“Yes, add FLUX 3”). Codex implemented in the sandbox on
   `m/M17-flux3-versions`. Claude owns independent review and the live tier.
@@ -1575,18 +1575,40 @@ the decision.
   thresholded comparison still returned `thresholds_not_recorded`.
   Both M16 runs produced descriptive first-job and follow-up comparisons
   with matching PNGs. All 500 copied files kept their hashes.
-- **Known limits.** Verification used stand-ins and copied stores. Live
-  performance, image review and phase budgets are pending.
+- **Review and live tier (Claude, 2026-12-30).** Formatting, Clippy, the
+  workspace tests (110 passed, 0 failed, 15 ignored) and all suites passed
+  again on `70cb4bd`, whose code equals the candidate. Engine 0.4.0 against
+  0.5.0 on the reference Mac, ABBA, no failed trials:
+  FLUX 3 at 1024 × 1024 (`c7e882627be4a5c5860e6811e3206b0b`), FLUX.2 Klein
+  (`adc070bf3e18ab4f5e931e31b5a4fa9d`) and Z-Image
+  (`d4f110142e4797640758976170835933`) at 512 × 512. The decision owner
+  confirmed the Z-Image run directly in the reviewer session. The FLUX 3
+  smoke suite also completed (`637cb5f8dd61057715d040e121f590ec`), with its
+  timings unused. An independent decoder gave the same FLUX 3 image
+  differences as `compare`.
   [Improvements by Engine version](docs/improvements.md)
+- **Local suite changes.** The live suites used local build paths. For FLUX 3
+  and FLUX.2 Klein, another `resutd` counted as a competitor only while active.
+  Z-Image kept its full safety policy.
+- **Invalidated timings.** FLUX 3 run `4c2f0ba6f7852708ece06cab423b05fc` and
+  FLUX.2 Klein run `9686d001a4c599d5000577c05d06db3b` overlapped another
+  build on the same Mac. They were judged by time stamps, retained and
+  repeated. The host policy screens named competitors only, so it did not
+  detect the build.
+- **Proposed budgets, not approved.** For later FLUX 3 comparisons at
+  1024 × 1024: 10% on first-job and follow-up wall time, 5% on MLX peak.
+  Within one version and job phase, the times differed by up to 4.9% and the MLX peak by
+  up to 0.7%. No run has compared identical FLUX 3 builds. No threshold file
+  exists until the decision owner approves the values.
+- **Known limits.** The live comparisons cover one prompt and one seed per
+  model.
 
 ### Next action
 
-Claude reviews M17, runs the 512 × 512 smoke and 1024 × 1024 version
-comparison on the reference Mac, and inspects the images. Record the
-Benchmark timings, MLX peak and image result in
-[Improvements by Engine version](docs/improvements.md). Propose phase
-budgets after the live comparison. A budgeted verdict requires a new
-candidate run with the threshold file committed before measurement.
+The decision owner decides on the M17 merge and the proposed FLUX 3 budgets.
+After approval, commit the threshold file before the next FLUX 3 run that
+needs a verdict. Add later Engine versions to
+[Improvements by Engine version](docs/improvements.md).
 
 Engine 8-bit comparisons use the stored M12 results. Any real Z-Image
 benchmark run requires the decision owner's direct confirmation in the
