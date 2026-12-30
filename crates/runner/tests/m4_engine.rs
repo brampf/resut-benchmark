@@ -729,7 +729,11 @@ fn check_evidence_export(case: &Case, run_id: &str, trials: &[Value]) {
             .iter()
             .zip(metrics["engine"].as_array().unwrap())
         {
-            assert_eq!(measurement["metric"], stored["metric"]);
+            if stored["metric"] == "mlx_cache_bytes" {
+                assert_eq!(measurement["metric"], "mlx_cached_bytes");
+            } else {
+                assert_eq!(measurement["metric"], stored["metric"]);
+            }
             assert_eq!(measurement["source"], stored["engine_source"]);
             assert_eq!(measurement["stage"], stored["stage"]);
             assert_eq!(measurement["observation"], stored["observation"]);
@@ -1378,7 +1382,10 @@ mlx_peak_bytes = 0.99
     let (output, report) = json_output(case.cli().args(["report", id, "--format", "json"]));
     assert!(output.status.success(), "{report}");
     assert_eq!(report["counts"]["excluded_trials"], 0);
-    for phase in ["first_job", "follow_up_job"] {
+    for (phase, trial_index, cache_bytes) in [
+        ("first_job", 1, 361_308_752.0),
+        ("follow_up_job", 2, 347_882_640.0),
+    ] {
         let row = |instance, metric| {
             report["summaries"]
                 .as_array()
@@ -1395,6 +1402,19 @@ mlx_peak_bytes = 0.99
             row("baseline", "mlx_active_bytes")["distribution"]["median"],
             0.0
         );
+        let cached = row("baseline", "mlx_cached_bytes");
+        assert_eq!(cached["distribution"]["median"], cache_bytes);
+        assert_eq!(cached["measurement"]["metric"], "mlx_cached_bytes");
+        assert_eq!(cached["measurement"]["scope"], "end_of_job");
+        let recorded = trials[trial_index]["metrics"]["engine"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["metric"] == "mlx_cache_bytes")
+            .unwrap();
+        assert_eq!(recorded["observation"]["value"], cache_bytes);
+        assert_eq!(recorded["scope"], "end_of_job");
+        assert!(row("candidate", "mlx_cached_bytes")["distribution"]["median"].is_null());
         for metric in [
             "text_encoding",
             "first_denoising_step",
@@ -1485,8 +1505,28 @@ mlx_peak_bytes = 0.99
         rows.iter()
             .any(|row| row["metric"] == "model_cache_hit" && row["unit"] == "count")
     );
+    assert!(
+        rows.iter().any(|row| row["metric"] == "mlx_cached_bytes"
+            && row["observation"]["value"] == 361_308_752.0)
+    );
     let (output, result) = json_output(case.cli().arg("verify-bundle").arg(&bundle));
     assert!(output.status.success(), "{result}");
+
+    // Replay a stored observation under its legacy name alongside the new name.
+    let db = rusqlite::Connection::open(case.temp.path().join("bench-data/store/index.sqlite3"))
+        .unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE trials SET record = replace(record, 'mlx_cache_bytes', 'mlx_cached_bytes')
+             WHERE run_id = ?1 AND trial_id = 2",
+            [id],
+        )
+        .unwrap(),
+        1
+    );
+    let (output, replay) = json_output(case.cli().args(["report", id, "--format", "json"]));
+    assert!(output.status.success(), "{replay}");
+    assert_eq!(replay["summaries"], report["summaries"]);
 }
 
 #[test]

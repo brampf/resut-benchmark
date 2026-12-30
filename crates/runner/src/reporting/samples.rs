@@ -1,6 +1,7 @@
 use super::{Run, non_null, trial_view};
 use crate::{
     bench_error::{Error, Result},
+    measurement::published_engine_metric,
     record::{BlockStatus, EnginePhase, RunStatus, TrialRecord},
     suite::{AdapterKind, TrialKind},
 };
@@ -364,17 +365,22 @@ fn trial_metrics(
                 return (metric, later_denoising_mean(&metrics));
             }
             let value = if pointer.starts_with('/') {
-                metrics.pointer(pointer).and_then(non_null)
+                metrics.pointer(pointer).and_then(non_null).cloned()
             } else {
                 metrics["engine"].as_array().and_then(|measurements| {
-                    measurements.iter().find(|measurement| {
-                        measurement["metric"] == pointer
-                            || (measurement["metric"] == "stage_duration_ns"
-                                && measurement["stage"] == pointer)
+                    measurements.iter().find_map(|measurement| {
+                        let name = published_engine_metric(measurement["metric"].as_str()?);
+                        (name == pointer
+                            || (name == "stage_duration_ns" && measurement["stage"] == pointer))
+                            .then(|| {
+                                let mut measurement = measurement.clone();
+                                measurement["metric"] = json!(name);
+                                measurement
+                            })
                     })
                 })
             };
-            (metric, value.cloned())
+            (metric, value)
         })
         .collect()
 }

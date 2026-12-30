@@ -632,7 +632,7 @@ impl EngineProvider {
                         !staged
                     }
                     (
-                        Some("mlx_peak_bytes" | "mlx_active_bytes" | "mlx_cached_bytes"),
+                        Some("mlx_peak_bytes" | "mlx_active_bytes" | "mlx_cache_bytes"),
                         Some("bytes"),
                     ) => true,
                     _ => false,

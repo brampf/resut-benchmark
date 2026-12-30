@@ -189,6 +189,13 @@ enum EngineScope {
     Admission,
 }
 
+pub(crate) fn published_engine_metric(metric: &str) -> &str {
+    match metric {
+        "mlx_cache_bytes" => "mlx_cached_bytes",
+        _ => metric,
+    }
+}
+
 impl TrialMetrics {
     pub(crate) fn evidence(&self, resident_engine: bool) -> BenchResult<Vec<Value>> {
         let mut measurements = vec![self.wall_time.evidence("wall_time")?];
@@ -205,7 +212,7 @@ impl TrialMetrics {
         }
         measurements.extend(self.engine.iter().map(|engine| {
             json!({
-                "metric": engine.metric,
+                "metric": published_engine_metric(&engine.metric),
                 "unit": engine.unit,
                 "source": engine.engine_source,
                 "stage": engine.stage,
@@ -282,7 +289,7 @@ impl TrialMetrics {
                     scope: match metric {
                         "estimated_peak_bytes" => EngineScope::Admission,
                         "mlx_model_load_peak_bytes" => EngineScope::ModelLoad,
-                        "mlx_active_bytes" | "mlx_cached_bytes" => EngineScope::EndOfJob,
+                        "mlx_active_bytes" | "mlx_cache_bytes" => EngineScope::EndOfJob,
                         _ => EngineScope::Job,
                     },
                     stage: value["stage"].as_str().map(str::to_owned),

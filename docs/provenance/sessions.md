@@ -1,5 +1,23 @@
 # Session provenance
 
+## 2026-12-30 — Engine allocator cache metric fix
+
+- Role: Codex implementer/tester (IMPLEMENTATION) on
+  `fix/engine-cache-metric` from `a4ce645`. Inputs were the decision
+  owner's bug report, Benchmark instructions and workflow guidance,
+  requirements, plan, README and changelog, export and provenance docs,
+  Engine adapter and stand-in, runner measurement and reporting code,
+  and vendored evidence and run schemas.
+- The [sanitized Turbo capture](../../tests/fixtures/engine/qwen-turbo.json)
+  from Engine v0.5.0 (SHA-256
+  `056d3582fa2bf23f6e1d7515ad0fdd588cc37f8ca0d0f1339aa0fdaab9f259d6`)
+  supplies `mlx_cache_bytes` in both terminal results. The owner
+  identified it as the end-of-job allocator cache across Engine releases.
+  The evidence schemas accept identifier strings for metric names.
+- Verification used the stand-in and repository fixtures. No research
+  corpus, Engine source, GPU, Engine binary, or real model cache was
+  accessed. No accidental source exposure observed.
+
 ## 2026-12-29 — M16 implementation
 
 - Role: Codex implementer/tester (IMPLEMENTATION). The decision owner
