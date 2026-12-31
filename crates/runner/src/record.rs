@@ -63,6 +63,16 @@ pub struct ProviderIdentity {
     pub(crate) admission_failure: Option<TrialFailure>,
 }
 
+impl ProviderIdentity {
+    // Keep the resource pin in the existing build ID so older run records remain readable.
+    pub(crate) fn engine_resources(&self) -> Option<&str> {
+        self.engine_build.as_ref()?;
+        self.build_id
+            .rsplit_once(" resources=")
+            .map(|(_, digest)| digest)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RunStatus {

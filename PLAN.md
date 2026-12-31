@@ -1699,7 +1699,16 @@ the decision.
 - **Known limits.** Verification was CPU-only with Benchmark stand-ins.
   Engine 0.6.0 measurements are pending.
 
+### Engine 0.7 — Swift builds
+
+- **Status:** in-progress. Compare all five models across Engine versions,
+  pin Swift resources and withhold incompatible memory ratios.
+- **Verification:** CPU tier passed formatting, Clippy with warnings denied and
+  workspace tests (121 passed, 15 ignored). Live measurements pending.
+
 ### Next action
+
+Record the Engine 0.7 candidate after commit for independent review.
 
 Review the M19 candidate and its stand-in checks. Record live Engine 0.6.0
 measurements separately after the decision owner's confirmation.

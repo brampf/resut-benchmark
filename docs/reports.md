@@ -218,6 +218,11 @@ read into buffers. Comparisons across these loading methods withhold
 daemon memory ratios and mark any such budget inconclusive. Use MLX
 peak for those pairs.
 
+Engine 0.7.x maps weights per job. Comparisons with earlier builds retain
+daemon RSS and footprint observations but omit ratios. MLX counters miss
+MPSGraph allocations, so any MLX budget involving 0.7.x is inconclusive.
+Arithmetic may differ. Image review and performance limits stay unchanged.
+
 Z-Image Turbo uses the same nine-step workload on Engine 0.5.x and 0.6.x.
 The 0.6 series skips a zero-length step and performs eight evaluations.
 Compare whole-job measurements for the workload.

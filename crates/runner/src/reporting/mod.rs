@@ -33,6 +33,13 @@ struct Run {
     suite: LoadedSuite,
 }
 
+const SWIFT_ARITHMETIC: &str = "Engine 0.7.x uses Apple Metal and MPSGraph. Arithmetic may differ from MLX builds. The same image review and performance limits apply.";
+const SWIFT_MEMORY: &str = "Engine 0.7.x maps weights per job. Daemon RSS and physical footprint are not comparable with older builds. MLX counters do not measure MPSGraph allocations.";
+
+fn swift(provider: &ProviderIdentity) -> bool {
+    engine_version(provider).is_some_and(|version| version.starts_with("0.7."))
+}
+
 const STAGED_PROCESS_MEMORY: &str = "For models that read weights per job, Engine 0.4.x maps file pages and Engine 0.5.x and 0.6.x read into buffers. This changes process RSS and physical footprint accounting. Use the MLX allocator peak to compare memory across the two loading methods.";
 
 fn engine_version(provider: &ProviderIdentity) -> Option<&str> {
@@ -268,7 +275,9 @@ pub(crate) fn report(store: &Store, id: &str, html: bool, mut out: impl Write) -
         .collect();
     let g2_comparison = g2::comparisons(&run.record, &workload, &summaries);
     let mut comparability = run.labels();
-    if run.record.run_revision >= 6
+    if run.record.providers.iter().any(swift) {
+        comparability.extend([SWIFT_ARITHMETIC.into(), SWIFT_MEMORY.into()]);
+    } else if run.record.run_revision >= 6
         && resut_bench_adapters::reads_weights_per_job(&run.suite.suite.workload.model)
         && mixed_weight_loading(run.record.providers.iter().filter_map(engine_version))
     {

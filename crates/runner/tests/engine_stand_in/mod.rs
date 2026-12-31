@@ -35,13 +35,14 @@ fn qwen_document(field: &str) -> Value {
 
 fn version(scenario: &str) -> &str {
     match scenario {
+        scenario if scenario.ends_with("v07") => "0.7.1",
         "flux3_old" => "0.3.0",
         "flux3_baseline" => "0.4.0",
         "flux3_v06" | "study_switch_v06" => "0.6.0",
         "qwen_v06" => "0.6.9",
         scenario if scenario.starts_with("flux3_") => "0.5.0",
         "qwen_old" => "0.4.0",
-        "qwen_future" | "new_version" => "0.7.0",
+        "qwen_future" | "new_version" => "0.8.0",
         scenario if scenario.starts_with("qwen_") => "0.5.0",
         "old_version" => "0.0.9",
         "v02" => "0.2.9",
@@ -112,6 +113,9 @@ fn build(binary: &Path) -> Value {
         _ => {}
     }
     document["engine_version"] = json!(version(&scenario));
+    if scenario.ends_with("v07") {
+        document["toolchain"] = json!("Apple Swift version 6.3");
+    }
     document["binary_sha256"] = json!(digest(&fs::read(binary).unwrap()));
     document
 }
@@ -793,6 +797,11 @@ fn fixture_cli() {
             )
             .unwrap();
             let mut terminal = result(request, &daemon, &scenario, first);
+            if scenario.ends_with("v07") {
+                let settings = &mut terminal["outcome"]["effective_settings"];
+                settings["hardware_path"] = json!("apple_metal_mpsgraph");
+                settings["optimizations"] = json!({"accelerated_fp32_products": true});
+            }
             if matches!(scenario.as_str(), "study_switch_v05" | "study_switch_v06") {
                 assert_eq!(env::var("FIXTURE_OPTION").unwrap(), "--json");
                 assert_eq!(terminal["outcome"]["effective_settings"]["steps"], 9);
@@ -847,6 +856,15 @@ fn fixture_cli() {
                         .unwrap();
                     writeln!(starts, "probe stop {index}").unwrap();
                 }
+            }
+            if !probe && scenario == "mutate_v07" {
+                fs::write(
+                    daemon
+                        .with_file_name("Resut_ResutMetal.bundle")
+                        .join("Resources/payload"),
+                    "changed kernel",
+                )
+                .unwrap();
             }
             if !probe && scenario == "mutate" {
                 fs::OpenOptions::new()

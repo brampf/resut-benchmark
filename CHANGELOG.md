@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compare Swift Engine 0.7.x with earlier builds across all five models.
+  Pin the four resource bundles and flag incompatible memory measurements.
+
 - Support Engine 0.6.x with the existing revision 1 adapter interfaces.
   Compare the same nine-step Z-Image workload across 0.5.x and 0.6.x
   using whole-job measurements. Apply the staged process-memory

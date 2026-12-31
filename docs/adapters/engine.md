@@ -1,10 +1,10 @@
 # Resut Engine adapter
 
-The adapter supports Engine 0.1.x through 0.6.x with discovery revision 1,
+The adapter supports Engine 0.1.x through 0.7.x with discovery revision 1,
 CLI machine revision 1 (inclusive range 1–1), and revision 1 requests,
 results and IPC reply documents. The pinned Qwen Turbo workload requires
-Engine 0.5.x or 0.6.x. The pinned FLUX 3 workload requires Engine 0.4.x
-through 0.6.x. The published revision 1 schemas match the Engine 0.6.0
+Engine 0.5.x through 0.7.x. The pinned FLUX 3 workload requires Engine 0.4.x
+through 0.7.x. The published revision 1 schemas match the Engine 0.6.0
 candidate and are copied into
 [`schemas/engine/v1/`](../../schemas/engine/v1/). The
 [source revision](../../schemas/engine/v1/SOURCE_COMMIT) and
@@ -93,9 +93,11 @@ provider discovery. 8-bit comparisons require stored runs.
 - Build labels include the
   reported commit, dirty state, variant, version, profile and features, and
   both measured SHA-256 digests. Dirty builds carry a
-  `dirty, not reproducible` label. Identical daemon digests require
+  `dirty, not reproducible` label. Engine 0.7.x also pins a SHA-256 inventory of
+  relative paths and file contents in the four `Resut_Resut` bundles
+  (Metal, Models, Engine and Contracts). Matching daemon and resource digests require
   `aa_control = true`.
-  Both binary digests are rechecked before and after each
+  All pins are rechecked before and after each
   block. A mismatch invalidates the run and changed pins refuse resume.
 - Each probe and each measured block gets a unique private scratch
   directory outside the Benchmark store, with its own
@@ -173,7 +175,10 @@ job reads weights per stage. Engine 0.4.x maps file pages. Engine 0.5.x
 and 0.6.x read directly into buffers and can report
 `accelerated_fp32_products: true` in effective optimizations. Process RSS
 and physical footprint use different accounting across these versions.
-Use the MLX allocator job peak for the cross-version memory comparison.
+Use MLX peak only between MLX builds. Engine 0.7.x reports
+`apple_metal_mpsgraph` and can use `split_bf16_products` above 2,088,960
+pixels or `accelerated_fp32_products` below. Arithmetic may differ. Apply
+the same limits. The runner records the reported flags.
 The reports retain the process observations.
 [Setup and suites](../../README.md#compare-flux-3-image-klein-across-engine-versions) ·
 [Session inputs](../provenance/sessions.md#2026-12-30--m17-implementation)

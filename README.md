@@ -86,22 +86,30 @@ The opt-in real tier uses the reference Apple Silicon Mac with 64 GB in an
 unsandboxed reviewer session after the decision owner confirms. Apply the
 [real-run host preparation](#run-the-real-klein-tier) before each run. Prepare two
 compatible Engine builds before starting. The adapter accepts 0.1.x through
-0.6.x with revision 1 machine interfaces. Set
+0.7.x with revision 1 machine interfaces. Set
 `BASELINE_ENGINE_RELEASE_DIR` and `CANDIDATE_ENGINE_RELEASE_DIR` to the
 directories containing the two built pairs. From the Benchmark checkout root,
-copy each pair together before rebuilding either source location.
+copy each pair into a fresh directory before rebuilding. Keep Swift resource
+bundles beside the binaries. The runner pins their contents with the build.
 
 ```sh
 mkdir -p build/engines/baseline build/engines/candidate
-cp "$BASELINE_ENGINE_RELEASE_DIR/resut" "$BASELINE_ENGINE_RELEASE_DIR/resutd" build/engines/baseline/
-cp "$CANDIDATE_ENGINE_RELEASE_DIR/resut" "$CANDIDATE_ENGINE_RELEASE_DIR/resutd" build/engines/candidate/
+for side in baseline candidate; do
+  src=$BASELINE_ENGINE_RELEASE_DIR
+  if [ "$side" = candidate ]; then src=$CANDIDATE_ENGINE_RELEASE_DIR; fi
+  cp "$src/resut" "$src/resutd" "build/engines/$side/"
+  if [ -f "$src/mlx.metallib" ]; then cp "$src/mlx.metallib" "build/engines/$side/"; fi
+  if [ -d "$src/Resut_ResutMetal.bundle" ]; then
+    cp -R "$src"/Resut_Resut*.bundle "build/engines/$side/"
+  fi
+done
 ```
 
 For an A/A control with one build, use the same release directory for both
 copies and set `aa_control = true` in the suite. To use directories named by
 commit, set `executable` and `settings.daemon` for both instances. The checked-in
 suite resolves paths from its own directory. BF16 uses the complete pinned
-Hugging Face snapshot with Engine 0.3.x through 0.6.x. The cache is selected by
+Hugging Face snapshot with Engine 0.3.x through 0.7.x. The cache is selected by
 `HF_HUB_CACHE`, then `HF_HOME/hub`, then `~/.cache/huggingface/hub`.
 Populate it explicitly before the run. For Engine builds older than 0.3,
 prepare a converted store yourself and set `settings.model_store` in the
@@ -289,7 +297,7 @@ hf download Qwen/Qwen-Image-2.1-Turbo --revision fc13ba1986fcb905854dc8de2f52eee
 ```
 
 [Prepare the Engine build pairs and shared GPU lock](#pair-two-resut-engine-builds).
-Use Engine 0.5.x or 0.6.x with compatible machine interfaces.
+Use Engine 0.5.x through 0.7.x with compatible machine interfaces.
 The suite runs ABBA at 640 × 640 with BF16 and eight fixed steps. Run the
 real tier in the confirmed reference reviewer session.
 
@@ -332,7 +340,7 @@ hf download black-forest-labs/flux-3-image-klein --revision 3b767ff9b5261d71645e
 ```
 
 [Prepare the Engine build pairs and shared GPU lock](#pair-two-resut-engine-builds).
-The suites accept Engine 0.4.x through 0.6.x. Place the baseline pair under
+The suites accept Engine 0.4.x through 0.7.x. Place the baseline pair under
 `build/engines/baseline/` and the candidate pair under
 `build/engines/candidate/`. The 512 × 512 smoke suite runs one
 follow-up per block. The 1024 × 1024 version suite runs two. Both use ABBA
@@ -350,8 +358,10 @@ RESUT_BENCH_REAL=1 "$bench" run --suite "$suite"
 ```
 
 Set `run_id` to the ID returned by `run`. Run the real tier in the reference
-reviewer session. Inspect the images in the HTML report and use MLX peak
-for the cross-version memory comparison. For a verdict, pass
+reviewer session. Inspect the images in the HTML report. Use MLX peak only
+between MLX builds. Engine 0.7.x uses MPSGraph and maps weights per job.
+Comparisons with older builds omit daemon memory and MLX ratios. Arithmetic
+may differ. The same limits apply. For a verdict, pass
 `--thresholds suites/thresholds/engine-flux3.toml` to a new `run` and to
 `compare` instead of `--descriptive`. The frozen budgets allow 10% on job
 time and 5% on MLX peak.
