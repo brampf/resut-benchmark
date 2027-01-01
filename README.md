@@ -130,4 +130,4 @@ For contributors: [develop and verify](docs/development.md) ·
 [requirements](docs/requirements/Resut_Benchmark_Requirements.md) ·
 [adapters](docs/adapters/) · [validation records](docs/validation/) · [plan](PLAN.md)
 
-[MIT License](LICENSE)
+[Changes](CHANGELOG.md) · [MIT License](LICENSE) · [Notices](THIRD_PARTY_NOTICES.md)

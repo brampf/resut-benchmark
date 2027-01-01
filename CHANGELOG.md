@@ -7,6 +7,7 @@
 - Advance the workspace from 0.2.0 to 0.7.0 to match the Engine. Record and
   report revisions are unchanged.
 
+- Add [third-party notices](THIRD_PARTY_NOTICES.md) for all packages.
 - The README explains what Benchmark is for and shows an example result. The
   manual moved to [its own pages](docs/README.md), with the method in plain words.
 - Compare Swift Engine 0.7.x with earlier builds across all five models.
