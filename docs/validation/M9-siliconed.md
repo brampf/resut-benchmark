@@ -4,11 +4,11 @@
 current interface.** Siliconed generated and exported one valid Z-Image Turbo
 PNG. The app and worker stayed resident, and the documented interface provides
 neither ownership of the shared queue nor a way to stop the app and verify its
-termination. [Milestone and U4 decision](../../PLAN.md#m9--siliconed-resident-provider-qualification-conditional)
+termination. [Milestone and U4 decision](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/PLAN.md#m9--siliconed-resident-provider-qualification-conditional)
 
 ## Scope and reviewer command
 
-Claude approved probe candidate `2417f17` without blocking findings and ran it
+Claude approved probe candidate `9b3f083` without blocking findings and ran it
 unsandboxed on 2026-12-08 on the reference Mac17,16 (M5 Pro, 64 GiB, macOS
 27.2.1 build 26B131). The reviewer received direct confirmation that Lamadu
 was idle and then authorization to generate once with app-state writes in the

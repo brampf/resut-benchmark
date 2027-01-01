@@ -21,21 +21,21 @@ codes and machine stdout. ADRs 0002 and 0004 specify path and revision
 handling. ADR 0006 and `schemas/README.md` describe schema and fixture
 validation. ADRs 0009, 0011, 0012 and 0015 and the G5c/G6c validation results
 describe the store, daemon lifetime, residency and allocator scopes.
-The [session record](../provenance/sessions.md#2026-12-07--m4-implementation)
+The [session record](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/provenance/sessions.md#2026-12-07--m4-implementation)
 lists the exact permitted inputs.
 The 2026-12-08 G7a refresh uses the Engine README, schema README and ADRs 0007
-and 0008. [M10 session inputs](../provenance/sessions.md#2026-12-08--m10-implementation)
+and 0008. [M10 session inputs](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/provenance/sessions.md#2026-12-08--m10-implementation)
 The 2026-12-14 M12 changes use the Engine README's 8-bit conversion and
 generation section and three published revision 1 schemas.
-[M12 session inputs](../provenance/sessions.md#2026-12-14--m12-implementation)
+[M12 session inputs](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/provenance/sessions.md#2026-12-14--m12-implementation)
 M13 uses the v0.4.0 README, changelog, schemas and ADR 0031 for Hugging Face
 cache selection, precedence and per-precision inventory.
-[M13 session inputs](../provenance/sessions.md#2026-12-29--m13-implementation)
+[M13 session inputs](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/provenance/sessions.md#2026-12-29--m13-implementation)
 M15 uses the v0.5.0 README, changelog, release notes, schemas and ADR 0035
 for BF16-only serving and retired private inventory.
-[M15 session inputs](../provenance/sessions.md#2026-12-29--m15-implementation)
+[M15 session inputs](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/provenance/sessions.md#2026-12-29--m15-implementation)
 M19 checks the Engine 0.6.0 candidate README, changelog, schemas and P8
-validation. [M19 session inputs](../provenance/sessions.md#2026-12-30--m19-implementation)
+validation. [M19 session inputs](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/provenance/sessions.md#2026-12-30--m19-implementation)
 
 ## Workload admission and teardown
 
@@ -157,7 +157,7 @@ setup. Stage timings retain that original label in raw evidence.
 
 These semantics use Engine v0.5.0 ADRs 0036 and 0037, the P7 validation and
 release notes, and two captured jobs.
-[Session inputs](../provenance/sessions.md#2026-12-29--m16-implementation)
+[Session inputs](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/provenance/sessions.md#2026-12-29--m16-implementation)
 
 ## FLUX 3 Image Klein
 
@@ -181,7 +181,7 @@ pixels or `accelerated_fp32_products` below. Arithmetic may differ. Apply
 the same limits. The runner records the reported flags.
 The reports retain the process observations.
 [Setup and suites](../comparisons.md#compare-flux-3-image-klein-across-engine-versions) ·
-[Session inputs](../provenance/sessions.md#2026-12-30--m17-implementation)
+[Session inputs](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/provenance/sessions.md#2026-12-30--m17-implementation)
 
 ## Z-Image Turbo schedule
 

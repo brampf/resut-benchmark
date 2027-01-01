@@ -18,6 +18,7 @@ Project records, written for contributors:
 - [Develop and verify](development.md)
 - [Requirements](requirements/Resut_Benchmark_Requirements.md)
 - [Contracts and storage](adr/0001-benchmark-contracts-v1.md)
+- [Measurement and provider design](adr/0002-measurement-design.md)
 - [Validation records](validation/)
 - [Suite schema](../schemas/benchmark/v1/suite.schema.json) · [Run schema](../schemas/benchmark/v7/run.schema.json)
 - [Repository workflow](../AGENTS.md)

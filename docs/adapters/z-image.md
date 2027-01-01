@@ -38,4 +38,4 @@ Diffusers pipeline signature (G2 2026-12-05/06, consulted 2026-12-08), the
 Benchmark-owned M6 adapter, and the vendored Engine schemas.
 [External adapter lifecycle](klein.md) · [Engine adapter](engine.md) ·
 [G2 smoke](../validation/G2-providers.md#z-image-turbo-smoke) ·
-[M7 provenance](../provenance/sessions.md#2026-12-08--m7-implementation)
+[M7 provenance](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/provenance/sessions.md#2026-12-08--m7-implementation)

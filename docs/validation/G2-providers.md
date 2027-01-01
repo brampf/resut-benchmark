@@ -250,9 +250,9 @@ Diffusers' PNG hashes were identical across its five measured observations.
 Diffusers also emitted an ignored `force_upcast` configuration attribute warning,
 retained in the logs.
 
-- [Machine-readable comparison summary](../../artifacts/g2/klein-summary.json)
-- [Klein output from MFLUX](../../artifacts/g2/compare-klein/mflux-trial-1/image.png)
-- [Klein output from Diffusers](../../artifacts/g2/compare-klein/diffusers-trial-1/image.png)
+- Machine-readable comparison summary (local file `artifacts/g2/klein-summary.json`)
+- Klein output from MFLUX (local file `artifacts/g2/compare-klein/mflux-trial-1/image.png`)
+- Klein output from Diffusers (local file `artifacts/g2/compare-klein/diffusers-trial-1/image.png`)
 
 ## Z-Image Turbo smoke
 
@@ -264,7 +264,7 @@ at the post-run check. The harness therefore stopped before starting Diffusers
 in the same block. The MFLUX image remains valid smoke evidence, and the host
 recovery failure remains in the raw evidence.
 
-- [Z-Image Turbo output from MFLUX](../../artifacts/g2/smoke-z-image/mflux-smoke/image.png)
+- Z-Image Turbo output from MFLUX (local file `artifacts/g2/smoke-z-image/mflux-smoke/image.png`)
 
 After recovery polling returned to 3,652.38 MiB swap, within 512 MiB of the
 original baseline, Diffusers generated a decodable 512 × 512 Z-Image Turbo PNG
@@ -276,8 +276,8 @@ the post-run host state. These two smoke observations used different step counts
 and each exceeded the recovery limit. No Z-Image timing or memory comparison
 was accepted.
 
-- [Z-Image Turbo output from Diffusers](../../artifacts/g2/smoke-z-image-diffusers/diffusers-smoke/image.png)
-- [Local evidence manifest](../../artifacts/g2/SHA256SUMS)
+- Z-Image Turbo output from Diffusers (local file `artifacts/g2/smoke-z-image-diffusers/diffusers-smoke/image.png`)
+- Local evidence manifest (local file `artifacts/g2/SHA256SUMS`)
 
 ## Recommendation
 

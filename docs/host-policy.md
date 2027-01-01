@@ -29,7 +29,7 @@ Klein suites and observation studies only record the load. A run on a busy
 Mac can finish with too few eligible trials for a comparison result.
 Reports and comparisons show exclusion counts and the highest reading by
 instance and phase.
-[Calibration and live check](../PLAN.md#m18--notice-other-cpu-load-during-timed-trials)
+[Calibration and live check](validation/M18-cpu-load.md)
 [Report and comparison contracts](reports.md#other-cpu-load-in-revision-7)
 
 A per-invocation trial records the child's maximum RSS and lifetime peak

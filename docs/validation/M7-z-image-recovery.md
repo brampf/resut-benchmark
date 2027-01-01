@@ -5,8 +5,8 @@ Z-Image host policy under U3 on 2026-12-08.
 
 On 2026-12-08, the reviewer ran the five suites after direct user confirmation
 on the reference Mac (M5 Pro, 64 GB, macOS 27.2.1).
-The Benchmark release build was `43efe3d`. Engine reported commit
-`a08c410bf636529ecba313d2d1e8c87a97876235` and scheduler `z_image_euler`.
+The Benchmark release build was `6611ff4`. Engine reported commit
+`03c3518175ceedbd5bb6ef94cd5227d92ee63530` and scheduler `z_image_euler`.
 
 ## Conditions
 

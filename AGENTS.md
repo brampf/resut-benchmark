@@ -26,7 +26,7 @@ A session holds exactly one role. Never reuse an implementation session for rese
 or vice versa. The research corpus (third-party source checkouts, notes that quote
 source) lives outside every repository in a local research workspace and is never
 committed here. Text cannot enforce this isolation: each session records in
-`docs/provenance/sessions.md` its role, inputs it actually read and handoff hashes,
+`docs/provenance/sessions.md`, in one short entry, its role, inputs and handoff hashes,
 and flags any accidental exposure (GOV-002: a compromised process is not labelled
 clean-room).
 
@@ -73,8 +73,8 @@ clean-room).
   `cargo clippy --workspace -- -D warnings`. Real-provider runs are opt-in
   (`RESUT_BENCH_REAL=1`) and only on the reference Mac (M5 Pro, 64 GB); record which ran.
 - Work happens on a branch per milestone (`m/<ID>-short-name`, spikes `spike/<gate>`).
-  Commit each coherent, checked slice with tests and docs. Pushing the milestone branch
-  to the private `origin` is allowed for backup.
+  Commit each coherent, checked slice with tests and docs. `origin` is public. Push only with
+  the user's authorization.
 - A milestone is **ready for review** when its acceptance checks pass: set its PLAN.md
   status to `review`, name the candidate commit, the checks run (with tier) and known
   limits. Claude reviews; blocking findings go back to the same Codex implementation

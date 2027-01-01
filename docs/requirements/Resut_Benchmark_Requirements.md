@@ -166,7 +166,7 @@ Benchmark owns its mutable run store. Proposed implementation uses SQLite indexe
 
 Repository `brampf/resut-benchmark`. Public executable `resut-bench`. Local data namespace `de.brampf.resut.benchmark`.
 
-The bundle identifier prefix is `de.brampf.resut`. GitHub owner is `brampf` and this repository stays private until the user decides otherwise. Do not register names or publish releases without authorization. Initial product version is `0.1.0`, tagged `v0.1.0`. Document revision 1.0 is independent of the product version. Internal implementation names may remain descriptive; distributed artifacts use the product names and trust anchors in this section.
+The bundle identifier prefix is `de.brampf.resut`. GitHub owner is `brampf`. This repository is public since 1 January 2027 (user decision). Do not register names or publish releases without authorization. Initial product version is `0.1.0`, tagged `v0.1.0`. Document revision 1.0 is independent of the product version. Internal implementation names may remain descriptive; distributed artifacts use the product names and trust anchors in this section.
 
 ```text
 resut-benchmark/
@@ -250,7 +250,7 @@ These are deliberately deferred technical design choices, not unresolved product
 
 | ID | Decision / risk | Default or resolution |
 |---|---|---|
-| OD-01 | Identity and remaining release decisions | Resut and `brampf` are confirmed; `brampf/resut-benchmark` stays private until the user decides otherwise. Bundle identifier prefix `de.brampf.resut`; Benchmark local data namespace `de.brampf.resut.benchmark`. Signing identity, final icon and legal name review remain open. |
+| OD-01 | Identity and remaining release decisions | Resut and `brampf` are confirmed; `brampf/resut-benchmark` is public since 2027-01-01. Bundle identifier prefix `de.brampf.resut`; Benchmark local data namespace `de.brampf.resut.benchmark`. Signing identity, final icon and legal name review remain open. |
 | OD-02 | Supported macOS minimum and Apple Silicon coverage | G2/G9 physical validation; pin compatible dependencies. macOS 27 is the derived initial development target. |
 | OD-03 | Provider model revisions, shapes, resolution limits, defaults and numerical tolerances | Pin artifacts and declared tolerances for suites and fixtures; test real capabilities at G2 and validate at G4. Do not assume universal settings across providers. |
 | OD-04 | Full-model capability and precision | Resolved for new runs on 2026-12-29. Admit BF16 only. Pin model and artifact identities, check capability evidence and record effective settings without automatic fallback. Preserve historical precision and quantization comparisons. |

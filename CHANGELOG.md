@@ -7,6 +7,7 @@
 - Advance the workspace from 0.2.0 to 0.7.0 to match the Engine. Record and
   report revisions are unchanged.
 
+- Shorten the plan and the session log. The measurement rules moved to ADR 0002. The full versions stay in the Git history.
 - Add [third-party notices](THIRD_PARTY_NOTICES.md) for all packages.
 - The README explains what Benchmark is for and shows an example result. The
   manual moved to [its own pages](docs/README.md), with the method in plain words.
