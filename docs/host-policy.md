@@ -78,10 +78,11 @@ Both name lists default to empty. The integral threshold accepts 1–10,000%
 and the window accepts 1–1,000 ms. Recovery retries reserve time for CPU
 sampling within the configured recovery window. With `refuse`, a check that
 still fails stops the run before the next block starts and returns
-`host_refused` with exit code 7. A completed block keeps its result and
-teardown evidence. If teardown follows the final block, the run completes
-with the violation recorded. With `compromised`, the run can continue
-while marking the affected block and its trials for exclusion.
+`host_refused` with exit code 7. If the check fails after a block, its data
+is kept, but the block and its trials are excluded from statistics. After
+the final block, the run still completes, with the violation recorded.
+With `compromised`, the affected block is excluded in the same way and the
+run can continue.
 Unavailable checks remain visible as gaps in screening. They do not
 establish a pass or clear a violation during recovery.
 

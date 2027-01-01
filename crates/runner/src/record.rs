@@ -162,6 +162,10 @@ impl OtherCpuExclusion {
 }
 
 impl TrialRecord {
+    pub(crate) fn refused_teardown(&self, run: &RunRecord) -> bool {
+        self.host_compromised && run.host_policy.on_recovery_failure == RecoveryFailure::Refuse
+    }
+
     pub(crate) fn measured_other_cpu(&self) -> Option<f64> {
         match self.metrics.other_cpu_percent.as_ref()?.observation {
             crate::measurement::Observation::Measured { value } if value.is_finite() => Some(value),
@@ -259,12 +263,19 @@ pub struct BlockResult {
 
 impl BlockResult {
     pub(crate) fn host_compromised(&self, policy: &HostPolicy) -> bool {
-        policy.on_recovery_failure == RecoveryFailure::Compromised
-            && self
+        let unresolved = |check: &HostCheck| !check.violations.is_empty();
+        match policy.on_recovery_failure {
+            // Refusal affects eligibility only after the block has finished.
+            RecoveryFailure::Refuse => {
+                self.status == BlockStatus::Complete && self.host_after.iter().any(unresolved)
+            }
+            RecoveryFailure::Compromised => self
                 .host_before
                 .iter()
-                .chain(self.host_after.iter())
-                .any(|check| !check.violations.is_empty())
+                .chain(&self.host_after)
+                .any(unresolved),
+            RecoveryFailure::Record => false,
+        }
     }
 
     pub(crate) fn set_status(&mut self, status: BlockStatus) {

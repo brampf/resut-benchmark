@@ -19,7 +19,6 @@ The release is [`v0.7.0`](https://github.com/brampf/resut-benchmark/releases/tag
 3. **Siliconed** has no adapter. It needs a documented way to quit it safely and to use its queue alone.
    [Findings](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/validation/M9-siliconed.md)
 4. **Draw Things, ComfyUI** and ratings of image quality are possible later work.
-5. **Host checks.** With the default `refuse` policy, a completed block still counts if the check afterwards fails.
 
 ## Milestones
 

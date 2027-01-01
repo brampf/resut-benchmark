@@ -224,7 +224,7 @@ fn failed_teardown_under_refuse_preserves_completed_block_and_stops_before_next(
     assert_eq!(run.block_results.len(), 1, "next block has no attempt");
     let completed = &run.block_results[0];
     assert_eq!(completed.status, BlockStatus::Complete);
-    assert!(!completed.excluded_from_statistics);
+    assert!(completed.excluded_from_statistics);
     assert!(completed.failure.is_none());
     assert_eq!(
         completed.host_after[0].violations,
@@ -232,7 +232,8 @@ fn failed_teardown_under_refuse_preserves_completed_block_and_stops_before_next(
     );
     assert_eq!(run.trials.len(), 1);
     assert_eq!(run.trials[0].status, Status::Ok);
-    assert!(!run.trials[0].host_compromised);
+    assert!(run.trials[0].host_compromised);
+    assert!(run.trials[0].output.is_some());
 }
 
 #[test]
@@ -254,7 +255,7 @@ fn failed_final_teardown_screen_under_refuse_preserves_complete_run() {
     assert_eq!(run.block_results.len(), 2);
     let completed = &run.block_results[1];
     assert_eq!(completed.status, BlockStatus::Complete);
-    assert!(!completed.excluded_from_statistics);
+    assert!(completed.excluded_from_statistics);
     assert!(completed.failure.is_none());
     assert_eq!(
         completed.host_after[0].violations,
@@ -264,8 +265,11 @@ fn failed_final_teardown_screen_under_refuse_preserves_complete_run() {
     assert!(
         run.trials
             .iter()
-            .all(|trial| trial.status == Status::Ok && !trial.host_compromised)
+            .all(|trial| trial.status == Status::Ok && trial.output.is_some())
     );
+    assert!(!run.block_results[0].excluded_from_statistics);
+    assert!(!run.trials[0].host_compromised);
+    assert!(run.trials[1].host_compromised);
 }
 
 #[test]

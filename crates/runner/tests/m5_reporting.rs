@@ -437,6 +437,71 @@ fn cross_run_requires_matching_suite_workload_policy_category_and_host() {
 }
 
 #[test]
+fn legacy_refuse_teardown_excludes_the_whole_block_without_rewriting_or_repeating_it() {
+    let mock = MockRuns::new();
+    let id = mock.run(&mock.suite);
+    mock.normalize(&id, &[100; 4], &[200; 4], 1000);
+    let db = Connection::open(mock.index()).unwrap();
+    // Older writers kept the final block complete with both exclusion flags false.
+    assert_eq!(db.execute(
+        "UPDATE blocks SET record = json_set(record, '$.host_after[0].violations', json('[\"memory_pressure\"]'))
+         WHERE run_id = ?1 AND block_index = 3",
+        [&id],
+    ).unwrap(), 1);
+    let report = || {
+        document(
+            mock.cli()
+                .args(["report", &id, "--format", "json"])
+                .output()
+                .unwrap(),
+            0,
+        )
+    };
+    let before = report();
+    assert_eq!(before["counts"]["excluded_block_attempts"], 1);
+    assert_eq!(before["counts"]["excluded_trials"], 6); // Four warmups and two measurements.
+    assert_eq!(
+        before["run"]["block_results"][3]["excluded_from_statistics"],
+        true
+    );
+    let trials = &before["cases"][0]["instances"]["baseline"];
+    assert_eq!(
+        trials[5]["exclusions"],
+        json!(["compromised host state", "excluded block attempt"])
+    );
+    let comparison = document(mock.within(&id, &mock.thresholds), 10);
+    assert!(
+        comparison["baseline"]["comparability"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("compromised host state · 3"))
+    );
+    let wall = metric(&comparison, "wall_time");
+    assert_eq!(wall["baseline_n"], 2);
+    assert_eq!(wall["candidate_n"], 4);
+    assert_eq!(wall["verdict"], "inconclusive");
+    assert!(wall["relative_delta"].is_null() && wall["ratio_interval"].is_null());
+    assert!(
+        wall["reason"]
+            .as_str()
+            .unwrap()
+            .contains("incomplete block balance")
+    );
+    let clean = mock.run(&mock.suite);
+    let cross = document(mock.across(&clean, &id, false), 10);
+    assert_eq!(cross["verdict"], "inconclusive");
+    assert!(metric(&cross, "wall_time")["relative_delta"].is_null());
+    let resumed = document(mock.cli().args(["resume", &id]).output().unwrap(), 0);
+    assert_eq!(resumed["status"], "complete");
+    assert_eq!(report(), before);
+    let stored: bool = db.query_row(
+        "SELECT json_extract(record, '$.excluded_from_statistics') FROM blocks WHERE run_id = ?1 AND block_index = 3",
+        [&id], |row| row.get(0),
+    ).unwrap();
+    assert!(!stored);
+}
+
+#[test]
 fn reports_keep_failures_exclusions_missing_metrics_and_category_conflicts() {
     let mock = MockRuns::new();
     let id = mock.run(&mock.suite);

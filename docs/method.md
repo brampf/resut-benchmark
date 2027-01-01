@@ -38,8 +38,9 @@ known competitors. During each picture we record how busy the processor was with
 comparisons set a limit for this. Pictures above it stay in the record, but do not count. Your own GPU jobs wait for each
 other if they use the same lock file.
 
-One weakness: if the check *after* a block fails, no further block starts, but the finished one still counts. The report
-shows the failed check, so look at it before you trust the numbers.
+If the check *after* a block fails, no further block starts, and the finished one does not count either. Its pictures and
+times stay in the record, and the report says why they were left out. If too little is left for a fair comparison, the verdict is
+`inconclusive`.
 
 ## Trap 4: comparing apples with oranges
 

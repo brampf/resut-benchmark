@@ -240,7 +240,9 @@ baseline disables the swap delta check for that run. Resume keeps that
 baseline and makes a fresh admission check. The default `refuse` policy
 records a refused block attempt when its admission check fails. When
 recovery after teardown fails, it keeps the completed block, counts it in
-`finished_blocks`, and records the violation in `host_after`. If another
+`finished_blocks`, records the violation in `host_after` and sets
+`excluded_from_statistics`. Older records without that flag are treated the
+same when read. If another
 block is scheduled, the run ends `host_refused` before creating that
 block's attempt. After final teardown, the run completes with the same
 host evidence. Under `compromised`, successful blocks with remaining

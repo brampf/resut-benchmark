@@ -30,8 +30,9 @@ The rules behind every comparison. [In plain words](../method.md) · [Formats an
 ## Keeping it clean
 
 - **Before and after each block** the tool records memory pressure, free memory, swap, temperature warnings and competing programs.
-  By default, failed recovery stops the next block but the completed block counts. After the last block,
-  the run finishes with the failure recorded. The `compromised` policy excludes the affected block.
+  If the Mac does not recover after a block, that block is excluded from statistics, comparisons and exports. Its data stays stored.
+  By default (`refuse`) the run also stops there. After the last block it finishes with the failure recorded. With `compromised` the
+  run goes on. The rule also applies when older runs are read. Their stored data is not changed.
 - **Defaults:** 15% free memory, at most 512 MiB more swap than at the start, no temperature warning.
 - **Z-Image benchmarks** require at least 55% free memory, at most 512 MiB extra swap, no thermal
   warning and at most 30 seconds for recovery. Set `on_recovery_failure = "refuse"`, `keep_awake = true`

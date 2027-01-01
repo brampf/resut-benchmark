@@ -1,6 +1,6 @@
 use super::{
-    OTHER_CPU_UNBALANCED, PRECISION_TRADE_OFF, Run, STAGED_PROCESS_MEMORY, SWIFT_ARITHMETIC,
-    SWIFT_MEMORY, engine_version,
+    INCOMPLETE_BALANCE, OTHER_CPU_UNBALANCED, PRECISION_TRADE_OFF, Run, STAGED_PROCESS_MEMORY,
+    SWIFT_ARITHMETIC, SWIFT_MEMORY, engine_version,
     footprint::block_footprint,
     identity, image_comparison, mixed_weight_loading, other_cpu_summary, same,
     samples::{Evidence, Key, Samples},
@@ -107,6 +107,17 @@ impl Side {
             workload["precision"] = serde_json::json!(instance.precision(&suite.workload));
         }
         let mut comparability = run.labels();
+        let host_excluded = run
+            .record
+            .trials
+            .iter()
+            .filter(|trial| {
+                trial.instance_id == provider.instance_id && trial.refused_teardown(&run.record)
+            })
+            .count();
+        if host_excluded > 0 {
+            comparability.push(format!("compromised host state · {host_excluded}"));
+        }
         if workload["precision"] == "u8" {
             let scope = match provider.adapter {
                 AdapterKind::ResutEngine => "Engine 8-bit · eligible denoiser weights only",
@@ -234,10 +245,31 @@ pub(crate) fn compare(
     } else {
         (None, None, None)
     };
-    check_baseline_balance(&baseline_run)?;
     let mut compatibility_issues = other_run.as_ref().map_or_else(Vec::new, |other| {
         compatibility(&baseline_run, other, baseline, candidate)
     });
+    let mut balance_issue = None;
+    for run in std::iter::once(&baseline_run).chain(&other_run) {
+        if run.record.providers.len() < 2 || run.balanced() {
+            continue;
+        }
+        // Keep counts visible but withhold relative results after a host exclusion.
+        if run
+            .record
+            .trials
+            .iter()
+            .any(|trial| trial.refused_teardown(&run.record))
+        {
+            balance_issue = Some(INCOMPLETE_BALANCE);
+        } else if &run.record.run_id == baseline_id {
+            return Err(Error::new(
+                "incompatible_comparison",
+                "a single-order or unbalanced multi-instance run is ineligible as a baseline",
+            ));
+        } else {
+            compatibility_issues.push("candidate multi-instance schedule is unbalanced");
+        }
+    }
     let instrumentation = instrumentation_pair(baseline, candidate);
     if (matches!(
         baseline_run.record.comparison_category,
@@ -277,8 +309,8 @@ pub(crate) fn compare(
             side.comparability.push(OTHER_CPU_UNBALANCED.into());
         }
     }
-    let balance_issue =
-        (baseline_unbalanced || candidate_unbalanced).then_some(OTHER_CPU_UNBALANCED);
+    let balance_issue = balance_issue
+        .or((baseline_unbalanced || candidate_unbalanced).then_some(OTHER_CPU_UNBALANCED));
     let trade_off = baseline_side.workload["precision"] != candidate_side.workload["precision"];
     let baseline_workload = &baseline_run.suite.suite.workload;
     let candidate_workload = &candidate_run.suite.suite.workload;
@@ -722,16 +754,6 @@ fn verify_commitment(
     Ok(commitment)
 }
 
-fn check_baseline_balance(baseline: &Run) -> Result<()> {
-    if baseline.record.providers.len() > 1 && !baseline.balanced() {
-        return Err(Error::new(
-            "incompatible_comparison",
-            "a single-order or unbalanced multi-instance run is ineligible as a baseline",
-        ));
-    }
-    Ok(())
-}
-
 fn compatibility(
     a: &Run,
     b: &Run,
@@ -769,10 +791,6 @@ fn compatibility(
         (
             baseline.adapter != candidate.adapter || baseline.mode != candidate.mode,
             "provider adapter or lifecycle differs",
-        ),
-        (
-            b.record.providers.len() > 1 && !b.balanced(),
-            "candidate multi-instance schedule is unbalanced",
         ),
     ]
     .into_iter()

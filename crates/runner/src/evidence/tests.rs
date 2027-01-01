@@ -260,9 +260,49 @@ fn external_exports_use_stored_versions_pins_and_pixel_data() {
             .commit_trial(&run, &block, &mut trial, Some(bytes), &[])
             .unwrap();
     }
+    // A verified PNG from a completed block with failed recovery is still stored.
+    let mut excluded = block.clone();
+    excluded.block_index = 3;
+    excluded.first_trial_id = 9;
+    let mut after = excluded.host_before[0].clone();
+    after
+        .violations
+        .push(crate::host::Violation::MemoryPressure);
+    excluded.host_after.push(after);
+    trial.trial_id = 9;
+    trial.round = 1;
+    trial.position = 1;
+    store.begin_block(&run, &excluded, None).unwrap();
+    store
+        .commit_trial(&run, &excluded, &mut trial, Some(PNG), &[])
+        .unwrap();
+    store
+        .finish_block(
+            &run,
+            &mut excluded,
+            crate::record::RunStatus::Complete,
+            crate::record::BlockStatus::Complete,
+            None,
+            &[],
+        )
+        .unwrap();
+    assert!(excluded.excluded_from_statistics);
     drop(store);
 
     let destination = dir.path().join("bundles");
+    let error = export(
+        &root,
+        &run.run_id,
+        Selection::Trial(9),
+        &destination,
+        &|| false,
+    )
+    .unwrap_err();
+    assert_eq!(
+        (error.code, error.detail.as_str()),
+        (3, "compromised host state")
+    );
+    assert!(!destination.exists());
     let result = export(
         &root,
         &run.run_id,
@@ -272,6 +312,8 @@ fn external_exports_use_stored_versions_pins_and_pixel_data() {
     )
     .unwrap();
     assert_eq!(result["bundles"].as_array().unwrap().len(), 2);
+    assert_eq!(result["exclusions"]["compromised host state"], 1);
+    assert!(!destination.join("trial-9").exists());
     for (index, (_, package, version, _)) in cases.iter().enumerate() {
         let bundle = destination.join(format!("trial-{}", index + 1));
         assert_eq!(verify(&bundle).unwrap()["bundle_revision"], 2);

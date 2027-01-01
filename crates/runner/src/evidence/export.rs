@@ -30,6 +30,7 @@ pub(crate) fn export(
 ) -> Result<Value> {
     let store = Store::reader(data_root)?.ok_or_else(|| Error::new("run_not_found", run_id))?;
     let run = store.load_run(run_id)?;
+    let mut host_excluded = 0;
     let trials: Vec<_> = match selection {
         Selection::Trial(id) => {
             let trial = run
@@ -37,6 +38,9 @@ pub(crate) fn export(
                 .iter()
                 .find(|trial| trial.trial_id == id)
                 .ok_or_else(|| Error::new("trial_not_found", id.to_string()))?;
+            if trial.refused_teardown(&run) {
+                return Err(unsupported("compromised host state"));
+            }
             if let Some(exclusion) = trial.other_cpu_exclusion(&run) {
                 return Err(unsupported(exclusion.reason()));
             }
@@ -48,12 +52,20 @@ pub(crate) fn export(
             vec![trial]
         }
         Selection::AllEligible => {
-            let candidates: Vec<_> = run
-                .trials
-                .iter()
-                .filter(|trial| eligible(trial) && trial.other_cpu_exclusion(&run).is_none())
-                .collect();
+            let mut candidates = Vec::new();
+            for trial in run.trials.iter().filter(|trial| eligible(trial)) {
+                if trial.refused_teardown(&run) {
+                    host_excluded += 1;
+                } else if trial.other_cpu_exclusion(&run).is_none() {
+                    candidates.push(trial);
+                }
+            }
             if candidates.is_empty() {
+                if host_excluded > 0 {
+                    return Err(unsupported(format!(
+                        "compromised host state · {host_excluded}"
+                    )));
+                }
                 return Err(unsupported("run contains no eligible generation trials"));
             }
             candidates
@@ -101,7 +113,11 @@ pub(crate) fn export(
     publish(staging.path(), &destination)?;
     let _ = staging.keep();
     File::open(parent)?.sync_all()?;
-    Ok(json!({"status":"ok", "run_id":run.run_id, "bundles":bundles}))
+    let mut result = json!({"status":"ok", "run_id":run.run_id, "bundles":bundles});
+    if host_excluded > 0 {
+        result["exclusions"] = json!({"compromised host state": host_excluded});
+    }
+    Ok(result)
 }
 
 fn check_cancelled(cancelled: &impl Fn() -> bool) -> Result<()> {

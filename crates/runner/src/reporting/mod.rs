@@ -27,6 +27,8 @@ use std::{
 };
 
 const PRECISION_TRADE_OFF: &str = "Cross-precision trade-off · descriptive results only";
+const INCOMPLETE_BALANCE: &str =
+    "Single-order or incomplete block balance · ineligible as a comparison baseline";
 
 struct Run {
     record: RunRecord,
@@ -195,7 +197,7 @@ impl Run {
         } else if self.balanced() {
             "Position-balanced schedule · carryover balance unverified".into()
         } else {
-            "Single-order or incomplete block balance · ineligible as a comparison baseline".into()
+            INCOMPLETE_BALANCE.into()
         });
         if self.record.status != RunStatus::Complete {
             labels.push("Run did not complete successfully".into());

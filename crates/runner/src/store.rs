@@ -460,7 +460,8 @@ impl Store {
             Some(publish(&tx, &self.objects, self.object_limit, stderr)?)
         };
         block.set_status(block_status);
-        block.excluded_from_statistics |= run.host_policy.study();
+        block.excluded_from_statistics |=
+            run.host_policy.study() || block.host_compromised(&run.host_policy);
         // A recovery refusal after successful teardown belongs to the run.
         block.failure = if block_status == BlockStatus::Complete {
             None
@@ -557,9 +558,11 @@ impl Store {
         let mut compromised = std::collections::BTreeSet::new();
         for block in run
             .block_results
-            .iter()
+            .iter_mut()
             .filter(|block| block.host_compromised(&run.host_policy))
         {
+            // Older writers left completed blocks eligible after a refusal.
+            block.excluded_from_statistics = true;
             let slot = run
                 .schedule
                 .get(block.block_index)
