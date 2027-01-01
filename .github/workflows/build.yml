@@ -1,0 +1,38 @@
+name: Build and tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    # macOS runners are free for public repositories only. While this repository is
+    # private the jobs are skipped, and the same checks run on the reference Mac.
+    if: ${{ !github.event.repository.private }}
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      # Fixed, so that new compiler warnings do not break an unchanged version.
+      RUSTUP_TOOLCHAIN: 1.99.1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
+      - name: Check formatting and code
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Run tests without models
+        run: |
+          mkdir -p build
+          RESUT_BENCH_DATA_ROOT="$(mktemp -d "$PWD/build/verify.XXXXXX")"
+          export RESUT_BENCH_DATA_ROOT
+          cargo test --locked --workspace
