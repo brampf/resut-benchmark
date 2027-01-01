@@ -180,7 +180,7 @@ Use MLX peak only between MLX builds. Engine 0.7.x reports
 pixels or `accelerated_fp32_products` below. Arithmetic may differ. Apply
 the same limits. The runner records the reported flags.
 The reports retain the process observations.
-[Setup and suites](../../README.md#compare-flux-3-image-klein-across-engine-versions) ·
+[Setup and suites](../comparisons.md#compare-flux-3-image-klein-across-engine-versions) ·
 [Session inputs](../provenance/sessions.md#2026-12-30--m17-implementation)
 
 ## Z-Image Turbo schedule
@@ -242,7 +242,7 @@ and records a reported `model_cache_hit` count. End-of-job
 `mlx_model_load_peak_bytes` pertains to handle setup, and the admission
 estimate is a conservative budget charge. The projection for these two models omits both
 from its memory evidence.
-[Turbo report metrics](../reports.md#qwen-image-21-turbo)
+[Turbo report metrics](../reports.md#qwen-image-21-turbo-and-flux-3-image-klein)
 
 The worker syncs a pending provider record to the Benchmark data root before
 each probe or block starts. It clears this record only after verified cleanup.

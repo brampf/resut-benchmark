@@ -189,7 +189,7 @@ use the record-only behavior.
 
 The immutable suite defines the sample interval and recovery policy. Older
 revision 1 suites can omit these fields and use the explicit M3 defaults
-documented in the [README](../../README.md#measurement-and-host-policy).
+documented in the [README](../host-policy.md).
 Sampling accepts 1–60,000 ms and recovery accepts 0–300,000 ms. Memory
 pressure warnings and critical states fail the screen. Free memory below
 15%, swap growth greater than 512 MiB over the captured run baseline,

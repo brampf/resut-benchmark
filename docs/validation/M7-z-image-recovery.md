@@ -84,7 +84,7 @@ resolved suite copies, summaries, stderr, status codes, store and study
 tables are in `build/m7-review.zOsCrT`, the ignored build directory created by
 `mktemp` below. The separate 30-second monitor is in
 `build/m7-host-monitor.log`, also ignored.
-[Setup and installed pins](../../README.md#recreate-the-g2-klein-environments)
+[Setup and installed pins](../comparisons.md#recreate-the-g2-klein-environments)
 
 From the repository root, run the following in a POSIX shell. The commands
 bind the two retained snapshot paths into immutable run inputs and retain

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The README explains what Benchmark is for and shows an example result. The
+  manual moved to [its own pages](docs/README.md), with the method in plain words.
 - Compare Swift Engine 0.7.x with earlier builds across all five models.
   Pin the four resource bundles and flag incompatible memory measurements.
 

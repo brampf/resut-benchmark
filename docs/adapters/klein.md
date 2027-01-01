@@ -30,7 +30,7 @@ distribution names. The runner compares that live output's SHA-256 with G2's
 freeze and verifies the provider version explicitly. This verifies versions
 and paths covered by the pins. It does not hash every installed Python module.
 A changed teardown pin invalidates the block. Resume rechecks the installation
-and snapshot under the same pins. [Setup](../../README.md#recreate-the-g2-klein-environments)
+and snapshot under the same pins. [Setup](../comparisons.md#recreate-the-g2-klein-environments)
 
 Both adapters use a local snapshot with `HF_HUB_OFFLINE=1`,
 `TRANSFORMERS_OFFLINE=1`, `HF_HUB_DISABLE_TELEMETRY=1`, and
