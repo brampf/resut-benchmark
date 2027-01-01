@@ -434,7 +434,7 @@ checksum = "c2a86d3146ed3995b5913c414f6664344b9617457320782e64f0bb44afd49d74"
 
 [[package]]
 name = "mock-provider"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "libc",
  "resut-bench",
@@ -632,7 +632,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "resut-bench"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "base64",
  "jsonschema",
@@ -650,7 +650,7 @@ dependencies = [
 
 [[package]]
 name = "resut-bench-adapters"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "jsonschema",
  "libc",
@@ -662,7 +662,7 @@ dependencies = [
 
 [[package]]
 name = "resut-bench-reporting"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "base64",
  "fastrand",

@@ -19,7 +19,7 @@ For contributors and agents, start with [AGENTS.md](../AGENTS.md):
 - [Requirements](requirements/Resut_Benchmark_Requirements.md)
 - [Contracts and storage](adr/0001-benchmark-contracts-v1.md)
 - [Measurement and provider design](adr/0002-measurement-design.md)
-- [Release notes 0.7.0](validation/0.7.0-release-notes.md) and [who worked on what](provenance/sessions.md)
+- [Release notes 0.7.1](validation/0.7.1-release-notes.md), [0.7.0](validation/0.7.0-release-notes.md) and [who worked on what](provenance/sessions.md)
 - [How Resut was made](https://github.com/brampf/resut-engine/blob/main/docs/development-process.md): people, AI agents, rules, mistakes
 - [Suite schema](../schemas/benchmark/v1/suite.schema.json) · [Run schema](../schemas/benchmark/v7/run.schema.json)
 - [Plan](../PLAN.md)

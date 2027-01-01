@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.1 (January 2027)
+
+[Release notes](docs/validation/0.7.1-release-notes.md) · Source only.
 
 - A block no longer counts when the Mac fails the check after it. Its data stays in the record. This also applies to runs
   recorded earlier. The published comparisons are not affected.
