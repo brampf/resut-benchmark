@@ -342,8 +342,15 @@ fn result(request: Value, daemon: &Path, scenario: &str, first: bool) -> Value {
     document
 }
 
-fn wait_until(mut condition: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(8);
+// These watchdogs bound broken handshakes, including waits across several CLI calls.
+pub(super) const FIXTURE_WAIT: Duration = Duration::from_secs(60);
+
+fn wait_until(condition: impl FnMut() -> bool) {
+    wait_for_state(FIXTURE_WAIT, condition);
+}
+
+fn wait_for_state(timeout: Duration, mut condition: impl FnMut() -> bool) {
+    let deadline = Instant::now() + timeout;
     while !condition() {
         assert!(
             Instant::now() < deadline,
@@ -501,12 +508,12 @@ fn fixture_cli() {
         }
         "capabilities" => {
             if scenario == "slow_explicit_probe" && probe {
-                thread::sleep(Duration::from_millis(1500));
+                thread::sleep(Duration::from_millis(2500));
             }
             if tests_receipts && cache_store && !receipt.exists() {
                 assert!(probe);
                 writeln!(log, "verify {}", runtime.display()).unwrap();
-                thread::sleep(Duration::from_millis(1500));
+                thread::sleep(Duration::from_millis(2500));
                 for dir in [&receipts, &receipts.join("fixture-pin")] {
                     fs::create_dir(dir).unwrap();
                     fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -708,7 +715,7 @@ fn fixture_cli() {
         }
         "generate" if subcommand == "--request" => {
             if scenario == "receipts_slow_generate" {
-                thread::sleep(Duration::from_millis(1500));
+                thread::sleep(Duration::from_millis(2500));
             }
             if [
                 "resource_refused",
@@ -895,7 +902,8 @@ fn fixture_daemon() {
         }
     }
     fs::write(&pid_file, process::id().to_string()).unwrap();
-    wait_until(|| runtime.join("stop").exists());
+    // A daemon spans multiple phases, including cache verification (up to 120 s).
+    wait_for_state(Duration::from_secs(180), || runtime.join("stop").exists());
     fs::remove_file(pid_file).unwrap();
 }
 

@@ -295,7 +295,7 @@ fn census_samples_one_detached_daemon_and_refuses_ambiguous_measurements() {
 }
 
 fn wait_for<T>(mut ready: impl FnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + engine_stand_in::FIXTURE_WAIT;
     loop {
         if let Some(value) = ready() {
             return value;
@@ -625,7 +625,7 @@ fn measurement_lease_refusal_loss_and_generation_error_are_recorded() {
         let log = case.log(0);
         assert_eq!(log.contains("generate "), generated);
         assert_eq!(log.contains("holder reaped"), release.is_some());
-        assert!(case.runtime().is_none());
+        assert!(case.runtime().is_none(), "{scenario}: {log}");
     }
 }
 
@@ -641,7 +641,7 @@ fn cancellation_releases_and_reaps_the_measurement_holder() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + engine_stand_in::FIXTURE_WAIT;
     while case
         .find_runtime(|root| root.join("generating").exists())
         .is_none()
@@ -954,7 +954,7 @@ fn cache_probe_receipts_seed_the_second_probe_and_every_measured_block() {
     let suite = fs::read_to_string(&case.suite).unwrap();
     fs::write(
         &case.suite,
-        suite.replace("capabilities = 10000", "capabilities = 500"),
+        suite.replace("capabilities = 10000", "capabilities = 2000"),
     )
     .unwrap();
     let (output, summary) = case.run();
@@ -988,12 +988,13 @@ fn cache_verification_allowance_leaves_explicit_probes_and_generation_bounded() 
     let suite = fs::read_to_string(&explicit.suite).unwrap();
     fs::write(
         &explicit.suite,
-        suite.replace("capabilities = 10000", "capabilities = 500"),
+        suite.replace("capabilities = 10000", "capabilities = 2000"),
     )
     .unwrap();
     let (output, failure) = explicit.run();
     assert!(!output.status.success(), "{failure}");
     assert_eq!(failure["status"], "deadline_exceeded");
+    assert!(explicit.log(0).contains("capabilities "));
     assert!(!explicit.log(0).contains("generate "));
 
     let cache = Case::new("receipts_slow_generate", "ok", false);
@@ -1002,14 +1003,15 @@ fn cache_verification_allowance_leaves_explicit_probes_and_generation_bounded() 
     fs::write(
         &cache.suite,
         suite
-            .replace("capabilities = 10000", "capabilities = 500")
-            .replace("generate = 7000", "generate = 500"),
+            .replace("capabilities = 10000", "capabilities = 2000")
+            .replace("generate = 7000", "generate = 1000"),
     )
     .unwrap();
     let (output, failed) = cache.run();
     assert!(!output.status.success(), "{failed}");
     assert_eq!(failed["failure"]["phase"], "generate", "{failed}");
     assert_eq!(failed["failure"]["status"], "deadline_exceeded", "{failed}");
+    assert!(cache.log(0).contains("generate "));
     assert_eq!(cache.log(0).matches("verify ").count(), 1);
     assert_eq!(cache.log(0).matches("seeded ").count(), 1);
 }
