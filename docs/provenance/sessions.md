@@ -1,5 +1,32 @@
 # Session provenance
 
+## 2026-12-30 — M19 implementation
+
+- Role: Codex implementer/tester (IMPLEMENTATION). The decision owner
+  requested M19 on `m/M19-engine-0.6` from `9689442`. Workflow inputs
+  were `brampf-develop-rust` and `brampf-toolchain-cargo`.
+- Benchmark inputs included AGENTS.md, the requirements, PLAN and the M15
+  implementation and review history, README, CHANGELOG, ADR 0001, adapter,
+  report and export documentation, suites, vendored contracts, the Engine
+  adapter, runner, reporting code and tests.
+- Public Engine inputs were read from `main` at
+  `4438be3b634529b1b35c98d6256def7fee765b72`. They comprised README,
+  CHANGELOG, the schema README, revision 1 schemas and JSON fixtures,
+  the evidence fixtures and payload, the revision 2 evidence schema and
+  `docs/validation/P8-z-image-terminal-step.md`.
+- All 21 revision 1 schemas and 20 of the 21 published JSON fixtures
+  matched byte for byte. The IPC request fixture keeps the earlier local
+  bytes because the upstream addition contains a synthetic absolute export
+  path. The upstream file's SHA-256 is
+  `9ffb3b83eb4b9f558f8d45fc247cc0ab56e1da39e45c170773cb47f021111215`.
+  The shared evidence payload and revision 2 evidence schema and fixture
+  also matched. [Vendor manifest](../../schemas/engine/v1/SHA256SUMS)
+- Z-Image progress and timing samples were authored in the existing
+  Benchmark stand-in from the documented evaluation counts. No research
+  handoff, research workspace or Engine implementation source was accessed.
+  Verification used CPU-only test binaries and isolated fixture roots,
+  with no Engine binary, GPU or model cache.
+
 ## 2026-12-30 — M18 test follow-up
 
 - Codex continued as implementer/tester from `aff6878`, using Claude’s
@@ -699,3 +726,10 @@ or live runs.
   timestamps are stored in UTC. Public diagnostics emitted incidental warning
   and traceback lines, retained in raw logs. Provider source files were not
   opened, and those lines were not used to derive implementation behavior.
+
+## 2026-12-31 — Engine 0.7 implementation
+
+- Role: implementer and tester. Inputs were the decision owner's Engine
+  0.7 interface and packaging facts, Benchmark requirements, project docs,
+  Rust code, suites, tests and vendored revision 1 schema definitions.
+- No research handoff, target source, research corpus or live provider access.

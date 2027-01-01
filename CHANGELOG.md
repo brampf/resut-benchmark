@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The README explains what Benchmark is for and shows an example result. The
+  manual moved to [its own pages](docs/README.md), with the method in plain words.
+- Compare Swift Engine 0.7.x with earlier builds across all five models.
+  Pin the four resource bundles and flag incompatible memory measurements.
+
+- Support Engine 0.6.x with the existing revision 1 adapter interfaces.
+  Compare the same nine-step Z-Image workload across 0.5.x and 0.6.x
+  using whole-job measurements. Apply the staged process-memory
+  comparability rule when pairing 0.4.x with 0.6.x.
+
 - Record CPU load outside the runner and owned providers for every timed trial
   in run revision 7. An optional host-policy limit excludes individual trials
   with excess load or unavailable readings. Reports and comparisons show the

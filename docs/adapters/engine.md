@@ -1,11 +1,11 @@
 # Resut Engine adapter
 
-The adapter supports Engine 0.1.x through 0.5.x with discovery revision 1,
+The adapter supports Engine 0.1.x through 0.7.x with discovery revision 1,
 CLI machine revision 1 (inclusive range 1–1), and revision 1 requests,
 results and IPC reply documents. The pinned Qwen Turbo workload requires
-Engine 0.5.x. The pinned FLUX 3 workload uses the same interfaces on
-Engine 0.4.x and 0.5.x. The published revision 1 schemas
-from Engine tag `v0.5.0` are copied into
+Engine 0.5.x through 0.7.x. The pinned FLUX 3 workload requires Engine 0.4.x
+through 0.7.x. The published revision 1 schemas match the Engine 0.6.0
+candidate and are copied into
 [`schemas/engine/v1/`](../../schemas/engine/v1/). The
 [source revision](../../schemas/engine/v1/SOURCE_COMMIT) and
 [SHA-256 manifest](../../schemas/engine/v1/SHA256SUMS) cover its provenance.
@@ -34,6 +34,8 @@ cache selection, precedence and per-precision inventory.
 M15 uses the v0.5.0 README, changelog, release notes, schemas and ADR 0035
 for BF16-only serving and retired private inventory.
 [M15 session inputs](../provenance/sessions.md#2026-12-29--m15-implementation)
+M19 checks the Engine 0.6.0 candidate README, changelog, schemas and P8
+validation. [M19 session inputs](../provenance/sessions.md#2026-12-30--m19-implementation)
 
 ## Workload admission and teardown
 
@@ -55,7 +57,7 @@ provider discovery. 8-bit comparisons require stored runs.
 - With `settings.model_store`, the Engine uses the selected conversion for
   generation and the Benchmark supplies an empty private Hub directory to
   prevent a cache fallback. The setting is required for Engine builds older
-  than 0.3. Engine 0.5 still lists old private u8 and u4 versions as
+  than 0.3. Engine 0.5.x and 0.6.x list old private u8 and u4 versions as
   `optimized` rows in state `error` with source `engine_store`. These
   versions cannot serve generation. A ready BF16 row can serve alongside
   them. For a store with only retired versions, supply the pinned BF16
@@ -91,9 +93,11 @@ provider discovery. 8-bit comparisons require stored runs.
 - Build labels include the
   reported commit, dirty state, variant, version, profile and features, and
   both measured SHA-256 digests. Dirty builds carry a
-  `dirty, not reproducible` label. Identical daemon digests require
+  `dirty, not reproducible` label. Engine 0.7.x also pins a SHA-256 inventory of
+  relative paths and file contents in the four `Resut_Resut` bundles
+  (Metal, Models, Engine and Contracts). Matching daemon and resource digests require
   `aa_control = true`.
-  Both binary digests are rechecked before and after each
+  All pins are rechecked before and after each
   block. A mismatch invalidates the run and changed pins refuse resume.
 - Each probe and each measured block gets a unique private scratch
   directory outside the Benchmark store, with its own
@@ -167,14 +171,26 @@ The live capabilities bound each side to 256–2560 in multiples of 16 and
 the area to 4,194,304 pixels on the observed releases.
 
 The first-job and follow-up handle checks are the same as for Turbo. Each
-job reads weights per stage. Engine 0.4.x maps file pages and Engine 0.5.x
-reads directly into buffers. The latter can report
+job reads weights per stage. Engine 0.4.x maps file pages. Engine 0.5.x
+and 0.6.x read directly into buffers and can report
 `accelerated_fp32_products: true` in effective optimizations. Process RSS
 and physical footprint use different accounting across these versions.
-Use the MLX allocator job peak for the cross-version memory comparison.
+Use MLX peak only between MLX builds. Engine 0.7.x reports
+`apple_metal_mpsgraph` and can use `split_bf16_products` above 2,088,960
+pixels or `accelerated_fp32_products` below. Arithmetic may differ. Apply
+the same limits. The runner records the reported flags.
 The reports retain the process observations.
-[Setup and suites](../../README.md#compare-flux-3-image-klein-across-engine-versions) ·
+[Setup and suites](../comparisons.md#compare-flux-3-image-klein-across-engine-versions) ·
 [Session inputs](../provenance/sessions.md#2026-12-30--m17-implementation)
+
+## Z-Image Turbo schedule
+
+The pinned suite requests nine steps. Engine 0.6 skips the terminal
+zero-length step and reports eight evaluations in progress and timings.
+The terminal result still reports nine effective steps. The adapter
+requests the terminal JSON result and compares the effective schedule.
+Whole-job wall time includes the evaluations that ran. Benchmark stage
+metrics are reserved for the staged Qwen Turbo and FLUX 3 workloads.
 
 ## Measurements and interruption
 
@@ -226,7 +242,7 @@ and records a reported `model_cache_hit` count. End-of-job
 `mlx_model_load_peak_bytes` pertains to handle setup, and the admission
 estimate is a conservative budget charge. The projection for these two models omits both
 from its memory evidence.
-[Turbo report metrics](../reports.md#qwen-image-21-turbo)
+[Turbo report metrics](../reports.md#qwen-image-21-turbo-and-flux-3-image-klein)
 
 The worker syncs a pending provider record to the Benchmark data root before
 each probe or block starts. It clears this record only after verified cleanup.

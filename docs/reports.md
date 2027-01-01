@@ -212,11 +212,20 @@ same file before the candidate run. Image evidence has no effect on a
 performance verdict. Stored cross-precision trade-offs keep descriptive
 estimates and their trade-off label.
 
-Daemon RSS and physical footprint stay visible. Engine 0.4.x maps file
-pages and Engine 0.5.x reads into buffers, so process memory for models
-that read weights per job is not comparable across these series. For those
-models, comparisons between 0.4.x and 0.5.x withhold daemon memory ratios
-and mark any such budget inconclusive. Use MLX peak for those pairs.
+Daemon RSS and physical footprint stay visible. For models that read
+weights per job, Engine 0.4.x maps file pages and Engine 0.5.x and 0.6.x
+read into buffers. Comparisons across these loading methods withhold
+daemon memory ratios and mark any such budget inconclusive. Use MLX
+peak for those pairs.
+
+Engine 0.7.x maps weights per job. Comparisons with earlier builds retain
+daemon RSS and footprint observations but omit ratios. MLX counters miss
+MPSGraph allocations, so any MLX budget involving 0.7.x is inconclusive.
+Arithmetic may differ. Image review and performance limits stay unchanged.
+
+Z-Image Turbo uses the same nine-step workload on Engine 0.5.x and 0.6.x.
+The 0.6 series skips a zero-length step and performs eight evaluations.
+Compare whole-job measurements for the workload.
 
 ## 8-bit and cross-precision comparisons
 
@@ -224,8 +233,8 @@ and mark any such budget inconclusive. Use MLX peak for those pairs.
 decision. The runner reads the verified immutable suite from the run store
 for offline replay. Run and validate commands now require BF16 for model
 workloads. Resuming a stored u8 run for new measurement is refused.
-Engine 0.5 lists retired private u8 and u4 versions in its inventory and
-serves full weights only.
+Engine 0.5.x and 0.6.x list retired private u8 and u4 versions in their
+inventory and serve full weights only.
 
 New run records include `engine_model_source` for admitted Engine instances
 and in their trial provenance. Reports and comparisons show either

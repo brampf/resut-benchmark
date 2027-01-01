@@ -33,6 +33,8 @@ use std::{
 };
 
 const COMPONENTS: [&str; 5] = ["text_encoder", "denoiser", "scheduler", "vae", "pixels"];
+const MIN_ENGINE_MINOR: u64 = 1;
+const MAX_ENGINE_MINOR: u64 = 7;
 
 pub struct StagedModel {
     pub name: &'static str,
@@ -362,21 +364,17 @@ impl EngineProvider {
             .filter_map(|workload| staged_model(workload["model"].as_str()?))
         {
             if series < (0, model.minimum_minor) {
-                let supported = if model.minimum_minor == 5 {
-                    "0.5.x".into()
-                } else {
-                    format!("0.{}.x through 0.5.x", model.minimum_minor)
-                };
                 return Err(incompatible(&format!(
-                    "{} requires Engine {supported}",
-                    model.name.rsplit('/').next().unwrap_or(model.name)
+                    "{} requires Engine 0.{}.x through 0.{MAX_ENGINE_MINOR}.x",
+                    model.name.rsplit('/').next().unwrap_or(model.name),
+                    model.minimum_minor,
                 )));
             }
         }
-        if !((0, 1)..=(0, 5)).contains(&series) {
-            return Err(incompatible(
-                "Engine SemVer must be in the 0.1.x through 0.5.x series",
-            ));
+        if !((0, MIN_ENGINE_MINOR)..=(0, MAX_ENGINE_MINOR)).contains(&series) {
+            return Err(incompatible(&format!(
+                "Engine SemVer must be in the 0.{MIN_ENGINE_MINOR}.x through 0.{MAX_ENGINE_MINOR}.x series",
+            )));
         }
         Ok(())
     }
@@ -1232,4 +1230,22 @@ fn open_child(dir: &fs::File, name: &CStr, flags: i32) -> std::io::Result<fs::Fi
         return Err(std::io::Error::last_os_error());
     }
     Ok(unsafe { fs::File::from_raw_fd(fd) })
+}
+
+#[test]
+fn swift_flux3_split_products_preserve_reported_arithmetic_and_weight_precision() {
+    let model = staged_model("black-forest-labs/flux-3-image-klein").unwrap();
+    let precision: Vec<_> = COMPONENTS.into_iter().zip(["bf16", "bf16", "f32", "f32", "f32"])
+        .map(|(component, weights)| json!({
+            "component": component, "weights": weights, "arithmetic": "f32", "accumulator": "f32"
+        })).collect();
+    let reported = json!({
+        "model": model.name, "revision": model.revision, "profile": "reference",
+        "width": 1536, "height": 1536, "steps": 16, "seed": "000000000000002a",
+        "scheduler": "flux3_flow_map", "guidance": 0.0, "precision": precision,
+        "hardware_path": "apple_metal_mpsgraph", "optimizations": {"split_bf16_products": true}
+    });
+    let settings = effective_settings(&reported, Some(model));
+    assert_eq!(settings["precision"], "bf16");
+    assert_eq!(settings["reported"], reported);
 }

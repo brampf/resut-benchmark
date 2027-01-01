@@ -35,11 +35,14 @@ fn qwen_document(field: &str) -> Value {
 
 fn version(scenario: &str) -> &str {
     match scenario {
+        scenario if scenario.ends_with("v07") => "0.7.1",
         "flux3_old" => "0.3.0",
         "flux3_baseline" => "0.4.0",
+        "flux3_v06" | "study_switch_v06" => "0.6.0",
+        "qwen_v06" => "0.6.9",
         scenario if scenario.starts_with("flux3_") => "0.5.0",
         "qwen_old" => "0.4.0",
-        "qwen_future" => "0.6.0",
+        "qwen_future" | "new_version" => "0.8.0",
         scenario if scenario.starts_with("qwen_") => "0.5.0",
         "old_version" => "0.0.9",
         "v02" => "0.2.9",
@@ -50,9 +53,11 @@ fn version(scenario: &str) -> &str {
         | "receipts"
         | "receipts_slow_generate"
         | "slow_explicit_probe" => "0.4.0",
-        "v05" | "v05_retired" | "v05_retired_only" | "v05_variable_image" => "0.5.0",
-        "new_version" => "0.6.0",
+        "v05" | "v05_retired" | "v05_retired_only" | "v05_variable_image" | "study_switch_v05" => {
+            "0.5.0"
+        }
         "wide_minor" => "0.50.0",
+        "wide_minor_v06" => "0.60.0",
         "new_major" => "1.5.0",
         _ => "0.1.0",
     }
@@ -108,6 +113,9 @@ fn build(binary: &Path) -> Value {
         _ => {}
     }
     document["engine_version"] = json!(version(&scenario));
+    if scenario.ends_with("v07") {
+        document["toolchain"] = json!("Apple Swift version 6.3");
+    }
     document["binary_sha256"] = json!(digest(&fs::read(binary).unwrap()));
     document
 }
@@ -536,7 +544,7 @@ fn fixture_cli() {
             if scenario == "new_discovery" {
                 capabilities["discovery_revision"] = json!(2);
             }
-            if scenario == "study_switch" {
+            if scenario.starts_with("study_switch") {
                 let mut z_image = capabilities["models"][0].clone();
                 z_image["model"] = json!(Z_MODEL);
                 z_image["revision"] = json!(Z_REVISION);
@@ -687,7 +695,7 @@ fn fixture_cli() {
                 )]
             } else if scenario.starts_with("flux3_") {
                 vec![model(FLUX3_MODEL, FLUX3_REVISION, !resident.is_empty())]
-            } else if scenario == "study_switch" {
+            } else if scenario.starts_with("study_switch") {
                 // Both models can become resident; Z-Image evicts Klein when loaded.
                 vec![
                     model(MODEL, REVISION, resident.contains("klein")),
@@ -751,7 +759,7 @@ fn fixture_cli() {
                     })
                 );
                 fs::write(runtime.join("resident"), b"verified handle").unwrap();
-            } else if scenario == "study_switch" {
+            } else if scenario.starts_with("study_switch") {
                 let resident = runtime.join("resident");
                 if request["model"] == Z_MODEL {
                     assert_eq!(request["revision"], Z_REVISION);
@@ -788,7 +796,34 @@ fn fixture_cli() {
                 },
             )
             .unwrap();
-            result(request, &daemon, &scenario, first)
+            let mut terminal = result(request, &daemon, &scenario, first);
+            if scenario.ends_with("v07") {
+                let settings = &mut terminal["outcome"]["effective_settings"];
+                settings["hardware_path"] = json!("apple_metal_mpsgraph");
+                settings["optimizations"] = json!({"accelerated_fp32_products": true});
+            }
+            if matches!(scenario.as_str(), "study_switch_v05" | "study_switch_v06") {
+                assert_eq!(env::var("FIXTURE_OPTION").unwrap(), "--json");
+                assert_eq!(terminal["outcome"]["effective_settings"]["steps"], 9);
+                let evaluations = if minor == 6 { 8 } else { 9 };
+                let measurements = terminal["outcome"]["measurements"].as_array_mut().unwrap();
+                for step in 1..=evaluations {
+                    measurements.push(json!({
+                        "metric": "stage_duration_ns", "unit": "nanoseconds",
+                        "stage": format!("denoising_step_{step:02}"), "source": "resut_pipeline",
+                        "observation": {"availability": "measured", "value": step * 10,
+                            "method": {"aggregation": "duration", "clock": "host_monotonic"}},
+                    }));
+                    // Track the stand-in's progress separately. Machine stdout in
+                    // --json mode carries only the terminal result.
+                    let mut progress = example("job-event", "progress-steps");
+                    progress["event"]["progress"]["total"] = json!(evaluations);
+                    progress["event"]["progress"]["completed"] = json!(step);
+                    progress["sequence"] = json!(step);
+                    writeln!(log, "denoise {progress}").unwrap();
+                }
+            }
+            terminal
         }
         "artifact" if subcommand == "inspect" => {
             assert_eq!(operand, "image-fixture");
@@ -821,6 +856,15 @@ fn fixture_cli() {
                         .unwrap();
                     writeln!(starts, "probe stop {index}").unwrap();
                 }
+            }
+            if !probe && scenario == "mutate_v07" {
+                fs::write(
+                    daemon
+                        .with_file_name("Resut_ResutMetal.bundle")
+                        .join("Resources/payload"),
+                    "changed kernel",
+                )
+                .unwrap();
             }
             if !probe && scenario == "mutate" {
                 fs::OpenOptions::new()

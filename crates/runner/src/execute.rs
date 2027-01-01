@@ -331,11 +331,12 @@ fn identities(
         let mut daemons = BTreeSet::new();
         for digest in configured_pins
             .iter()
-            .filter_map(|pins| pins.as_ref()?.daemon.as_ref())
+            .flatten()
+            .filter_map(|pins| Some((pins.daemon.as_ref()?, &pins.resources)))
         {
             if !daemons.insert(digest) {
                 return Err(Error::invalid(
-                    "identical Engine resutd digests require aa_control = true",
+                    "identical Engine daemon and resource digests require aa_control = true",
                 ));
             }
         }
@@ -346,6 +347,7 @@ fn identities(
         .zip(configured_pins)
         .map(|(instance, pins)| {
             let Some(Pins {
+                resources,
                 executable,
                 scenario,
                 daemon,
@@ -400,6 +402,18 @@ fn identities(
                         ""
                     },
                 );
+                if info["engine_version"]
+                    .as_str()
+                    .is_some_and(|v| v.starts_with("0.7."))
+                    && resources.is_none()
+                {
+                    return Err(incompatible(
+                        "Engine 0.7 requires all four Swift resource bundles beside resutd",
+                    ));
+                }
+                if let Some(digest) = resources {
+                    build_id.push_str(&format!(" resources={digest}"));
+                }
                 engine_build = Some(info);
                 let cache = engine.model_source() == EngineModelSource::HuggingFaceCache;
                 let probe_deadlines = if cache {
@@ -549,7 +563,63 @@ fn probe_engine(
     }
 }
 
+const BUNDLES: [&str; 4] = [
+    "Resut_ResutMetal.bundle",
+    "Resut_ResutModels.bundle",
+    "Resut_ResutEngine.bundle",
+    "Resut_ResutContracts.bundle",
+];
+
+fn resource_digest(binary: &Path) -> Result<Option<String>> {
+    use std::fs;
+    fn collect(
+        root: &Path,
+        relative: &Path,
+        files: &mut BTreeMap<std::path::PathBuf, String>,
+    ) -> Result<()> {
+        let path = root.join(relative);
+        let kind = fs::symlink_metadata(&path)?.file_type();
+        if kind.is_dir() {
+            for entry in fs::read_dir(path)? {
+                collect(root, &relative.join(entry?.file_name()), files)?;
+            }
+        } else if kind.is_file() {
+            files.insert(relative.to_owned(), hash_file(&path)?);
+        } else {
+            return Err(incompatible(
+                "Engine resources must be regular files or directories",
+            ));
+        }
+        Ok(())
+    }
+
+    let root = binary.parent().expect("configured binary path");
+    if !root.join(BUNDLES[0]).try_exists()? {
+        return Ok(None);
+    }
+    let mut files = BTreeMap::new();
+    for bundle in BUNDLES {
+        let before = files.len();
+        if !root.join(bundle).is_dir() {
+            return Err(incompatible(format!("missing Engine bundle {bundle}")));
+        }
+        collect(root, Path::new(bundle), &mut files)?;
+        if files.len() == before {
+            return Err(incompatible(format!("empty Engine bundle {bundle}")));
+        }
+    }
+    // A NUL terminates each relative Unix path, followed by a fixed-width digest.
+    let mut inventory = Vec::new();
+    for (path, digest) in files {
+        inventory.extend_from_slice(path.as_os_str().as_encoded_bytes());
+        inventory.push(0);
+        inventory.extend_from_slice(digest.as_bytes());
+    }
+    Ok(Some(crate::suite::hash(&inventory)))
+}
+
 struct Pins {
+    resources: Option<String>,
     executable: String,
     scenario: Option<String>,
     daemon: Option<String>,
@@ -570,6 +640,13 @@ fn pins(instance: &Instance) -> Result<Pins> {
         .map(hash_file)
         .transpose()?;
     Ok(Pins {
+        resources: instance
+            .settings
+            .daemon
+            .as_deref()
+            .map(resource_digest)
+            .transpose()?
+            .flatten(),
         executable,
         scenario,
         daemon,
@@ -596,6 +673,9 @@ fn check_pins(
     let pins = pins(instance).map_err(|error| mismatch(&error.detail))?;
     if pins.executable != expected.executable_sha256 || pins.scenario != expected.scenario_sha256 {
         return Err(mismatch("executable or scenario digest differs"));
+    }
+    if pins.resources.as_deref() != expected.engine_resources() {
+        return Err(mismatch("Engine resource digest differs"));
     }
     if pins.daemon != expected.daemon_sha256 {
         return Err(mismatch("daemon digest differs"));

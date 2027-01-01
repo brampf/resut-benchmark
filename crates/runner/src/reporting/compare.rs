@@ -1,8 +1,10 @@
 use super::{
-    OTHER_CPU_UNBALANCED, PRECISION_TRADE_OFF, Run, STAGED_PROCESS_MEMORY, engine_version,
+    OTHER_CPU_UNBALANCED, PRECISION_TRADE_OFF, Run, STAGED_PROCESS_MEMORY, SWIFT_ARITHMETIC,
+    SWIFT_MEMORY, engine_version,
     footprint::block_footprint,
     identity, image_comparison, mixed_weight_loading, other_cpu_summary, same,
     samples::{Evidence, Key, Samples},
+    swift,
 };
 use crate::{
     bench_error::{Error, Result},
@@ -245,7 +247,7 @@ pub(crate) fn compare(
         Category::InstrumentationOverhead
     )) && !instrumentation
     {
-        compatibility_issues.push("instrumentation requires the same Engine commit, lock, toolchain, build settings and an instrumentation variant or feature change");
+        compatibility_issues.push("instrumentation requires the same Engine commit, lock, toolchain, resources, build settings and an instrumentation variant or feature change");
     }
     if !compatibility_issues.is_empty() && !allow_incompatible {
         return Err(Error::new(
@@ -284,6 +286,21 @@ pub(crate) fn compare(
         && resut_bench_adapters::reads_weights_per_job(&baseline_workload.model)
         && resut_bench_adapters::reads_weights_per_job(&candidate_workload.model)
         && mixed_weight_loading([baseline, candidate].into_iter().filter_map(engine_version));
+    let has_swift = swift(baseline) || swift(candidate);
+    let process_note = if engine_version(baseline).is_some()
+        && engine_version(candidate).is_some()
+        && swift(baseline) != swift(candidate)
+    {
+        Some(SWIFT_MEMORY)
+    } else {
+        mixed_process_accounting.then_some(STAGED_PROCESS_MEMORY)
+    };
+    if has_swift {
+        for side in [&mut baseline_side, &mut candidate_side] {
+            side.comparability
+                .extend([SWIFT_ARITHMETIC.into(), SWIFT_MEMORY.into()]);
+        }
+    }
     let images = if modern {
         let engine = |provider: &ProviderIdentity, evidence: &Evidence| -> Result<EngineEvidence> {
             Ok(EngineEvidence {
@@ -448,10 +465,19 @@ pub(crate) fn compare(
                         },
                     ))
                     .unwrap_or(&missing);
-                let incompatible = if mixed_process_accounting
+                let incompatible = if has_swift
+                    && matches!(
+                        metric,
+                        Metric::MlxPeakBytes
+                            | Metric::MlxModelLoadPeakBytes
+                            | Metric::MlxActiveBytes
+                            | Metric::MlxCachedBytes
+                    ) {
+                    Some(SWIFT_MEMORY)
+                } else if process_note.is_some()
                     && matches!(metric, Metric::DaemonRss | Metric::DaemonPhysicalFootprint)
                 {
-                    Some(STAGED_PROCESS_MEMORY)
+                    process_note
                 } else if a.mixed_definitions
                     || b.mixed_definitions
                     || matches!((&a.measurement, &b.measurement), (Some(a), Some(b)) if a != b)
@@ -528,7 +554,7 @@ pub(crate) fn compare(
         metrics,
         image_review: modern.then_some(image_comparison::IMAGE_REVIEW),
         images,
-        process_memory_note: mixed_process_accounting.then_some(STAGED_PROCESS_MEMORY),
+        process_memory_note: process_note,
     })
 }
 
@@ -755,6 +781,9 @@ fn compatibility(
 }
 
 fn instrumentation_pair(baseline: &ProviderIdentity, candidate: &ProviderIdentity) -> bool {
+    if baseline.engine_resources() != candidate.engine_resources() {
+        return false;
+    }
     let (Some(a), Some(b)) = (&baseline.engine_build, &candidate.engine_build) else {
         return false;
     };

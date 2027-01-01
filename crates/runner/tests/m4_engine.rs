@@ -105,6 +105,13 @@ impl Case {
         for (index, (label, scenario)) in CASES.into_iter().zip([baseline, candidate]).enumerate() {
             let pair = temp.path().join("engines").join(label);
             fs::create_dir_all(&pair).unwrap();
+            if scenario.ends_with("v07") {
+                for name in ["Metal", "Models", "Engine", "Contracts"] {
+                    let dir = pair.join(format!("Resut_Resut{name}.bundle/Resources"));
+                    fs::create_dir_all(&dir).unwrap();
+                    fs::write(dir.join("payload"), name).unwrap();
+                }
+            }
             let executable = pair.join("resut");
             fs::write(&executable, format!(
                 "#!/bin/sh\nexport FIXTURE_EXE=\"$0\" FIXTURE_ACTION=\"$1\" FIXTURE_SUB=\"$2\" FIXTURE_VALUE=\"$3\" FIXTURE_OPTION=\"$4\" FIXTURE_TTL=\"$5\" FIXTURE_INDEX={index} FIXTURE_SCENARIO={scenario}\nexec '{current}' --ignored --exact engine_stand_in::fixture_cli --nocapture 3>&1 >/dev/null\n"
@@ -871,6 +878,7 @@ fn rejects_incompatible_version_and_capabilities_before_measured_start() {
         ("old_version", 0),
         ("new_version", 0),
         ("wide_minor", 0),
+        ("wide_minor_v06", 0),
         ("new_major", 0),
         ("new_revision", 1),
         ("new_discovery", 1),
@@ -880,7 +888,13 @@ fn rejects_incompatible_version_and_capabilities_before_measured_start() {
         assert_eq!(output.status.code(), Some(3), "{summary}");
         assert_eq!(summary["status"], "incompatible_version");
         if probe_count == 0 {
-            assert!(summary["detail"].as_str().unwrap().contains("0.5.x"));
+            assert!(
+                summary["detail"]
+                    .as_str()
+                    .unwrap()
+                    .contains("0.1.x through 0.7.x")
+            );
+            assert!(!case.log(1).contains("start "));
         }
         let log = case.log(0);
         assert_eq!(
@@ -1292,17 +1306,19 @@ fn killing_the_worker_reports_the_running_orphan_on_resume_and_new_run() {
 }
 
 #[test]
-fn changed_daemon_pin_invalidates_the_block_and_refuses_resume() {
-    let case = Case::new("mutate", "ok", false);
-    let (output, summary) = case.run();
-    assert_eq!(output.status.code(), Some(6), "{summary}");
-    let (_, list) = json_output(case.cli().args(["runs", "list"]));
-    let id = list["runs"][0]["run_id"].as_str().unwrap();
-    let run = case.show(id);
-    assert_eq!(run["status"], "invalidated");
-    let (output, refusal) = json_output(case.cli().args(["resume", id]));
-    assert_eq!(output.status.code(), Some(6), "{refusal}");
-    assert_eq!(refusal["status"], "incompatible_resume");
+fn changed_daemon_or_resource_pin_invalidates_the_block_and_refuses_resume() {
+    for scenario in ["mutate", "mutate_v07"] {
+        let case = Case::new(scenario, "ok", false);
+        let (output, summary) = case.run();
+        assert_eq!(output.status.code(), Some(6), "{summary}");
+        let (_, list) = json_output(case.cli().args(["runs", "list"]));
+        let id = list["runs"][0]["run_id"].as_str().unwrap();
+        let run = case.show(id);
+        assert_eq!(run["status"], "invalidated");
+        let (output, refusal) = json_output(case.cli().args(["resume", id]));
+        assert_eq!(output.status.code(), Some(6), "{refusal}");
+        assert_eq!(refusal["status"], "incompatible_resume");
+    }
 }
 
 #[test]
@@ -1619,10 +1635,14 @@ fn qwen_turbo_refuses_nonconforming_suites_before_provider_discovery() {
 #[test]
 fn qwen_turbo_refuses_incompatible_versions_before_daemon_start() {
     for (scenario, detail) in [
-        ("qwen_old", "Qwen-Image-2.1-Turbo requires Engine 0.5.x"),
-        ("qwen_future", "0.1.x through 0.5.x"),
-        ("wide_minor", "0.1.x through 0.5.x"),
-        ("new_major", "0.1.x through 0.5.x"),
+        (
+            "qwen_old",
+            "Qwen-Image-2.1-Turbo requires Engine 0.5.x through 0.7.x",
+        ),
+        ("qwen_future", "0.1.x through 0.7.x"),
+        ("wide_minor", "0.1.x through 0.7.x"),
+        ("wide_minor_v06", "0.1.x through 0.7.x"),
+        ("new_major", "0.1.x through 0.7.x"),
     ] {
         let case = Case::qwen(scenario, "qwen_ok");
         let (output, failure) = case.run();
@@ -1636,6 +1656,17 @@ fn qwen_turbo_refuses_incompatible_versions_before_daemon_start() {
         assert!(!case.log(0).contains("start "));
         assert!(!case.log(1).contains("start "));
     }
+}
+
+#[test]
+fn qwen_turbo_accepts_engine_06_patch_versions() {
+    let case = Case::qwen("qwen_ok", "qwen_v06");
+    let (output, summary) = case.run();
+    assert!(output.status.success(), "{summary}");
+    let (output, comparison) = compare_engine(&case, run_id(&summary), &["--descriptive"]);
+    assert!(output.status.success(), "{comparison}");
+    assert_eq!(comparison["candidate"]["engine"]["version"], "0.6.9");
+    assert!(comparison.get("process_memory_note").is_none());
 }
 
 #[test]
@@ -2097,6 +2128,39 @@ fn flux3_compares_identical_images_without_thresholds() {
 }
 
 #[test]
+fn flux3_engine_06_memory_comparison_depends_on_baseline_weight_loading() {
+    for (baseline, mixed) in [("flux3_baseline", true), ("flux3_candidate", false)] {
+        let case = Case::flux3(baseline, "flux3_v06");
+        let (output, summary) = case.run();
+        assert!(output.status.success(), "{summary}");
+        let id = run_id(&summary);
+        let (output, report) = json_output(case.cli().args(["report", id, "--format", "json"]));
+        assert!(output.status.success(), "{report}");
+        assert_eq!(
+            report["comparability"]
+                .to_string()
+                .contains("maps file pages"),
+            mixed
+        );
+        let (output, comparison) = compare_engine(&case, id, &["--descriptive"]);
+        assert!(output.status.success(), "{comparison}");
+        assert_eq!(comparison["candidate"]["engine"]["version"], "0.6.0");
+        assert_eq!(comparison.get("process_memory_note").is_some(), mixed);
+        for row in comparison["metrics"].as_array().unwrap() {
+            match row["metric"].as_str().unwrap() {
+                "daemon_rss" | "daemon_physical_footprint" if mixed => {
+                    assert!(row["ratio_interval"].is_null(), "{row}");
+                }
+                "mlx_peak_bytes" => {
+                    assert_eq!(row["ratio_interval"], serde_json::json!([1.0, 1.0]))
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+#[test]
 fn flux3_compare_lists_all_hashes_when_one_side_varies() {
     let case = Case::flux3("flux3_baseline", "flux3_variable");
     let (output, summary) = case.run();
@@ -2138,7 +2202,7 @@ fn flux3_rejects_unverified_versions_and_nonconforming_suites() {
         error["detail"]
             .as_str()
             .unwrap()
-            .contains("flux-3-image-klein requires Engine 0.4.x")
+            .contains("flux-3-image-klein requires Engine 0.4.x through 0.7.x")
     );
     assert!(!old.log(0).contains("start ") && !old.log(1).contains("start "));
 
@@ -2423,4 +2487,110 @@ fn unset_other_cpu_limit_records_without_excluding_trials() {
             .iter()
             .all(|metric| metric["baseline_n"] == 2 && metric["candidate_n"] == 2)
     );
+}
+
+#[test]
+fn swift_resources_and_cross_version_comparisons() {
+    let case = Case::new("v05", "v07", false);
+    let (output, first) = case.run();
+    assert!(output.status.success(), "{first}");
+    let id = run_id(&first);
+    let before = case.show(id);
+    let kernel = case
+        .temp
+        .path()
+        .join("engines/candidate/Resut_ResutMetal.bundle/Resources/payload");
+    fs::write(&kernel, "changed kernel").unwrap();
+    let (output, second) = case.run();
+    assert!(output.status.success(), "{second}");
+    let other = run_id(&second);
+    let after = case.show(other);
+    assert_ne!(
+        before["providers"][1]["build_id"],
+        after["providers"][1]["build_id"]
+    );
+    assert_eq!(
+        before["providers"][1]["daemon_sha256"],
+        after["providers"][1]["daemon_sha256"]
+    );
+    for (output, comparison) in [
+        compare_engine(&case, id, &["--descriptive"]),
+        json_output(case.cli().args([
+            "compare",
+            "--baseline",
+            id,
+            "--candidate",
+            other,
+            "--baseline-instance",
+            "baseline",
+            "--candidate-instance",
+            "candidate",
+            "--descriptive",
+        ])),
+    ] {
+        assert!(output.status.success(), "{comparison}");
+        assert_eq!(comparison["candidate"]["engine"]["version"], "0.7.1");
+        assert!(
+            comparison["process_memory_note"]
+                .as_str()
+                .unwrap()
+                .contains("MPSGraph")
+        );
+        for row in comparison["metrics"].as_array().unwrap() {
+            if row["metric"] == "wall_time" {
+                assert!(row["relative_delta"].is_number(), "{row}");
+            } else {
+                assert!(
+                    row["relative_delta"].is_null() && row["ratio_interval"].is_null(),
+                    "{row}"
+                );
+                assert!(row["reason"].as_str().unwrap().contains("MPSGraph"));
+            }
+        }
+    }
+    fs::remove_file(kernel).unwrap();
+    let (output, error) = case.run();
+    assert!(
+        !output.status.success()
+            && error["detail"]
+                .as_str()
+                .unwrap()
+                .contains("empty Engine bundle"),
+        "{error}"
+    );
+}
+
+#[test]
+fn swift_staged_jobs_keep_limits_and_withhold_allocator_verdicts() {
+    for case in [
+        Case::flux3("flux3_v06", "flux3_v07"),
+        Case::qwen("qwen_ok", "qwen_v07"),
+    ] {
+        let thresholds = fixture_thresholds(&case);
+        fs::write(&thresholds, "thresholds_revision = 1\n[budgets.first_job]\nmlx_peak_bytes = 0.05\n[budgets.follow_up_job]\nmlx_peak_bytes = 0.05\n").unwrap();
+        let (output, summary) = run_with_thresholds(&case, &thresholds);
+        assert!(output.status.success(), "{summary}");
+        let id = run_id(&summary);
+        let (output, report) = json_output(case.cli().args(["report", id, "--format", "json"]));
+        assert!(output.status.success(), "{report}");
+        assert!(
+            report["comparability"]
+                .to_string()
+                .contains("Arithmetic may differ")
+        );
+        assert!(report.to_string().contains("apple_metal_mpsgraph"));
+        let (output, comparison) = compare_with_thresholds(&case, id, &thresholds);
+        assert_eq!(output.status.code(), Some(10), "{comparison}");
+        assert_eq!(
+            comparison["candidate"]["engine"]["optimizations"]["accelerated_fp32_products"],
+            true
+        );
+        let rows = comparison["metrics"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        for row in rows {
+            assert_eq!(row["relative_budget"], 0.05);
+            assert_eq!(row["verdict"], "inconclusive");
+            assert!(row["ratio_interval"].is_null());
+        }
+    }
 }
