@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (January 2027)
+
+[Release notes](docs/validation/0.7.0-release-notes.md) · Source only.
+
+- Advance the workspace from 0.2.0 to 0.7.0 to match the Engine. Record and
+  report revisions are unchanged.
 
 - The README explains what Benchmark is for and shows an example result. The
   manual moved to [its own pages](docs/README.md), with the method in plain words.
