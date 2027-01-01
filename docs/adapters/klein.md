@@ -5,7 +5,7 @@ launch includes model load, inference and process exit. The runner owns the
 process group, retains stderr as a diagnostic artifact, verifies termination,
 decodes the PNG and imports the verified bytes by SHA-256. It measures elapsed
 monotonic time through decode. The child's maximum RSS and lifetime peak
-physical footprint are recorded independently with the M3 collectors.
+physical footprint are recorded independently with separate collectors.
 Engine residency and allocator observations remain described by the Engine
 adapter. [Engine contract](engine.md)
 
@@ -15,7 +15,7 @@ The suite explicitly configures the executable, `settings.entry_point` and
 `settings.snapshot`. MFLUX also configures `settings.python`. Relative paths are
 resolved from the suite file. The snapshot's directory name is the pinned
 Klein revision. Admission verifies every filename, length and content hash in
-the checked-in G2 inventory before any generation or Engine probe. It reads
+the checked-in inventory of the first trial (G2) before any generation or Engine probe. It reads
 each distinct configured snapshot once per run or resume. It accepts the Hub
 cache's snapshot symlinks. Non-LFS files use the Git blob SHA-1 recorded by the
 Hub, including the blob header. LFS files use SHA-256 over the file bytes.
@@ -54,7 +54,7 @@ precision and quantization. Other sidecar fields can be present. CLI stdout
 and stderr have no settings semantics. The qualified CLI exports the seed and
 uses its default scheduler. It exposes neither resolved timesteps or RNG
 identity nor a documented initial-noise injection route for this workload.
-[Sources observed December 5–6, 2026](../validation/G2-providers.md#capability-matrix)
+[Sources observed December 5–6, 2026](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/validation/G2-providers.md#capability-matrix)
 
 ## Diffusers 0.43.0 result revision 1
 
@@ -66,7 +66,7 @@ or fields are rejected. Provider messages sent through Python's stdout are
 redirected to stderr during inference. A successful process must also leave
 the requested PNG at the configured scratch output path.
 [Entry point](../../adapters/python/klein.py)
-[API observed December 5–6, 2026](../validation/G2-providers.md#capability-matrix)
+[API observed December 5–6, 2026](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/validation/G2-providers.md#capability-matrix)
 
 | Required fields | Type and meaning |
 | --- | --- |
@@ -85,4 +85,4 @@ nor RNG equivalence has been established across providers. Klein suites with
 these adapters must use `practical_performance`. Numerical-equivalence
 requests are refused before generation (AT-11). Trial settings retain
 provider-specific evidence beneath `reported`, along with any mismatch
-against requested settings. [G2 observations](../validation/G2-providers.md#workload-and-measurement-protocol)
+against requested settings. [G2 observations](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/validation/G2-providers.md#workload-and-measurement-protocol)

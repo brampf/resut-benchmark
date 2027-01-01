@@ -4,38 +4,18 @@ The adapter supports Engine 0.1.x through 0.7.x with discovery revision 1,
 CLI machine revision 1 (inclusive range 1–1), and revision 1 requests,
 results and IPC reply documents. The pinned Qwen Turbo workload requires
 Engine 0.5.x through 0.7.x. The pinned FLUX 3 workload requires Engine 0.4.x
-through 0.7.x. The published revision 1 schemas match the Engine 0.6.0
-candidate and are copied into
+through 0.7.x. The published revision 1 schemas are unchanged in 0.7 and are copied into
 [`schemas/engine/v1/`](../../schemas/engine/v1/). The
 [source revision](../../schemas/engine/v1/SOURCE_COMMIT) and
 [SHA-256 manifest](../../schemas/engine/v1/SHA256SUMS) cover its provenance.
 The loader validates Engine documents with an independent, offline
 Draft 2020-12 validator and requires unique JSON members.
 
-## Published interface inputs
+## Sources
 
-The original adapter inputs were accessed 2026-12-07. Engine README describes the
-two-binary layout, private data and runtime overrides, the model-store
-override, generation and managed PNG paths. Engine ADR 0001 specifies exit
-codes and machine stdout. ADRs 0002 and 0004 specify path and revision
-handling. ADR 0006 and `schemas/README.md` describe schema and fixture
-validation. ADRs 0009, 0011, 0012 and 0015 and the G5c/G6c validation results
-describe the store, daemon lifetime, residency and allocator scopes.
-The [session record](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/provenance/sessions.md#2026-12-07--m4-implementation)
-lists the exact permitted inputs.
-The 2026-12-08 G7a refresh uses the Engine README, schema README and ADRs 0007
-and 0008. [M10 session inputs](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/provenance/sessions.md#2026-12-08--m10-implementation)
-The 2026-12-14 M12 changes use the Engine README's 8-bit conversion and
-generation section and three published revision 1 schemas.
-[M12 session inputs](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/provenance/sessions.md#2026-12-14--m12-implementation)
-M13 uses the v0.4.0 README, changelog, schemas and ADR 0031 for Hugging Face
-cache selection, precedence and per-precision inventory.
-[M13 session inputs](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/provenance/sessions.md#2026-12-29--m13-implementation)
-M15 uses the v0.5.0 README, changelog, release notes, schemas and ADR 0035
-for BF16-only serving and retired private inventory.
-[M15 session inputs](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/provenance/sessions.md#2026-12-29--m15-implementation)
-M19 checks the Engine 0.6.0 candidate README, changelog, schemas and P8
-validation. [M19 session inputs](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/provenance/sessions.md#2026-12-30--m19-implementation)
+The adapter is based only on the Engine's published README, documentation, [schemas](https://github.com/brampf/resut-engine/blob/main/schemas/README.md),
+changelogs and release notes of versions 0.1 to 0.7. Its private files and source were not used.
+[Full list of inputs](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/adapters/engine.md#published-interface-inputs)
 
 ## Workload admission and teardown
 
@@ -194,7 +174,7 @@ metrics are reserved for the staged Qwen Turbo and FLUX 3 workloads.
 
 ## Measurements and interruption
 
-After the process-cold start, the runner recognizes G7a from the
+After the process-cold start, the runner recognizes the measurement lease from the
 `measurement_lease` member of the daemon status or an
 `admissible_max_square` member in live capabilities. These optional fields
 also allow older replies to validate. If neither field is present, the
@@ -216,7 +196,7 @@ For generation, the host monotonic interval starts at the generate CLI
 spawn and ends after the separate `artifact inspect` CLI invocation and
 local PNG verification. Inventory checks precede this interval. The generate CLI
 lifetime RSS and footprint are recorded as `cli_memory`. The daemon's
-`memory` field uses M3's sampled peaks, including the sample count and target
+`memory` field uses sampled peaks, including the sample count and target
 interval. The block records any available daemon lifetime footprint.
 Process-cold `memory` covers the start CLI. macOS wait4 lifetime RSS is
 unavailable for a daemon outside the Benchmark's direct children.

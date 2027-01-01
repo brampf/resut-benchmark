@@ -75,9 +75,8 @@ IEND. Export omits private diagnostics.
 
 ## Measurements
 
-Every stored trial measurement becomes one bundle entry. Block lifetime
-counters and host snapshots remain with the run because they cover a
-different scope.
+Bundles include the trial measurements below. Other CPU load (`other_cpu_percent`),
+block lifetime counters and host snapshots stay in the run record.
 
 | Metric | Recorded scope and method |
 | --- | --- |
@@ -95,8 +94,8 @@ different scope.
 External metrics retain the instrument source, units, value and observation
 availability. Engine measurements retain their sources, stages, values,
 methods and clocks. The Engine's end-of-job `mlx_cache_bytes` maps to
-`mlx_cached_bytes` in reports, comparisons, thresholds and evidence
-bundles. Unavailable observations carry null and a reason. Both schemas
+`mlx_cached_bytes` in reports, comparisons and evidence bundles. Threshold files
+reject `mlx_cached_bytes`. Unavailable observations carry null and a reason. Both schemas
 omit a method for unavailable observations. Bundles for Turbo and FLUX 3 carry the
 recorded stage observations and optional handle count in the existing revision 2
 measurement array. The derived mean of later denoising steps and the

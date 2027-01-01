@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Method in plain words](method.md)
 
-On Engine builds that advertise the G7a fields, the runner holds a measurement
+On Engine builds that support it, the runner holds a measurement
 lease from daemon readiness through warmups and measured generations. The
 run record captures lease acquisition and release. Older builds record
 `unsupported` for the lease. Both paths check CLI and daemon digests before
@@ -29,7 +29,7 @@ Klein suites and observation studies only record the load. A run on a busy
 Mac can finish with too few eligible trials for a comparison result.
 Reports and comparisons show exclusion counts and the highest reading by
 instance and phase.
-[Calibration and live check](validation/M18-cpu-load.md)
+[How the limit was chosen](adr/0002-measurement-design.md#keeping-it-clean) ·
 [Report and comparison contracts](reports.md#other-cpu-load-in-revision-7)
 
 A per-invocation trial records the child's maximum RSS and lifetime peak

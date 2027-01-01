@@ -1,8 +1,6 @@
 # ADR 0001 — Benchmark suite, run and store contracts
 
-- **Date** 2026-12-07
-- **Status** Updated by the M4 implementation candidate, pending independent review
-- **Requirements** BEN-002/003/004/006/007/008/009/010, DAT-001/002/003/005, REL-002/003 and AT-10
+**Requirements** BEN-002/003/004/006/007/008/009/010, DAT-001/002/003/005, REL-002/003 and AT-10
 
 ## Suite and schedule
 
@@ -21,7 +19,7 @@ Revision 1 recognizes `mock`, `resut-engine`, `mflux` and `diffusers` as
 adapter kinds. The mock accepts mode and scenario settings. The Engine
 accepts a sibling CLI and daemon pair, a model-store path, and a workload
 profile. Guidance is workload-specific and omitted for Qwen Turbo and FLUX 3. Engine paths and the cooperating lock can be relative
-to the source suite directory. Other adapter kinds return `unsupported`.
+to the source suite directory. Unknown adapter names make the suite invalid (`invalid_suite`, exit 2).
 Runs retain the effective host policy and comparison category.
 
 Rounds default to the instance count and must be a positive multiple of
@@ -102,25 +100,19 @@ the run before measurement. An unsupported workload is recorded on the
 instance, and the measured schedule retains only admitted slots in their
 planned order. Resuming a compatible terminal run returns its existing result.
 
-## M17 compatibility
+## Revisions of comparisons
 
-FLUX 3 uses the existing revision 6 job phases, stage observations and
-effective settings. Suite revision 1, run revision 6, store revision 3,
-report revision 1 and evidence bundle revision 2 still describe the
-same layouts. Comparison revision 2 applies when both selected instances
-are Resut Engine and both records use run revision 6 or later. It adds
-Engine versions, effective optimizations and descriptive PNG evidence,
-and permits an explicit threshold-free comparison. Comparisons involving
-an older run or a non-Engine instance use revision 1. Precision trade-offs
-continue to use descriptive estimates. No package version bump or store
-migration is required.
+Runs through revision 6 use report revision 1. For these runs, comparing two Engine
+instances both at run revision 6 selects comparison revision 2. It includes Engine versions,
+optimizations and image differences and allows comparison without limits. Other pairs of
+these runs use comparison revision 1. Revision 7 takes precedence as described below.
 [Comparison contract](../reports.md#engine-comparisons-in-revision-2)
 
-## M18 compatibility
+## Revisions with other CPU load
 
 Suite revision 1 admits the optional `maximum_other_cpu_percent` field.
 An omitted field serializes as absent and existing suite bytes and digests
-continue to work. A suite that uses the field requires an M18 reader because
+continue to work. A suite that uses the field requires a reader for run revision 7 because
 older revision 1 readers reject unknown keys. Run revision 7 requires a new
 trial metric. Store revision 3 keeps the same tables and objects. Resume
 retains the original policy and verifies the suite bytes as before. The
@@ -162,9 +154,9 @@ For every timed trial, including Engine process-cold startup, the adapter
 reads `host_statistics(HOST_CPU_LOAD_INFO)` immediately outside the wall-time
 interval. It takes wrapping 32-bit deltas of user, system and nice ticks and
 converts them using `sysconf(_SC_CLK_TCK)`. From this total it subtracts
-`proc_pid_rusage` user and system time for the run worker, its reaped children,
-its CLI supervisor and live owned provider processes. Each sampled process contributes its
-reaped-child time as well. The Mach timebase converts these counters to
+user and system time from `proc_pid_rusage` for the worker and live providers it owns,
+including child processes whose exit status they collected. For the CLI supervisor it
+subtracts only the supervisor’s own time. The Mach timebase converts these counters to
 seconds. An identified provider process born within the interval contributes
 its time since birth. The existing Engine startup identification supplies
 the detached daemon where applicable. CPU sampling uses owned identities
@@ -188,8 +180,8 @@ statistical and export eligibility. The run continues and study runs always
 use the record-only behavior.
 
 The immutable suite defines the sample interval and recovery policy. Older
-revision 1 suites can omit these fields and use the explicit M3 defaults
-documented in the [README](../host-policy.md).
+revision 1 suites can omit these fields and use the explicit defaults
+in the [host policy](../host-policy.md).
 Sampling accepts 1–60,000 ms and recovery accepts 0–300,000 ms. Memory
 pressure warnings and critical states fail the screen. Free memory below
 15%, swap growth greater than 512 MiB over the captured run baseline,
@@ -207,7 +199,7 @@ The thermal probe maps normal, warning and critical. Other successful
 IOKit return levels, including Danger (5) and Trap (110), are recorded as
 unavailable with the numeric level in the reason.
 
-The M6 activity screen uses a separate exact-name list,
+The activity screen uses a separate exact-name list,
 `active_competing_process_names`. It defaults to empty. The default inclusive
 threshold is `active_competitor_min_cpu_percent = 10` (range 1–10,000) and
 the default window is `active_competitor_window_ms = 250` (range 1–1,000).
@@ -264,7 +256,7 @@ teardown polling series with elapsed time and measured recovery outcome.
 Memory recovery failures allow the next block. Process activity, thermal
 and power checks still apply. The run carries the study label, and timing
 comparisons refuse it.
-[Study method and limitations](../validation/M7-z-image-recovery.md)
+[Study commands](../comparisons.md#z-image-recovery-observation-study)
 
 The optional `cooperating_lock` file is held by the same worker
 before provider discovery through teardown and host recovery. Both
@@ -280,7 +272,7 @@ advisory lock at `runner.lock` covers the run or resume and its teardown.
 A second writer to that root receives `busy` immediately. A worker in a
 separate process group owns the lock and provider processes. If the CLI
 dies, including by SIGKILL, the worker observes parent exit and attempts
-documented shutdown followed by M1 process-tree cleanup before releasing
+documented shutdown followed by process-tree cleanup before releasing
 the lock. This recovery requires the worker to survive. Before provider
 startup for either a probe or a measured block the worker syncs a
 pending-provider record. If the worker dies or teardown is unverified, the
@@ -314,7 +306,7 @@ migration, record interpretation or cleanup. Revision 3 requires the host
 and metric fields introduced with run revision 2. Keep existing revision 1
 or 2 stores intact and use the matching earlier runner to read or export
 their evidence. Select a fresh `RESUT_BENCH_DATA_ROOT` to start new runs
-with the M3 runner. Listing and showing current stores use a read-only
+with the current runner. Listing and showing current stores use a read-only
 connection. A journal requiring recovery may need a writer before records
 are available again.
 
@@ -330,15 +322,18 @@ persisted run ID.
 |---|---|
 | 0 | Successful validation, query, run or probe. Discovery can report unavailable providers. |
 | 1 | I/O or store failure, disk full, checksum or integrity failure, unrecognized store revision, provider crash or invalid provider output, or settings mismatch. |
-| 2 | Usage error, invalid suite, or unsupported suite revision. Usage diagnostics go to stderr. |
-| 3 | Unsupported adapter or required capability unavailable. |
+| 2 | Usage error, invalid suite (including unknown adapter names), or unsupported suite revision. Usage diagnostics go to stderr. |
+| 3 | Unsupported operation, missing capability or incompatible version. |
 | 4 | Process termination could not be verified. |
 | 5 | Data-root or cooperating lock busy. |
-| 6 | Incompatible resume or invalidated run. |
+| 6 | Incompatible resume or a run summary with status `invalidated`. |
 | 7 | Host policy refused work. |
 | 124 | Phase deadline exceeded. |
 | 130 | Cancelled by SIGINT. |
 | 143 | Cancelled by SIGTERM or CLI parent disappearance, if the worker can return a result. |
+
+An error can invalidate a stored run and return its own exit code. For example, a changed
+Python package list at shutdown returns `incompatible_version` (exit 3).
 
 Suite, run and store revisions evolve independently. Compatible fixes may
 ship in a patch release. Before 1.0, breaking public changes require a

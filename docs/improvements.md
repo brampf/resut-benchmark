@@ -1,5 +1,8 @@
 # Improvements by Engine version
 
+This table covers complete Benchmark runs, so far up to Engine 0.5.0. Measurements of 0.7.0 are on the
+[Engine's performance page](https://github.com/brampf/resut-engine/blob/main/docs/performance.md).
+
 Reference hardware is Apple M5 Pro with 64 GB, running macOS 27.3.1.
 
 Use only measured Benchmark run data and add one row per comparison.

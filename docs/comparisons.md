@@ -51,8 +51,9 @@ RESUT_BENCH_DATA_ROOT="$PWD/build/engine-klein-data" RESUT_BENCH_REAL=1 \
 RESUT_BENCH_DATA_ROOT="$PWD/build/engine-klein-data" "$bench" runs show "$run_id"
 ```
 
-Set `run_id` to the ID returned by `run` before using `runs show`. The two
-rounds run baseline, candidate, candidate, baseline. Each block records
+Set `run_id` to the ID returned by `run` before using `runs show`. Check `providers[].admission_failure`
+and `schedule` in the record. A run can succeed with one build if the other does not support
+the job. For a pair, confirm the order is baseline, candidate, candidate, baseline. Each block records
 daemon startup, first generation and resident generations. CLI memory,
 sampled daemon memory and Engine allocator observations are separate fields.
 The runner pins both executables and holds the cooperating lock through
@@ -60,20 +61,20 @@ teardown and recovery. [Engine adapter contract](adapters/engine.md)
 
 ## Compare Klein 4B across providers
 
-The external-only suite runs MFLUX and Diffusers in ABBA order and works
-without an Engine installation. The three-provider suite uses Engine,
-MFLUX and Diffusers in a three-round Latin square. Each block contains an
-excluded warmup and five measured generations. The Engine also records its
-process-cold and model-cold phases. The workload is the pinned Klein 4B
-snapshot, 512 × 512 pixels, four steps, seed 42, guidance 1.0 and the G2 mug
-prompt. The comparison category is practical performance. RNG and scheduler
-equivalence remain unestablished. [Adapter contracts](adapters/klein.md)
+The external suite runs MFLUX, Diffusers, Diffusers, MFLUX. The three-program suite adds
+the Engine. Each program goes first, second and third once over three rounds. The Engine
+measures service startup and its first picture separately. Each program then has one warm-up
+that does not count and five timed pictures per block. All use the same Klein 4B model,
+512 × 512 pixels, four steps, seed 42, guidance 1.0 and the mug prompt. Programs may generate
+different starting noise or take different steps to turn it into a picture.
+[Adapter contracts](adapters/klein.md)
 
 ### Recreate the G2 Klein environments
 
-Environment recreation and real runs take place in the unsandboxed reviewer
-session on the reference Mac after the decision owner confirms. Start at the
-Benchmark checkout root. G2 used the arm64 macOS wheel for uv 0.13.13,
+**G2** is our first trial of both programs, on 5 and 6 December 2026. Its exact versions are pinned, so that
+results stay comparable.
+
+Start at the root of the checkout. G2 used the arm64 macOS wheel for uv 0.13.13,
 downloaded separately to `build/g2/uv-0.13.13.whl`. Verify and extract that
 wheel into the project. [uv 0.13.13 files](https://pypi.org/project/uv/0.13.13/#files)
 
@@ -120,24 +121,25 @@ done
 The runner rechecks the live freeze, the interpreter and the MFLUX launcher
 against G2. The generated launcher contains its interpreter path, so
 recreating G2 in its original checkout location matters for the launcher hash.
-[G2 provisioning](validation/G2-providers.md#reproduction-and-evidence)
+[G2 provisioning](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/validation/G2-providers.md#reproduction-and-evidence)
 
 ### Run the real Klein tier
 
 Use the retained Hub snapshot from G2. It contains about 16 GB of verified
-inference files. If provisioning is needed, use the authorized Klein-only
-download command from G2 with the pinned revision and include filters.
+inference files. If you do not have them, use the download command of that trial
+with the pinned revision and filters.
 The runner hashes the 18 files before timing, which can affect filesystem
-cache state. Before **every real run**, confirm that there are no Siliconed
-(`silicontrol`) jobs or other benchmark workloads running for other projects.
+cache state. Before **every real run**, confirm that no other
+program is using the GPU.
 Start with the display awake. Every real Klein suite sets `keep_awake = true`.
 The run worker holds temporary display and system idle-sleep assertions with
 the same semantics as `/usr/bin/caffeinate -d -i`. The assertions end with the
 worker and leave system settings intact. The activity screen still monitors
-screen saver processes at block boundaries. Keep the reference workspace's cooperating lock
-(`logs/gpu.lock`) configured. Prepare one compatible Engine executable pair
+screen saver processes at block boundaries. Only programs that lock the same file take turns.
+Set `RESUT_GPU_LOCK` to the full path of that file for the copy step below. The runner reads
+`cooperating_lock` from the suite and ignores the environment variable. Prepare one compatible Engine executable pair
 under `build/engines/baseline/` for the three-provider run and keep the complete
-pinned snapshot available in the Hugging Face cache for Engine BF16. [G2 snapshot setup](validation/G2-providers.md#model-pins-and-download-estimate)
+pinned snapshot available in the Hugging Face cache for Engine BF16. [G2 snapshot setup](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/validation/G2-providers.md#model-pins-and-download-estimate)
 [Engine preparation](#pair-two-resut-engine-builds)
 
 From the repository root, copy the suites to `build/` with the snapshot
@@ -152,7 +154,8 @@ revision=e7b7dc27f91deacad38e78976d1f2b499d76a294
 hub="$HOME/.cache/huggingface/hub"
 snapshot="$hub/models--black-forest-labs--FLUX.2-klein-4B/snapshots/$revision"
 for suite in klein-4b-external klein-4b-practical; do
-  sed "s|../build/klein-snapshot/$revision|$snapshot|g" \
+  sed -e "s|../build/klein-snapshot/$revision|$snapshot|g" \
+      -e "s|^cooperating_lock = .*|cooperating_lock = \"${RESUT_GPU_LOCK:?Set the shared lock path}\"|" \
     "suites/$suite.toml" > "build/$suite.toml"
   "$bench" validate --suite "build/$suite.toml"
 done
@@ -177,13 +180,17 @@ for name in external practical; do
 done
 ```
 
+These examples produce reports only. You cannot add limits to a candidate after the run.
+`--descriptive` requires two Engine instances. Comparing an Engine phase with a fresh MFLUX
+start requires stored 8-bit runs.
+
 Check both run statuses, the recorded schedules and host recovery. The G2
 section in each report compares the external providers' wall time, maximum
 RSS and physical footprint medians and ranges with G2. It gives median
 percentage deltas using the G2 medians as denominators. Interpret changes
 with the recorded host state, counterbalanced block order and the inclusion
 of PNG decode in the timed interval. Engine resident phases have their own
-measurement scope and no G2 counterpart. [Original G2 measurements](validation/G2-providers.md#klein-results)
+measurement scope and no G2 counterpart. [Original G2 measurements](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/validation/G2-providers.md#klein-results)
 
 ## Compare Z-Image Turbo builds
 
@@ -192,7 +199,7 @@ the [Klein build setup](#pair-two-resut-engine-builds). Configure the same
 cooperating lock used by other GPU work (`$RESUT_GPU_LOCK`). The ABBA suite
 uses the pinned G2 mug prompt, seed 42, 512 × 512 pixels, nine steps, BF16,
 guidance 0.0 and the Engine's advertised Z-Image scheduler. Benchmark
-admission requires the [adopted U3 host policy](validation/M7-z-image-recovery.md#proposed-z-image-host-policy-for-u3)
+admission requires the [Z-Image host rules](adr/0002-measurement-design.md#keeping-it-clean)
 or stricter limits. Engine 0.6.x still reports nine configured steps and
 runs eight denoiser evaluations. Comparisons use whole-job wall time and
 memory for the same workload.
@@ -202,7 +209,7 @@ memory for the same workload.
 thresholds=suites/thresholds/engine-z-image.toml
 ```
 
-In the confirmed reference reviewer session, use `run --suite` with that
+Then use `run --suite` with that
 suite and `--thresholds "$thresholds"`. Pass the same thresholds to
 `compare --run` with the returned run ID. The proposed budgets cover
 process-cold, model-cold and warm observations.
@@ -282,20 +289,20 @@ RESUT_BENCH_REAL=1 "$bench" run --suite "$suite"
 Set `run_id` to the ID returned by `run`. Run the real tier in the reference
 reviewer session. Inspect the images in the HTML report. Use MLX peak only
 between MLX builds. Engine 0.7.x uses MPSGraph and maps weights per job.
-Comparisons with older builds omit daemon memory and MLX ratios. Arithmetic
-may differ. The same limits apply. For a verdict, pass
+Comparisons with older builds omit daemon memory and MLX ratios. For a verdict, pass
 `--thresholds suites/thresholds/engine-flux3.toml` to a new `run` and to
-`compare` instead of `--descriptive`. The frozen budgets allow 10% on job
-time and 5% on MLX peak.
+`compare` instead of `--descriptive`. Both job phases allow 10% for time and 5% for peak
+MLX memory. Swift Engine 0.7 cannot supply that memory figure. With these limits the overall
+verdict is `inconclusive` unless another metric gives `regressed`. Check the time results separately.
 [Comparison details](reports.md#engine-comparisons-in-revision-2) ·
 [Improvements by Engine version](improvements.md)
 
 ## Z-Image recovery observation study
 
-The five suites in `suites/m7/` record system swap, free memory and pressure
+The folder `suites/m7/` holds five suites for the Z-Image recovery study. They track swap, free memory and pressure
 throughout each provider block and the bounded post-teardown recovery window.
-They use the G2 pins and include provider-order variation, FLUX/Z-Image controls
-and both standalone and alternating Engine daemon epochs. Study runs are
+They use the same versions as the first trial (G2). They vary the program order, compare FLUX
+with Z-Image and run the Engine with one model or switch models within a session. Study runs are
 labelled **observation study: no timing baseline**. `compare` refuses them.
 Use `study` across one or more run IDs, or `report RUN_ID --format json` for
 a single run's host tables. `runs show RUN_ID` includes the full host series.
@@ -310,13 +317,10 @@ and recovery timeout for replay against the recorded samples. Unknown
 outcomes stay visible when polling ended before a proposed threshold could
 be evaluated. An interrupted study requires a fresh run to preserve the
 meaning of provider order and carryover.
-[Reference-Mac commands and method](validation/M7-z-image-recovery.md) ·
+[Original study](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/validation/M7-z-image-recovery.md) ·
 [Z-Image adapter contracts](adapters/z-image.md)
 
-## Siliconed qualification
+## Siliconed
 
-The M9 reviewer generated one valid Z-Image Turbo PNG with Siliconed 0.35
-(734) on the reference Mac. The recommendation is no-go for a managed resident
-adapter because the documented interface has no ownership-safe app teardown
-and Siliconed shares its queue with Lamadu.
-[Validation and reviewer command](validation/M9-siliconed.md)
+There is no adapter for Siliconed. It drew a correct test image, but offers no safe way to quit it or to keep its
+queue for a measurement. [Findings](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/validation/M9-siliconed.md)

@@ -1,6 +1,6 @@
 # Mock adapter
 
-M1 and M2 define this repository-owned development interface on 2026-12-07. It uses no external provider interface sources. The mock executable
+This is our own interface for tests. The mock executable
 is a separate, unpublished workspace package. Build both binaries with
 `cargo build --locked --workspace`.
 
@@ -14,18 +14,18 @@ termination as short commands. It sends start through stop as one
 newline-terminated phase name per request to the same process on stdin. The
 resident process exits after replying to stop.
 
-M2 trial generation adds an optional `--requested JSON` settings object to
+Trial generation adds an optional `--requested JSON` settings object to
 the per-invocation command. In resident mode, a trial generate request is a
 JSON line with `phase = "generate"`, `output` (the private trial directory)
 and `requested` (the settings object). With either request, the generate
 reply includes the mock's synthetic `effective` settings. Ordinary probes
-continue to use the M1 request and reply shapes.
+use the simple request and reply shapes.
 
 - A successful response is one newline-terminated JSON object on stdout with
   a matching `phase`. Discover includes `build_id` and `mode`, capabilities
   includes the required `generate` boolean, and generate includes `bytes`.
-  The remaining responses contain just `phase`. Stdout is limited to 16 KiB
-  per response. Unknown fields or mismatched phases are malformed output.
+  The remaining responses contain just `phase`. Stdout is limited to 1 MiB
+  per response, including the newline. Unknown fields or mismatched phases are malformed output.
 - Generate writes the declared `generated.txt` in the scratch directory. The
   adapter checks its type, byte count and deterministic content.
 - Short invocations and the resident stop must exit successfully. A
@@ -74,5 +74,5 @@ mock build and successful execution. A failure scenario can be run with
 | `ready_file` | Optional test observation file for an injected hang. With a tree, it records the three mock PIDs once ready. The adapter never reads it. |
 
 | `effective_overrides` | Synthetic overrides merged into the requested settings and returned as effective settings. |
-| `hang_seed` | Optional seed filter for an injected hang in M2 generation. |
+| `hang_seed` | Optional seed filter for an injected hang in trial generation. |
 | `hang_once_marker` | Optional test-owned path created on the first hang. When it already exists, the mock skips later hangs. |

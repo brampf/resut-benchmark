@@ -25,7 +25,7 @@ pub const MFLUX_FREEZE: &str = "934f52e461c2f7bb07cac5f9cfd2323c46bc56bc88e71b53
 pub const DIFFUSERS_FREEZE: &str =
     "9a574ee31d6700489c435815ce246ec38c929bef7a2afa5df4fc29b12ba88498";
 pub const ENTRY_POINT: &[u8] = include_bytes!("../../../adapters/python/klein.py");
-const SETUP: &str = "README.md#recreate-the-g2-klein-environments";
+const SETUP: &str = "docs/comparisons.md#recreate-the-g2-klein-environments";
 
 pub fn pin_fault(label: &str, path: &Path, detail: impl std::fmt::Display) -> Fault {
     Fault::new(

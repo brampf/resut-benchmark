@@ -480,7 +480,7 @@ fn preflight_refuses_missing_and_changed_pins_and_version_before_generation() {
         assert!(
             error
                 .detail
-                .contains("README.md#recreate-the-g2-klein-environments")
+                .contains("docs/comparisons.md#recreate-the-g2-klein-environments")
         );
         assert!(store.list().unwrap().is_empty());
         assert!(!root.join("generated").exists());

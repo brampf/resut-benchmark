@@ -1,84 +1,84 @@
 # AGENTS.md — Resut Benchmark
 
-## Start here
+A Rust command line tool (`resut-bench`) that compares local image generators fairly: Resut Engine 0.1 to 0.7, MFLUX
+and Diffusers. It controls them from outside, only through their public interfaces.
 
-- What this is: [README.md](README.md).
-- Requirements baseline (authoritative, stable IDs): [docs/requirements/Resut_Benchmark_Requirements.md](docs/requirements/Resut_Benchmark_Requirements.md).
-- Open milestones, owners and the exact next action: [PLAN.md](PLAN.md).
-- Provenance and license records: `docs/provenance/` (created by the first milestone that needs them; follow the Engine's published clean-room process).
+## Read only what your task needs
 
-Resut Benchmark builds on the Resut Engine only through documented external
-interfaces: the Engine's public CLI (as one provider among others) and the Engine's
-published evidence-bundle schema (for export). It never links Engine code, never
-requires the Engine to be installed (BEN-001), and never requires MCP. Engine
-requirements are referenced by revision, not copied or edited here.
+| Task | Read |
+|---|---|
+| Any | This file and [PLAN.md](PLAN.md): current state and open items |
+| How and why we measure | [Method](docs/method.md), [measurement design](docs/adr/0002-measurement-design.md) |
+| Suites, run records, storage, exit codes | [0001](docs/adr/0001-benchmark-contracts-v1.md) |
+| One program | Its page in [docs/adapters](docs/adapters/) |
+| Reports, comparisons, limits | [Reports](docs/reports.md) |
+| Conditions on the Mac | [Host policy](docs/host-policy.md) |
+| Running a real comparison | [Comparisons](docs/comparisons.md) |
+| Scope or acceptance | The matching IDs in the [requirements](docs/requirements/Resut_Benchmark_Requirements.md). Search for the ID, the file is long |
+| How we work together | [Development process](https://github.com/brampf/resut-engine/blob/main/docs/development-process.md) |
+
+These files describe the tool as it is. Older test records are only in Git. If documents disagree, the order is:
+requirements, decisions, this file, everything else. Report the contradiction.
+
+## Code map
+
+| Path | Contents |
+|---|---|
+| `crates/runner` | The command, suites, schedule, host checks, storage, comparison |
+| `crates/adapters` | One adapter for each program, process control |
+| `crates/reporting` | Statistics and HTML reports |
+| `crates/mock-provider` | A stand-in program for tests. Never released |
+| `adapters/python` | Small scripts that call Diffusers from outside |
+| `schemas` | Published formats, copies of the Engine's formats, pinned versions of other programs |
+| `suites` | Ready-made comparisons. `suites/thresholds` holds the limits |
+
+Names such as `g2` and `m7` in files and reports are old milestones. **G2** is the first trial of MFLUX and Diffusers on
+5 and 6 December 2026. Its versions and results are still used for comparison. **M7** is the study behind the rules for Z-Image.
+
+## Build and test
+
+```sh
+mkdir -p build
+export CARGO_TARGET_DIR="$PWD/build/target"
+cargo fmt --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+```
+
+These need no model and no Engine. [Single tests](docs/development.md). Runs with real programs are opt-in with `RESUT_BENCH_REAL=1`,
+need the GPU lock and a quiet Mac, and take place only when the person at the Mac agrees.
 
 ## Roles
 
-| Role | Who | Does | Does not |
-|---|---|---|---|
-| Implementer / tester | Codex implementation session | Implements milestones, writes and runs native tests, explores real behavior, commits on the milestone branch, updates PLAN.md status, README and CHANGELOG. | Read the research corpus or third-party target source; approve its own milestone. |
-| Researcher / specifier | Codex research session (separate, isolated context) | Clean-room research (GOV-001/002): reads permitted sources, runs reference implementations as black boxes, writes **sanitized** specs and fixtures into `docs/specs/` and `tests/fixtures/`, records provenance. | Write product code; pass expressive code, line-by-line pseudocode, source screenshots or copied comments to implementers. |
-| Milestone reviewer | Claude session | Independent review of each milestone candidate against requirement IDs and acceptance; reviews research handoffs for sanitization. | Implement the milestone it reviews. |
-| Decision owner | The user | Approves confirmed-requirement changes, G0, frozen tolerances (G3), publication, releases, keys. | — |
+One role per session. Nobody approves their own work.
 
-A session holds exactly one role. Never reuse an implementation session for research
-or vice versa. The research corpus (third-party source checkouts, notes that quote
-source) lives outside every repository in a local research workspace and is never
-committed here. Text cannot enforce this isolation: each session records in
-`docs/provenance/sessions.md`, in one short entry, its role, inputs and handoff hashes,
-and flags any accidental exposure (GOV-002: a compromised process is not labelled
-clean-room).
+| Role | Does | Does not |
+|---|---|---|
+| Implementer | Writes the tool, tests and documentation | Open the source of a measured program, or research files |
+| Reviewer | Checks a candidate against requirement IDs, runs real measurements, looks at the images | Edit product code |
+| Owner | Decides on requirements, limits, merges, pushes, tags and releases | |
 
-## Project rules
+Add one short line per milestone to [sessions.md](docs/provenance/sessions.md).
 
-- English for all artifacts, code, UI and docs. MIT for original code (LICENSE).
-- Names: CLI `resut-bench`. Local data namespace prefix `de.brampf.resut.benchmark`.
-  Never invent other owners, bundle IDs or keys.
-- Rust core; Python allowed only inside explicitly selected external adapters or
-  reference tooling, each in its own venv under `build/`.
-- No model weights, tokens or large fixtures in Git. Small deterministic fixtures go
-  in `tests/fixtures/`; large/raw evidence in ignored `artifacts/` with a provenance
-  note; model downloads use the user's normal Hugging Face cache, never implicit.
-- Generated output goes to ignored `build/` (Cargo target via `CARGO_TARGET_DIR=build/target`
-  once a workspace exists). Spike code lives in `drafts/<gate>/`; production code must
-  never depend on `drafts/`.
-- Manage only owned process trees; install external providers only with the
-  setup commands recorded in PLAN.md/the adapter docs (BEN-004/005).
-- Never change system settings, permissions or global config to make a test pass.
-- Benchmark, the Engine and Studio are source-only (user, 2027-01-01): never publish
-  program binaries.
-- Do not publish, make repositories public, create tags/releases or generate signing
-  keys without explicit user authorization.
-- These repositories are public-release material. Tracked files (above all README and
-  project documentation), commit messages and PRs never contain personal information
-  or anything identifying the user's specific machine or local environment: absolute
-  local paths, home or user names, workspace location, host names, serial numbers or
-  device identifiers, local accounts, tool or agent configuration, credentials.
-  Describing the reference hardware setup in general (chip, memory, OS version) is
-  fine, and so is the configured git author identity. Use repository-relative paths
-  and `$RESUT_GPU_LOCK`, and describe workspace-only material (logs, research) without
-  its location. Before every commit, check the changed README and documentation for
-  such references and remove them.
-- Never relax a frozen tolerance, substitute a model, fabricate a measurement or claim a
-  check ran on hardware it did not run on (requirements §15).
+## Rules
 
-## Verify and deliver
+- **Independent.** No Engine code, and everything builds and passes without an Engine installed.
+- **From outside only.** Adapters use documented commands and outputs. Error output is kept and never interpreted.
+- **Fair.** All programs follow the same rules, including our own. Limits are fixed before a measurement and never loosened afterwards.
+- **Honest.** A value that cannot be read is `unavailable`, never zero. Different kinds of memory are never mixed. Failed runs are kept.
+- **Only own processes** may be stopped.
+- **Rust.** Python only in scripts for other programs, each in its own environment under `build/`. MIT for original work. English everywhere.
+- **Names:** `resut-bench`, `de.brampf.resut.benchmark`.
+- **The user's Mac.** Do not change system settings. No silent model downloads, no weights in Git.
+- **Output** goes to `build/`, raw recordings to `artifacts/`. Both are ignored by Git. Source only, no binaries.
+- **Privacy.** This repository is public. Files, commits and pull requests contain no personal details, absolute local
+  paths, host names, device identifiers, credentials, settings of local tools or names of unrelated projects. Chip, memory
+  and macOS version are fine. Check every change for this before you commit.
 
-- No product code exists yet. The first implementation milestone creates the Cargo
-  workspace and carries real tests (mock adapter covering all lifecycle phases);
-  do not add placeholder tests.
-- Expected commands once the workspace exists (keep README in sync): focused
-  `cargo test -p <crate>`; full suite `cargo test --workspace`, `cargo fmt --check`,
-  `cargo clippy --workspace -- -D warnings`. Real-provider runs are opt-in
-  (`RESUT_BENCH_REAL=1`) and only on the reference Mac (M5 Pro, 64 GB); record which ran.
-- Work happens on a branch per milestone (`m/<ID>-short-name`, spikes `spike/<gate>`).
-  Commit each coherent, checked slice with tests and docs. `origin` is public. Push only with
-  the user's authorization.
-- A milestone is **ready for review** when its acceptance checks pass: set its PLAN.md
-  status to `review`, name the candidate commit, the checks run (with tier) and known
-  limits. Claude reviews; blocking findings go back to the same Codex implementation
-  context; merge to `main` only after the review passes and the full suite ran on the
-  candidate.
-- Spike results are findings, not features: write them to `docs/validation/<gate>-*.md`
-  with commands, versions, observed results and the go/no-go recommendation.
+## Deliver
+
+1. Work on a branch: `m/<ID>-short-name` for milestones, `spike/<name>` for experiments.
+2. Add real regression tests. Run `git diff --check`.
+3. Update PLAN, CHANGELOG and the affected pages. Documentation describes what **is**. History belongs in the changelog and in Git.
+4. Name the commit, the checks you ran and the ones you did not. Then ask for a review.
+5. Merging, pushing, tags and releases need the owner's approval.

@@ -25,7 +25,7 @@ The reported comparison goldens and read-only report tests run with
 `cargo test --locked -p resut-bench --test m5_reporting`.
 Distribution tests run with `cargo test --locked -p resut-bench-reporting`.
 Evidence bundle fixtures and verification tests run with
-`cargo test --locked -p resut-bench --lib evidence::tests`. The paired M4
+`cargo test --locked -p resut-bench --lib evidence::tests`. The paired
 stand-in test also exercises the export and verify CLI.
 The Klein pure-tier checks run with
 `cargo test --locked -p resut-bench --lib klein_tests`. They replay sanitized
@@ -46,8 +46,7 @@ current host.
 CARGO_TARGET_DIR="$PWD/build/target" cargo test --locked -p mock-provider --test lifecycle collector_overhead -- --ignored --nocapture
 ```
 
-After the user confirms the unsandboxed reference-Mac check, run this from
-the repository root. The test uses a workspace-local temporary store.
+Run this from the repository root. The test uses a workspace-local temporary store.
 It compares the two child high-water counters separately against
 `/usr/bin/time -l` with the same mock options and a fresh output directory.
 For each counter it prints both values and accepts an absolute difference

@@ -30,3 +30,4 @@ Add one line per milestone: date, role, version, inputs, and any handoff or expo
 
 - 2027-01-01 · Reviewer. Shortened this log and the plan. No product code, no exposure.
 - 2027-01-01 · Implementer on `0c80d72`, then reviewer. Gave two time-sensitive tests and their stand-in more time on slow machines. No handoff, no exposure.
+- 2027-01-01 · Reviewer. Rewrote decisions, adapter pages and agent instructions to the current state, and removed old trial scripts. No product code, no exposure.

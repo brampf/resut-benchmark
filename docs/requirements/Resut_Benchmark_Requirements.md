@@ -118,7 +118,7 @@ A seed alone is insufficient for cross-engine numerical equivalence (REF-12). Us
 5. Save output image and effective parameters; stop the managed provider and child processes; check exit and recovery to predeclared tolerances. Allocator/file-cache retention and system changes are not necessarily leaks. Refuse next run or mark it compromised if recovery cannot be established.
 6. Report raw observations, median, spread (e.g. min/max and IQR where meaningful), counts/exclusions and failures. Include p95 only with justified sample count and method. Report relative deltas with denominator and uncertainty; do not claim significance without sufficient data. Do not silently exclude outliers.
 
-Initial suites: smoke; matched model comparison; resolution scaling within supported limits; cold/warm; repeated-generation and cancellation; instrumentation overhead; optimization ablation; stress; quality prompts. Include practical natural history/educational illustration prompts relevant to Lamadu as one optional suite, not a condition for generic model correctness. Version fixture text, reference images, provenance and allowed distribution. Do not send images to cloud evaluators automatically; offline/manual review is default, optional external evaluation requires explicit consent and records rubric/model version. Quality evaluation includes prompt adherence, composition, visual artifacts, counting/relationships and relevant domain correctness. No claim that perceptual similarity alone proves semantic accuracy.
+Initial suites: smoke; matched model comparison; resolution scaling within supported limits; cold/warm; repeated-generation and cancellation; instrumentation overhead; optimization ablation; stress; quality prompts. Include practical natural history/educational illustration prompts as one optional suite, not a condition for generic model correctness. Version fixture text, reference images, provenance and allowed distribution. Do not send images to cloud evaluators automatically; offline/manual review is default, optional external evaluation requires explicit consent and records rubric/model version. Quality evaluation includes prompt adherence, composition, visual artifacts, counting/relationships and relevant domain correctness. No claim that perceptual similarity alone proves semantic accuracy.
 
 New model workloads MUST use full BF16 weights. Existing precision and
 quantization runs remain readable, replayable, reportable and comparable.
@@ -201,6 +201,8 @@ Section 9 defines the runner’s comparison method and controls. Provider feasib
 
 ### 14.2 Feasibility spikes (ordered)
 
+These gates ordered the work on the first version. Their numbers (G0 to G10) still appear as references. Current open items are in the [plan](../../PLAN.md).
+
 | Gate | Question / experiment | Required evidence and exit condition |
 |---|---|---|
 | G2 | External adapter feasibility | Pin installed Siliconed/MFLUX/other candidate versions; discover model/precision/lifecycle/noise capabilities; generate real reference images; compare two eligible providers for common workload. Record failed/unsupported adapters, no invented compatibility. |
@@ -222,27 +224,15 @@ Section 9 defines the runner’s comparison method and controls. Provider feasib
 | AT-19 | Optimization regression | Same suite/inputs and build controls; independently inspect baseline/candidate with accepted or rejected gate decision. |
 | AT-26 | Resut Benchmark identity | Checkout and built CLI use section 13 identities; documented CLI examples work against `resut-bench`. |
 
-## 15. Implementation order and agent handoff
+## 15. Working rules
 
-The phases describe dependency order. Break technical design into small, independently verifiable tasks referencing requirement IDs.
-
-| Phase | Deliverable | Gate / dependency |
-|---|---|---|
-| 0 | Local runner repository, engineering charter and provenance process | GOV-001 through GOV-006 |
-| 1 | Headless runner with fixtures and real external adapters, baseline results on reference Mac | G2; before comparison-based optimization decisions |
-| 3 | Suite/run schemas, adapter compatibility fixtures and external bundle conformance tests | G4 |
-| 6 | Portable evidence export, reports, regression and paired instrumentation comparisons | G4, BEN-009 through BEN-014 |
-| 8 | Independent source release and end-to-end provider checks | G9 |
+The first version is built. The [plan](../../PLAN.md) lists open items, and [AGENTS.md](../../AGENTS.md) has the daily rules.
 
 For every task: state requirements and inputs; produce focused implementation; run relevant tests; retain actual command/output evidence; update ADR, source register and changelog as appropriate; mark complete only when acceptance checks pass. Do not make broad unrelated refactors. Do not silently relax thresholds, substitute models, change provider configuration, fabricate measurements or claim tests executed on hardware that was unavailable. If blocked by missing hardware, data, access or unsupported functionality, record the precise reproduction command, expected result, observed result and remaining requirement IDs. Keep blocked items separate from completed ones.
 
 For regression evidence, retain a measured baseline, isolate the candidate change, rerun the identical suite and evaluate numerical, quality, memory and performance gates with an explicit accept/reject decision.
 
 Source exposure and role separation rules apply to follow-up coding agents too.
-
-### Suggested bootstrap prompt (for local design/development agent)
-
-> Use this document as the requirements baseline. Establish the local runner repository and clean-room process. Review contradictions, pin reference environments and start with the standalone runner, mock lifecycle fixtures and G2 external-provider experiments. Establish G4 contracts and seek a scope decision if two eligible providers cannot be demonstrated. Use section 13 identities and maintain stable IDs, source records, changelog and traceable acceptance checks. Proceed in small, verifiable tasks without publishing.
 
 ## 16. Open decisions and risks
 
@@ -295,3 +285,4 @@ Derived defaults include macOS 27, the one-warmup/five-measured-trial starting p
 | 1.0 | 2026-12-05 | 1.0 — split from consolidated baseline v1.2 (2026-12-05); Engine made independent; evidence-bundle schema ownership moved to Engine |
 | 1.1 | 2026-12-29 | M14 decision owner approval. Require full BF16 models for new trials, retire the precision and quantization suite, and resolve OD-04 while preserving historical comparisons. |
 | 1.2 | 2027-01-01 | Decision owner approval. Release Benchmark as source only, like the Engine and Studio. Amend NFR-008, REL-004, REL-005, REL-011, REL-016, REL-017 and section 13.1. |
+| 1.3 | 2027-01-01 | Editorial. Removed the finished order of work, the start prompt for the empty repository and the names of unrelated projects. No requirement changed. |

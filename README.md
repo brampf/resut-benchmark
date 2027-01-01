@@ -32,20 +32,24 @@ FLUX.2 klein, 512 × 512, four steps, full precision, on an M5 Pro with 64 GB, 1
 | MFLUX 0.24.0, loads for every picture | 3.98 s | 3.91 – 4.18 s | 15 |
 | Diffusers 0.43.0, loads for every picture | 9.25 s | 9.17 – 9.49 s | 15 |
 
-The two Engine rows show why one number is not enough. From a standing start, the Engine
-and MFLUX are equally fast. Draw a second picture, and the Engine is ahead, because it keeps the
-model ready. [What else to consider about this run](https://github.com/brampf/resut-engine/blob/main/docs/performance.md#compared-with-other-tools)
+The two Engine rows show why one number is not enough. For a first picture, the Engine and MFLUX are
+close. But the two are not quite the same: the Engine's service was already running, while MFLUX's time includes
+starting the program. Draw a second picture, and the Engine is clearly ahead, because it keeps the model ready. [What else to consider about this run](https://github.com/brampf/resut-engine/blob/main/docs/performance.md#compared-with-other-tools)
 
-Every run becomes a single HTML page with the pictures side by side, all
-timings, the state of the Mac and what was left out. It works offline and can be sent to others.
+Every run becomes a single HTML page with the pictures side by side, all timings, the state of the Mac and what
+was left out. It works offline. **It is meant for you:** it contains your prompts and details about your Mac. To show results to
+others, use the [evidence export](docs/export.md), which leaves out prompts, local paths and diagnostics.
+
 [Engine versions compared so far](docs/improvements.md)
 
 ## What it does for you
 
 - **Takes turns.** A, B, B, A, so that a warming Mac does not favour one side.
 - **Separates first and next.** Starting, loading and drawing are never mixed into one average.
-- **Watches the Mac.** Memory pressure, heat, swapping and other busy programs are recorded. Spoiled runs are marked and not counted.
-- **Asks for the limits first.** What counts as "slower" is written down before the run, and sealed with a checksum.
+- **Watches the Mac.** Memory pressure, heat, swapping and busy programs are recorded. The supplied Engine comparisons leave out
+  pictures that other programs disturbed, and say how many. [What counts and what does not](docs/method.md#trap-3-something-else-is-running)
+- **Asks for the limits first.** If you want a verdict, you write down what counts as "slower" before the run, and it is
+  sealed with a checksum. Without limits you still get a full report.
 - **Can say "I don't know".** Verdicts are `improved`, `within_budget`, `regressed` or `inconclusive`.
 - **Shows the pictures.** Fast and wrong is not fast.
 - **Packs the evidence.** Results can be exported and verified on another computer.
@@ -129,6 +133,8 @@ rules and publishes [its method](docs/method.md) and raw formats.
 
 For contributors: [develop and verify](docs/development.md) ·
 [requirements](docs/requirements/Resut_Benchmark_Requirements.md) ·
-[adapters](docs/adapters/) · [validation records](docs/validation/) · [plan](PLAN.md)
+[adapters](docs/adapters/) · [plan](PLAN.md) · [agent instructions](AGENTS.md)
+
+AI agents wrote the code, and a person made the decisions. [How Resut was made](https://github.com/brampf/resut-engine/blob/main/docs/development-process.md)
 
 [Changes](CHANGELOG.md) · [MIT License](LICENSE) · [Notices](THIRD_PARTY_NOTICES.md)

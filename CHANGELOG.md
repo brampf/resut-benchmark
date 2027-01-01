@@ -7,11 +7,14 @@
 - Advance the workspace from 0.2.0 to 0.7.0 to match the Engine. Record and
   report revisions are unchanged.
 
-- Shorten the plan and the session log. The measurement rules moved to ADR 0002. The full versions stay in the Git history.
+- Correct the measurement and sharing instructions and the link in Python setup errors.
+- Shorten the plan, decisions, adapter pages and session log to what applies today. Trial scripts and older records
+  stay in the Git history.
 - Add [third-party notices](THIRD_PARTY_NOTICES.md) for all packages.
 - The README explains what Benchmark is for and shows an example result. The
   manual moved to [its own pages](docs/README.md), with the method in plain words.
-- Compare Swift Engine 0.7.x with earlier builds across all five models.
+- Compare Swift Engine 0.7.x with earlier builds across four supported models.
+  Benchmark does not support the 40-step Qwen model.
   Pin the four resource bundles and flag incompatible memory measurements.
 
 - Support Engine 0.6.x with the existing revision 1 adapter interfaces.

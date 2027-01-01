@@ -1,7 +1,6 @@
 /build/
 /target/
 /artifacts/
-/drafts/**/target/
 .DS_Store
 *.safetensors
 *.gguf

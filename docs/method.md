@@ -19,7 +19,9 @@ that for every picture, others once.
 | `warm` | Further pictures with the model ready |
 | `per_invocation` | Programs that start anew for each picture |
 
-One unmeasured warm-up picture comes first in each block, so that files are in the same state for everyone.
+A *block* is one turn of one program. It normally starts with a warm-up picture that does not count, followed by five that
+do. For the Engine, starting the service and the first picture come before that and are measured separately. Qwen
+Turbo and FLUX 3 have no warm-up, because the Engine reads these large models anew for every picture.
 
 ## Trap 2: the Mac changes while you measure
 
@@ -32,15 +34,19 @@ each one goes first, second and third once.
 ## Trap 3: something else is running
 
 **What we do:** before and after each block we check free memory, memory pressure, swapping, heat and
-known competitors. During each picture we record how busy the processor was with other things. A
-trial over the limit stays in the record, but does not count. A lock file keeps our own GPU jobs apart.
-Spoiled runs are not repeated silently until they look good.
+known competitors. During each picture we record how busy the processor was with other things. The supplied Engine
+comparisons set a limit for this. Pictures above it stay in the record, but do not count. Your own GPU jobs wait for each
+other if they use the same lock file.
+
+One weakness: if the check *after* a block fails, no further block starts, but the finished one still counts. The report
+shows the failed check, so look at it before you trust the numbers.
 
 ## Trap 4: comparing apples with oranges
 
-**What we do:** the same model files, checked by checksum, the same size, steps, precision and prompt.
-Program versions are pinned. Where things cannot be made equal, the report says so. Two examples:
+**What we do:** the same model files, checked by checksum, the same size, precision and prompt.
+Program versions are pinned. Some things cannot be made equal:
 
+- The number of steps is normally the same. Z-Image is the exception: MFLUX is set to eight steps, the Engine to nine.
 - Programs turn a seed into noise differently, so they draw different pictures.
 - macOS counts model files in memory differently depending on how a program reads them. We do not compare such values.
 
@@ -55,12 +61,13 @@ not possible, the verdict is `inconclusive`.
 
 | Verdict | In plain words |
 |---|---|
-| `improved` | Better, by more than chance would explain |
+| `improved` | Clearly faster: even the cautious estimate is better than the limit. With a limit of 5%, that is more than 5% faster |
 | `within_budget` | No relevant slowdown |
 | `regressed` | Slower than allowed |
 | `inconclusive` | The data does not say |
 
-As a control, we also run a version against itself. If that shows a difference, something is wrong with the measurement.
+How small a difference can we trust? To find out, we ran a version against itself. With FLUX.2 klein, the two
+"different" versions were about 2% apart. That is why the limit there is 5%.
 
 ## Trap 6: fast and wrong
 

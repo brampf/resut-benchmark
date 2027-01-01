@@ -5,7 +5,7 @@ recorded on December 5–6, 2026. The paths in the source column are relative
 to `artifacts/g2/`. Fixture products contain synthetic or sanitized data and
 are permitted as pure-tier inputs. Original code is MIT. The inventory
 records facts about the publisher's Apache-2.0 snapshot. Model weights stay
-outside Git. [G2 validation and provenance](../validation/G2-providers.md)
+outside Git. [G2 validation and provenance](https://github.com/brampf/resut-benchmark/blob/0c80d724bef1b6800b785258bf593a5a4b7f84d5/docs/validation/G2-providers.md)
 
 | Input or fixture | G2 source | Source SHA-256 | Checked-in SHA-256 |
 | --- | --- | --- | --- |

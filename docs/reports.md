@@ -29,9 +29,10 @@ raw evidence with exclusion labels. A statistic is withheld when measurement
 definitions differ. Eligible trials without a measured value count as missing
 and include their reason. The optional CPU policy uses independently measured
 host load to determine eligibility. Median and min–max
-appear for any nonempty group. IQR starts at four samples. p95 starts at 100
-samples, corresponding to five expected samples in the top five percent.
-Quantiles use linear interpolation between adjacent order statistics.
+appear for any nonempty group. With four or more samples, IQR (interquartile range) shows the width
+of the middle half of the values. With at least 100 samples, p95 (95th percentile) shows
+the value at or below which about 95% of samples fall. Both use linear interpolation
+between adjacent sorted values.
 
 ## Other CPU load in revision 7
 
@@ -61,7 +62,7 @@ eligible timing, memory and PNG evidence. Where CPU exclusions leave fewer
 than two eligible measured samples on a side, the row shows the remaining
 sample counts with a reason and no relative change or interval. Budgeted rows
 are inconclusive and the usual aggregate verdict rules apply. This also covers
-threshold-free and cross-precision estimates, and the G2 reference deltas in
+threshold-free and cross-precision estimates, and the reference deltas to the first trial (G2) in
 reports. Earlier comparisons keep their
 revision 1 or 2 layouts and behavior.
 
@@ -128,14 +129,14 @@ A budget is a fraction in `[0, 1)` keyed by phase and metric, such as
 `[budgets.warm]` with `wall_time = 0.05`. Every declared budget gets a result
 for each scheduled case of its phase. An unsupported or unrecorded metric
 can make the result inconclusive. The [Klein example](../suites/thresholds/engine-klein.toml)
-documents its relation to the M4 A/A noise floor.
+documents its relation to the noise floor, measured with two copies of the same Engine.
 
 The [Z-Image Engine suite](../suites/engine-z-image-builds.toml) supports the
 same comparison forms for new benchmark runs admitted under
-[U3](validation/M7-z-image-recovery.md#proposed-z-image-host-policy-for-u3).
-The [proposed Z-Image budgets](../suites/thresholds/engine-z-image.toml) use
-the largest within-build, within-condition spreads across G8a and the
-standalone M7 Engine conditions. G8a measured two different builds. The
+the [Z-Image host rules](adr/0002-measurement-design.md#keeping-it-clean).
+The [Z-Image budgets](../suites/thresholds/engine-z-image.toml) use
+the largest within-build, within-condition spreads across two earlier
+Engine studies. One of them measured two different builds. The
 spread calculation uses each build's samples separately, and the difference
 between their medians estimates neither repeatability nor a noise floor.
 Study runs remain ineligible for `compare`. Use `study --policy` to replay
@@ -284,30 +285,3 @@ relative to MFLUX in the paired runs, select
 `--baseline-instance candidate --candidate-instance baseline`. Comparison
 labels record that MFLUX quantizes more components than Engine's eligible
 denoiser weights. These workloads measure practical performance.
-
-## M4 read-only replay
-
-The existing run `2cb3022b1d7679ff69d50650ab2b6bc1` rendered from
-`build/engine-klein-data` into `build/m5-review/m4.json` and
-`build/m5-review/m4.html`. The output contains 32 trials, four excluded
-warmups and 28 embedded images. Both warm allocator medians were
-16,462,658,390 bytes. A copy at `build/m5-review/offline/report.html`
-parsed with `xmllint --html --nonet` and had zero external image
-sources, links or scripts. The stand-in test also decodes every embedded PNG
-from its copied HTML and verifies the bytes. A graphical browser check
-remains pending. The SQLite index and both object hashes matched before and
-after the replay.
-
-The command used `RESUT_BENCH_DATA_ROOT="$PWD/build/engine-klein-data"`.
-
-```sh
-build/target/debug/resut-bench compare --run 2cb3022b1d7679ff69d50650ab2b6bc1 \
-  --baseline-instance baseline --candidate-instance candidate \
-  --thresholds suites/thresholds/engine-klein.toml
-```
-
-The revised candidate exited 1 with this JSON when replayed after B1.
-
-```json
-{"detail":"candidate run has no pre-measurement threshold commitment","status":"thresholds_not_recorded"}
-```

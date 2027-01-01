@@ -64,7 +64,7 @@ The normal data root is
 `~/Library/Application Support/de.brampf.resut.benchmark/`. The absolute
 `RESUT_BENCH_DATA_ROOT` override isolates examples and tests. The store
 refuses writes beyond its quota and retains committed evidence. New run
-records use revision 6, and the runner also reads revisions 2 through 5. The
+records use revision 7. The runner reads revisions 2 through 7. The
 SQLite store uses revision 3.
 [Compatibility, storage limits and exit codes](adr/0001-benchmark-contracts-v1.md)
 
@@ -82,12 +82,11 @@ and serves full weights only.
 Point `RESUT_BENCH_DATA_ROOT` at the run's store before rendering.
 
 ```sh
-"$bench" report "$run_id" --format json > run-report.json
-"$bench" report "$run_id" --format html > run-report.html
+"$bench" report "$run_id" --format json > build/run-report.json
+"$bench" report "$run_id" --format html > build/run-report.html
 ```
 
-Open the HTML file locally, or copy it to another directory with no assets
-beside it. The reports align prompts, seeds and generated images and show
+The JSON includes the full run record and local suite path. Open the HTML locally. The reports align prompts, seeds and generated images and show
 statistics, failures, exclusions, schedules, host checks and provenance.
 
 Supply a thresholds file to `run` before measuring a candidate. Use either
@@ -107,39 +106,6 @@ Cross-run compatibility differences require the labelled
 `within_budget`, 8 for `improved`, 9 for `regressed` and 10 for `inconclusive`.
 Per-metric verdicts are in the JSON. [Report and comparison contracts](reports.md)
 
-### Pending real A/A verdict check
-
-After the decision owner confirms, run the following in the unsandboxed
-reviewer session on the reference Mac from the Benchmark checkout root.
-It assumes the existing M4 A/A suite at `build/engine-klein-aa.toml`, which
-points at the two copies of the same pinned build and the cooperating GPU lock.
-Use a fresh store and copy the thresholds before running the suite.
-
-```sh
-export CARGO_TARGET_DIR="$PWD/build/target"
-cargo build --locked --release -p resut-bench
-bench="$CARGO_TARGET_DIR/release/resut-bench"
-check=$(mktemp -d "$PWD/build/m5-aa.XXXXXX")
-thresholds="$check/engine-klein.toml"
-cp suites/thresholds/engine-klein.toml "$thresholds"
-export RESUT_BENCH_DATA_ROOT="$check/data"
-
-"$bench" validate --suite build/engine-klein-aa.toml
-RESUT_BENCH_REAL=1 "$bench" run --suite build/engine-klein-aa.toml \
-  --thresholds "$thresholds" > "$check/run.json"
-run_id=$(jq -er 'select(.status == "complete") | .run_id' "$check/run.json")
-"$bench" report "$run_id" --format json > "$check/report.json"
-"$bench" report "$run_id" --format html > "$check/report.html"
-compare_status=0
-"$bench" compare --run "$run_id" --baseline-instance baseline \
-  --candidate-instance candidate --thresholds "$thresholds" \
-  > "$check/compare.json" || compare_status=$?
-printf 'Compare exit %s\n' "$compare_status"
-```
-
-Review each phase and metric. In particular, short startup samples can
-produce an inconclusive verdict even in an A/A control.
-
 ## Export and verify evidence
 
 Select an Engine, MFLUX or Diffusers generation trial by its numeric ID from
@@ -148,11 +114,11 @@ evidence bundle revision 2. The output directory must be new and its parent
 must exist outside the run store.
 
 ```sh
-"$bench" export "$run_id" --format evidence-bundle --trial "$trial_id" --output ./trial-bundle
-"$bench" verify-bundle ./trial-bundle
+"$bench" export "$run_id" --format evidence-bundle --trial "$trial_id" --output build/trial-bundle
+"$bench" verify-bundle build/trial-bundle
 
-"$bench" export "$run_id" --format evidence-bundle --all-eligible --output ./run-bundles
-for bundle in ./run-bundles/trial-*; do "$bench" verify-bundle "$bundle"; done
+"$bench" export "$run_id" --format evidence-bundle --all-eligible --output build/run-bundles
+for bundle in build/run-bundles/trial-*; do "$bench" verify-bundle "$bundle"; done
 ```
 
 Verification reads revisions 1 and 2 and works on a copied directory
@@ -162,9 +128,11 @@ other ineligible selections return `unsupported`.
 
 ## Update or remove
 
-Benchmark is released as source only. To update, get the newer tag in your checkout and build again
-with the same commands. Your runs stay in place, and newer versions can read them.
+Benchmark is released as source only. To update, get the newer tag in your checkout and build again with the same commands.
+Your runs stay in place. Only results from the first days of development in December 2026 need an older version to read them.
 
-Runs are stored in `~/Library/Application Support/de.brampf.resut.benchmark/`, or in the folder you
-set with `RESUT_BENCH_DATA_ROOT`. To remove Benchmark, delete the checkout. Delete the folder with the
-runs too if you no longer need the results.
+**Deleting the checkout also deletes results under `build/`**, including the examples in
+[real comparisons](comparisons.md). To keep them, first copy the whole folder that `RESUT_BENCH_DATA_ROOT` names, and any
+reports you want, to another place. Point `RESUT_BENCH_DATA_ROOT` at the copy and check with `runs list` that
+everything is there. Without that variable, runs are in `~/Library/Application Support/de.brampf.resut.benchmark/`
+and are not affected.
