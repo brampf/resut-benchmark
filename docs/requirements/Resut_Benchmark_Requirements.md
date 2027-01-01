@@ -3,9 +3,9 @@
 
 | Field | Value |
 |---|---|
-| Document revision | 1.1 |
-| Date | 2026-12-29 |
-| Status | Product requirements baseline derived from consolidated baseline v1.2 |
+| Document revision | 1.2 |
+| Date | 2027-01-01 |
+| Status | Product requirements baseline derived from consolidated baseline v1.2; amended 2027-01-01: Benchmark is released as source only |
 | Product name | Resut Benchmark; claim: “Dreams made visible.” |
 | Target platform | Native macOS on Apple Silicon; macOS 27 as initial development target |
 | Reference system | Mac mini M5 Pro, 64 GB unified memory |
@@ -55,7 +55,7 @@ The runner uses provider adapters with documented external interfaces, owns its 
 |---|---|---|---|---|
 | ARC-001 | P0 | C | Benchmark MUST use Rust for runner, orchestration and CLI. *(rewritten for independence)* | Native arm64 build and successful external-provider generation workload. |
 | ARC-002 | P0 | C | Benchmark MUST have its own repository and release cycle. Integrate with providers only through documented external interfaces. *(rewritten for independence)* | Build without sibling checkouts; fixture and real provider runs succeed with Engine absent. |
-| ARC-006 | P0 | C | Benchmark MUST run natively on arm64 macOS without Rosetta and use local inference providers. Python MAY be used in isolated external reference tools and explicitly selected external adapters. *(rewritten for independence)* | Complete a provisioned offline run on the reference system; inspect distributed binaries and running child process tree. |
+| ARC-006 | P0 | C | Benchmark MUST run natively on arm64 macOS without Rosetta and use local inference providers. Python MAY be used in isolated external reference tools and explicitly selected external adapters. *(rewritten for independence)* | Complete a provisioned offline run on the reference system; inspect the built program and running child process tree. |
 
 ## 4. Engineering charter: clean room, licensing and decision records
 
@@ -65,7 +65,7 @@ Apply the clean-room workflow to provider integration and reference work. Use do
 |---|---|---|---|---|
 | GOV-001 | P0 | C | Separate research/specification and implementation roles. Implementation agents receive sanitized functional/mathematical specs and permitted reference artifacts, not target source code, translated code or copied implementation tests. | Document role, inputs, access boundaries, agent sessions, source revisions and handoff hashes. Review sample implementation history against allowed inputs. |
 | GOV-002 | P0 | D | Research agents may inspect relevant source where lawful and authorized, but must not pass expressive code, line-by-line pseudocode translations, screenshots of source or copied comments to implementers. Prefer published specifications and executable black-box reference tests. | Clean-room input register and reviewed handoff; flag prior exposure and unresolved provenance; do not label a compromised process verified clean-room. |
-| GOV-003 | P0 | C | Original Benchmark code MUST be MIT licensed. Third-party dependencies and model assets retain their licenses. Do not bundle weights by default or distribute material with incompatible terms. *(rewritten for independence)* | The repository has LICENSE, notices, dependency/license inventory and redistribution review for binaries; provisioned model records identify license and source. |
+| GOV-003 | P0 | C | Original Benchmark code MUST be MIT licensed. Third-party dependencies and model assets retain their licenses. Do not bundle weights by default or distribute material with incompatible terms. *(rewritten for independence)* | The repository has LICENSE, notices, dependency/license inventory and redistribution review; provisioned model records identify license and source. |
 | GOV-004 | P0 | D | Maintain versioned source register, ADRs, requirements traceability, build/test evidence and change log. Cite upstream document revision or commit and access date when used. | Every substantial algorithm/optimization ADR cites specification or experiment; unresolved decisions explicitly recorded. |
 | GOV-005 | P0 | C | Benchmark MUST support measurement before optimization and retain measured effects, reference and quality checks, and reproducible evidence for candidate assessment. *(rewritten for independence)* | Baseline and candidate commit, identical suite revision, results and explicit decision are recorded for a candidate comparison. |
 | GOV-006 | P0 | D | Treat model and dependency licensing separately from code provenance; verify relevant license texts, notices, generated artifacts and any patent/usage restrictions before public release. | Release checklist signed off; unresolved material rights issue blocks release. |
@@ -157,9 +157,9 @@ Benchmark owns its mutable run store. Proposed implementation uses SQLite indexe
 | NFR-003 | P0 | C | Performance improvements require repeated controlled measurements and no unacceptable quality/memory regression. | Before/after results with same suite and documented gate decision. |
 | NFR-004 | P0 | D | Benchmark MUST avoid silently truncated success, uncontrolled retry, corrupt caches and unbounded queues or storage. *(rewritten for independence)* | Inject resource refusal, disk full, missing files, cancelled runs and process crashes; confirm cleanup and recorded outcomes. |
 | NFR-005 | P0 | D | Benchmark MUST default to local operation, use safe file and process access, prevent implicit downloads, avoid executing arbitrary code from model files, and send no cloud telemetry. *(rewritten for independence)* | Security tests plus offline inspection of network activity and process trees; optional external evaluation follows section 9. |
-| NFR-006 | P0 | C | Benchmark MUST ship a native arm64 core. Python MAY be used only in explicitly selected external adapters or isolated reference tools outside the shipped core. *(rewritten for independence)* | Inspect release architecture, documented dependency inventory and clean install. |
+| NFR-006 | P0 | C | Benchmark MUST ship a native arm64 core. Python MAY be used only in explicitly selected external adapters or isolated reference tools outside the shipped core. *(rewritten for independence)* | Inspect the architecture of a source build, documented dependency inventory and clean install. |
 | NFR-007 | P0 | D | Maintain modular Rust interfaces, bounded unsafe/FFI audited boundaries, pinned lockfiles, deterministic test fixtures, no fabricated metrics or success claims. | Code review, formatter/linter/tests, FFI safety notes, reproducible build instructions. |
-| NFR-008 | P0 | C | Benchmark MUST keep an MIT-release-ready GitHub repository with English documentation, versioning and changelogs. Developer ID signing and notarization are deferred for the initial release; authenticated update metadata and packages are mandatory if update installation is enabled. *(rewritten for independence)* | Release checklist and artifact verification; document Gatekeeper limitations; no instruction to disable system-wide security. |
+| NFR-008 | P0 | C | Benchmark MUST keep an MIT-release-ready GitHub repository with English documentation, versioning and changelogs. Releases are source-only, so Apple Developer ID signing, notarization and update signing do not apply. *(amended 2027-01-01)* | Release checklist; no instruction to disable system-wide security. |
 | NFR-010 | P0 | D | Benchmark MUST base every public capability claim on testing. *(rewritten for independence)* | CI/release manifest lists supported providers, workload/model variants, features, precision, limitations and verified hardware. |
 
 ## 13. Repository and release organization
@@ -180,29 +180,20 @@ resut-benchmark/
 | REL-001 | P0 | C | Benchmark MUST release independently with SemVer and tags `vMAJOR.MINOR.PATCH`. *(rewritten for independence)* | Verify own tags and changelog; compatible provider updates do not require a synchronized Benchmark release. |
 | REL-002 | P0 | D | Adopt pre-1.0 explicit compatibility policy: breaking public changes bump minor and document migration; compatible fixes bump patch; after 1.0 apply SemVer normal public API rules. | Changelog and compatibility table accompany every contract change. |
 | REL-003 | P0 | D | Benchmark MUST publish its suite/run schemas and versioned fixtures. Its Engine adapter and export use documented interfaces and supported version ranges, with no source submodules. *(rewritten for independence)* | Contract tests accept documented compatible fixtures and reject incompatible CLI or evidence versions. |
-| REL-004 | P0 | C | Benchmark MUST publish its native arm64 CLI through its GitHub Releases with SHA-256, authenticated release metadata, build provenance and license notices. *(rewritten for independence)* | Test clean supported Mac install; verify checksum and authenticated metadata, no bundled weights; document limitations of deferred Apple Developer ID signing/notarization. |
-| REL-005 | P0 | D | Benchmark MUST run independent unit, contract, integration, formatting/linting, supported configuration and packaging checks. Real GPU/model performance claims require physical Apple Silicon tests. *(rewritten for independence)* | Record physical versus hosted execution, gate release on reference-system results. |
+| REL-004 | P0 | C | Benchmark releases MUST be source-only: an annotated SemVer tag and a GitHub Release with release notes in the official repository. Benchmark MUST NOT publish program binaries, provider binaries or model weights. *(user decision 2027-01-01; replaces the packaged CLI)* | The release page carries notes and the source archives GitHub generates from the tag, with no uploaded binaries. The tagged source builds from a clean checkout. |
+| REL-005 | P0 | D | Benchmark MUST run independent unit, contract, integration, formatting/linting and supported configuration checks. Real GPU/model performance claims require physical Apple Silicon tests. *(amended 2027-01-01)* | Record physical versus hosted execution, gate release on reference-system results. |
 | REL-006 | P0 | D | Benchmark README MUST document installation, quickstart, supported providers/models, compatibility, CLI examples, offline operation, reproducing comparisons, security boundaries and limitations. *(rewritten for independence)* | Independent reviewer follows the documented clean install and comparison workflow. |
 
-### 13.1 Release packaging
+### 13.1 Source releases
 
-Build, test and package independently on tagged versions, publish checksums, authenticated metadata, provenance and notices; prefer immutable releases when supported (REF-36) and add attestations where practical (REF-37). An installed provider is explicitly provisioned and pinned in measured runs (BEN-005, REL-015).
-
-Proposed release assets:
-
-```text
-Resut Benchmark GitHub Release vD.E.F
-  resut-benchmark-D.E.F-macos-arm64.tar.gz
-  SHA256SUMS
-  build provenance / notices
-```
+Build and test tagged versions independently. A release consists of the tag, its notes and the source archives generated by GitHub, without uploaded programs. Prefer immutable releases when supported (REF-36). An installed provider is explicitly provisioned and pinned in measured runs (BEN-005, REL-015).
 
 | ID | P | Origin | Requirement | Acceptance |
 |---|---|---|---|---|
-| REL-011 | P0 | D | Benchmark MUST keep private release credentials separate from source and public outputs, restrict workflow permissions and signing access, protect tags and branches, review publication and pin third-party Actions. Use product-scoped credentials and document key backup, rotation and compromise recovery. Record commit, toolchain, flags, feature set, hashes and workflow provenance. *(rewritten for independence)* | Review and CI demonstrate no key exposure, restricted privilege and tested rotation/recovery; attestations may supplement required release verification. |
+| REL-011 | P0 | D | Benchmark MUST restrict workflow permissions, protect `main` and release tags where available, review publication, pin third-party Actions and keep credentials out of source and history. *(amended 2027-01-01)* | Review shows least-privilege workflows, pinned Actions and no credentials or private data in the published tree and history. |
 | REL-015 | P0 | D | Benchmark MUST pin the actual provider binary for the whole measurement session and MUST NOT implicitly install or update either Resut product during measurements. For the Engine provider, use the documented measurement coordination interface assumed under Engine REL-014 to prevent managed activation during a controlled run. *(rewritten for independence)* | Verify unchanged binary digest through the run; an attempted replacement defers or is detected and prevents acceptance or resumption of incompatible trials. |
-| REL-016 | P0 | D | Benchmark MUST document manual verification, installation, upgrade, recovery and uninstall for its official GitHub Release package, including SHA-256 and authenticated metadata verification from its trust anchor. *(rewritten for independence)* | Independent reviewer verifies and installs the release archive without a third-party package manager. |
-| REL-017 | P0 | C/D | Benchmark MUST use the section 13 identities in command help, manifests, docs, metadata and fixtures, release independently via SemVer and pin authorized repository and trust anchors before publication. *(rewritten for independence)* | Archive, CLI `resut-bench`, manifests and fixtures agree, with no generic command-name collision or invented owner namespace. |
+| REL-016 | P0 | D | Benchmark MUST document building a tagged release, updating to a newer tag and removing the build with its data. *(amended 2027-01-01)* | Independent reviewer builds and removes Benchmark by following only its documentation. |
+| REL-017 | P0 | C/D | Benchmark MUST use the section 13 identities in command help, docs, metadata and fixtures and release independently via SemVer. *(amended 2027-01-01)* | CLI `resut-bench`, metadata and fixtures agree, with no generic command-name collision or invented owner namespace. |
 
 ## 14. Validation methodology and acceptance gates
 
@@ -229,7 +220,7 @@ Section 9 defines the runner’s comparison method and controls. Provider feasib
 | AT-17 | Resource stress | Repeat fixed workloads and supported model switches under predeclared resource, thermal and recovery budgets; document leaks, swap and recovery evidence. |
 | AT-18 | Provenance and redistribution | Audit clean-room handoff, model licenses for used assets and third-party notices; release contains no unauthorized weights or source. |
 | AT-19 | Optimization regression | Same suite/inputs and build controls; independently inspect baseline/candidate with accepted or rejected gate decision. |
-| AT-26 | Resut Benchmark identity | Checkout and packaged CLI use section 13 identities; documented CLI examples work against `resut-bench`; artifact verification uses actual official repository identity. |
+| AT-26 | Resut Benchmark identity | Checkout and built CLI use section 13 identities; documented CLI examples work against `resut-bench`. |
 
 ## 15. Implementation order and agent handoff
 
@@ -241,7 +232,7 @@ The phases describe dependency order. Break technical design into small, indepen
 | 1 | Headless runner with fixtures and real external adapters, baseline results on reference Mac | G2; before comparison-based optimization decisions |
 | 3 | Suite/run schemas, adapter compatibility fixtures and external bundle conformance tests | G4 |
 | 6 | Portable evidence export, reports, regression and paired instrumentation comparisons | G4, BEN-009 through BEN-014 |
-| 8 | Independent release pipeline, verified packages and end-to-end provider checks | G9 |
+| 8 | Independent source release and end-to-end provider checks | G9 |
 
 For every task: state requirements and inputs; produce focused implementation; run relevant tests; retain actual command/output evidence; update ADR, source register and changelog as appropriate; mark complete only when acceptance checks pass. Do not make broad unrelated refactors. Do not silently relax thresholds, substitute models, change provider configuration, fabricate measurements or claim tests executed on hardware that was unavailable. If blocked by missing hardware, data, access or unsupported functionality, record the precise reproduction command, expected result, observed result and remaining requirement IDs. Keep blocked items separate from completed ones.
 
@@ -303,3 +294,4 @@ Derived defaults include macOS 27, the one-warmup/five-measured-trial starting p
 |---|---|---|
 | 1.0 | 2026-12-05 | 1.0 — split from consolidated baseline v1.2 (2026-12-05); Engine made independent; evidence-bundle schema ownership moved to Engine |
 | 1.1 | 2026-12-29 | M14 decision owner approval. Require full BF16 models for new trials, retire the precision and quantization suite, and resolve OD-04 while preserving historical comparisons. |
+| 1.2 | 2027-01-01 | Decision owner approval. Release Benchmark as source only, like the Engine and Studio. Amend NFR-008, REL-004, REL-005, REL-011, REL-016, REL-017 and section 13.1. |

@@ -159,3 +159,12 @@ Verification reads revisions 1 and 2 and works on a copied directory
 independently of the run store or an Engine installation. Mock trials and
 other ineligible selections return `unsupported`.
 [Evidence bundle contract](export.md)
+
+## Update or remove
+
+Benchmark is released as source only. To update, get the newer tag in your checkout and build again
+with the same commands. Your runs stay in place, and newer versions can read them.
+
+Runs are stored in `~/Library/Application Support/de.brampf.resut.benchmark/`, or in the folder you
+set with `RESUT_BENCH_DATA_ROOT`. To remove Benchmark, delete the checkout. Delete the folder with the
+runs too if you no longer need the results.

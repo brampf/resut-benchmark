@@ -110,6 +110,7 @@ rules and publishes [its method](docs/method.md) and raw formats.
 
 ## Good to know
 
+- You build it from source. There is no ready-made download.
 - It measures speed and memory. It does not score how beautiful a picture is.
 - Memory figures of different programs are often not comparable, and the reports say where.
 - Reference results come from one Mac. Yours will differ.

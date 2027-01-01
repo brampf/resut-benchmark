@@ -46,6 +46,8 @@ clean-room).
 - Manage only owned process trees; install external providers only with the
   setup commands recorded in PLAN.md/the adapter docs (BEN-004/005).
 - Never change system settings, permissions or global config to make a test pass.
+- Benchmark, the Engine and Studio are source-only (user, 2027-01-01): never publish
+  program binaries.
 - Do not publish, make repositories public, create tags/releases or generate signing
   keys without explicit user authorization.
 - These repositories are public-release material. Tracked files (above all README and
