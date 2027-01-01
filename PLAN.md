@@ -7,8 +7,7 @@
 Benchmark 0.7.0 is the first numbered release. It measures Resut Engine from 0.1 to 0.7,
 MFLUX and Diffusers. The repository is public.
 
-**Next:** hosted checks pass on the release commit, then the tag `v0.7.0` and the release page.
-Both need the owner's approval.
+The release is [`v0.7.0`](https://github.com/brampf/resut-benchmark/releases/tag/v0.7.0). Next are the open items below.
 
 ## Open items
 
